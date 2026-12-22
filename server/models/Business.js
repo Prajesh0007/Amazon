@@ -4,31 +4,22 @@ const businessSchema = new mongoose.Schema({
   name: { type: String, required: true },
   description: { type: String },
   logo: { type: String },
-  businessType: { 
-    type: String, 
+  businessType: {
+    type: String,
     enum: ['Restaurant', 'GroceryStore', 'Pharmacy', 'Warehouse', 'Stay', 'Ride', 'Hotel', 'HomeService'],
-    required: true 
+    required: true,
   },
-  owner: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  },
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   rating: { type: Number, default: 0 },
   numReviews: { type: Number, default: 0 },
   isVerified: { type: Boolean, default: false },
-  location: {
-    address: String,
-    city: String,
-    coordinates: {
-      lat: Number,
-      lng: Number
-    }
-  },
+  location: { address: String, city: String, coordinates: { lat: Number, lng: Number } },
   isOpen: { type: Boolean, default: true },
   avgDeliveryTime: { type: String, default: '30 mins' },
   avgCostForTwo: { type: Number },
-  tags: [String]
+  tags: [String],
 }, { timestamps: true });
+
+businessSchema.index({ businessType: 1, rating: -1 });
 
 module.exports = mongoose.model('Business', businessSchema);

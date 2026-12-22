@@ -1,0 +1,53 @@
+const express = require('express');
+const morgan = require('morgan');
+const cookieParser = require('cookie-parser');
+const env = require('./config/env');
+const { connectDB, isConnected } = require('./config/db');
+const llm = require('./services/ollamaService');
+const { headers, corsPolicy, generalLimiter, requireDb } = require('./middleware/security');
+const { errorHandler, notFound } = require('./middleware/errorHandler');
+
+const app = express();
+
+app.disable('x-powered-by');
+// Exactly one proxy (Vercel) sits in front, so req.ip is the visitor and cannot be forged by a header.
+app.set('trust proxy', 1);
+
+app.use(headers);
+app.use(corsPolicy);
+app.use(express.json({ limit: '64kb' }));
+app.use(cookieParser());
+if (process.env.NODE_ENV !== 'test') app.use(morgan(env.isProduction ? ':method :url :status :response-time ms' : 'dev'));
+app.use('/api', generalLimiter);
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store'); // Most answers are personal. Nothing in between should keep a copy.
+  next();
+});
+
+// Try to connect, but never fail the request here: browsing works without the database.
+app.use('/api', async (req, res, next) => {
+  await connectDB();
+  next();
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', database: isConnected() ? 'connected' : 'offline', catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable() });
+});
+
+app.use('/api/products', require('./routes/products'));
+app.use('/api/ai', require('./routes/ai'));
+app.use('/api/bookings', require('./routes/bookings'));
+app.use('/api/auth', requireDb, require('./routes/auth'));
+app.use('/api/orders', requireDb, require('./routes/orders'));
+app.use('/api/cart', requireDb, require('./routes/cart'));
+app.use('/api/applications', requireDb, require('./routes/applications'));
+app.use('/api/seller', requireDb, require('./routes/seller'));
+app.use('/api/captain', requireDb, require('./routes/captain'));
+app.use('/api/admin', requireDb, require('./routes/admin'));
+
+app.get('/', (req, res) => res.json({ message: 'The API is running. Start the website from the client folder.' }));
+
+app.use(notFound);
+app.use(errorHandler);
+
+module.exports = app;

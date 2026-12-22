@@ -1,0 +1,107 @@
+const Product = require('../models/Product');
+const Business = require('../models/Business');
+const { isConnected } = require('../config/db');
+const { PRODUCTS, BUSINESSES } = require('../data/catalog');
+
+/**
+ * One place that reads products. It uses MongoDB when connected and the built-in sample
+ * catalogue otherwise, and says which with `demo`, so the site can tell visitors.
+ */
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const words = (keyword) => (keyword || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+
+const SORTS = {
+  newest: { createdAt: -1, _id: 1 },
+  'price-low': { price: 1, _id: 1 },
+  'price-high': { price: -1, _id: 1 },
+  rating: { rating: -1, numReviews: -1, _id: 1 },
+};
+
+const toMongo = (q) => {
+  const filter = { isActive: true };
+  if (q.serviceType) filter.serviceType = q.serviceType;
+  if (q.category) filter.category = q.category;
+  if (q.brand) filter.brand = q.brand;
+  if (q.veg) filter.isVeg = true;
+  if (q.ac) filter.hasAC = true;
+  if (q.bestSeller) filter.isBestSeller = true;
+  if (q.guests) filter.maxGuests = { $gte: q.guests };
+  if (q.minRating) filter.rating = { $gte: q.minRating };
+  if (q.minPrice !== undefined || q.maxPrice !== undefined) {
+    filter.price = {};
+    if (q.minPrice !== undefined) filter.price.$gte = q.minPrice;
+    if (q.maxPrice !== undefined) filter.price.$lte = q.maxPrice;
+  }
+  const terms = words(q.keyword);
+  if (terms.length) {
+    filter.$and = terms.map((term) => {
+      const match = { $regex: escapeRegex(term), $options: 'i' };
+      return { $or: [{ name: match }, { category: match }, { brand: match }, { place: match }] };
+    });
+  }
+  return filter;
+};
+
+const matches = (q) => {
+  const terms = words(q.keyword);
+  return (p) =>
+    (!q.serviceType || p.serviceType === q.serviceType) &&
+    (!q.category || p.category === q.category) &&
+    (!q.brand || p.brand === q.brand) &&
+    (!q.veg || p.isVeg === true) &&
+    (!q.ac || p.hasAC === true) &&
+    (!q.bestSeller || p.isBestSeller) &&
+    (!q.guests || p.maxGuests >= q.guests) &&
+    (!q.minRating || p.rating >= q.minRating) &&
+    (q.minPrice === undefined || p.price >= q.minPrice) &&
+    (q.maxPrice === undefined || p.price <= q.maxPrice) &&
+    terms.every((term) => [p.name, p.category, p.brand, p.place].some((field) => field?.toLowerCase().includes(term)));
+};
+
+const demoSort = {
+  'price-low': (a, b) => a.price - b.price,
+  'price-high': (a, b) => b.price - a.price,
+};
+
+async function listProducts(q) {
+  const page = q.page || 1;
+  const limit = q.limit || 24;
+  let products;
+  let total;
+  if (isConnected()) {
+    const filter = toMongo(q);
+    [total, products] = await Promise.all([
+      Product.countDocuments(filter),
+      Product.find(filter).sort(SORTS[q.sort] || SORTS.newest).skip((page - 1) * limit).limit(limit).lean(),
+    ]);
+  } else {
+    const found = PRODUCTS.filter(matches(q));
+    if (demoSort[q.sort]) found.sort(demoSort[q.sort]);
+    total = found.length;
+    products = found.slice((page - 1) * limit, page * limit);
+  }
+  return { products, page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
+}
+
+const findProduct = (id) => (isConnected() ? Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
+
+/** The categories, brands and top price that really exist, so filters never lead to an empty page. */
+async function facets(serviceType) {
+  const base = { isActive: true, ...(serviceType && { serviceType }) };
+  const rows = isConnected()
+    ? await Product.find(base, 'category brand price').lean()
+    : PRODUCTS.filter((p) => !serviceType || p.serviceType === serviceType);
+  const tally = (key) => {
+    const counts = new Map();
+    rows.forEach((row) => row[key] && counts.set(row[key], (counts.get(row[key]) || 0) + 1));
+    return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  };
+  return { categories: tally('category'), brands: tally('brand'), maxPrice: rows.reduce((max, row) => Math.max(max, row.price), 0) };
+}
+
+const listBusinesses = (businessType) =>
+  isConnected()
+    ? Business.find(businessType ? { businessType } : {}).select('-owner').sort({ rating: -1 }).limit(50).lean()
+    : BUSINESSES.filter((b) => !businessType || b.businessType === businessType);
+
+module.exports = { listProducts, findProduct, facets, listBusinesses };

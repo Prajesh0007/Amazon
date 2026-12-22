@@ -1,0 +1,90 @@
+const express = require('express');
+const Booking = require('../models/Booking');
+const User = require('../models/User');
+const AppError = require('../utils/AppError');
+const { validate, z, idParam } = require('../middleware/validate');
+const { protect, requireRole } = require('../middleware/authMiddleware');
+
+const router = express.Router();
+router.use(protect, requireRole('captain'));
+
+const CAPTAIN_SHARE = 0.8;
+const ACTIVE = ['Confirmed', 'Arriving', 'In-Progress'];
+const payout = (total) => Math.round(total * CAPTAIN_SHARE);
+
+/** Before accepting, a captain sees the area and the pay, but not who booked or their full address. */
+const preview = (b) => ({
+  _id: b._id,
+  bookingType: b.bookingType,
+  serviceName: b.serviceName,
+  status: b.status,
+  payout: payout(b.totalPrice),
+  distanceKm: b.distanceKm,
+  scheduledFor: b.scheduledFor,
+  from: b.pickupLocation?.address,
+  to: b.dropLocation?.address,
+  area: b.bookingType === 'HomeService' ? b.address?.split(',').slice(-1)[0].trim() : undefined,
+  createdAt: b.createdAt,
+});
+
+const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
+
+router.get('/summary', async (req, res) => {
+  const startOfDay = new Date(new Date().setHours(0, 0, 0, 0));
+  const [totals] = await Booking.aggregate([
+    { $match: { captain: req.user._id, status: 'Completed' } },
+    {
+      $group: {
+        _id: null,
+        jobs: { $sum: 1 },
+        gross: { $sum: '$totalPrice' },
+        today: { $sum: { $cond: [{ $gte: ['$completedAt', startOfDay] }, '$totalPrice', 0] } },
+      },
+    },
+  ]);
+  res.json({ onDuty: req.user.onDuty, completedJobs: totals?.jobs || 0, earnings: payout(totals?.gross || 0), earningsToday: payout(totals?.today || 0) });
+});
+
+router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async (req, res) => {
+  const { onDuty } = req.valid.body;
+  if (!onDuty && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE } }))) throw new AppError(409, 'Finish your current job before going off duty.');
+  await User.updateOne({ _id: req.user._id }, { $set: { onDuty } });
+  res.json({ onDuty });
+});
+
+router.get('/jobs', async (req, res) => {
+  const [mine, open] = await Promise.all([
+    Booking.find({ captain: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: 1 }).populate('user', 'name phone').lean(),
+    req.user.onDuty
+      ? Booking.find({ status: 'Pending', captain: null, bookingType: { $in: ['Ride', 'HomeService'] }, user: { $ne: req.user._id } }).sort({ createdAt: 1 }).limit(20).lean()
+      : [],
+  ]);
+  res.json({ mine: mine.map(accepted), open: open.map(preview) });
+});
+
+router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
+  if (!req.user.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
+  if (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, bookingType: 'Ride' })) throw new AppError(409, 'Finish your current ride before taking another job.');
+  // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
+  const booking = await Booking.findOneAndUpdate(
+    { _id: req.valid.params.id, status: 'Pending', captain: null, bookingType: { $in: ['Ride', 'HomeService'] }, user: { $ne: req.user._id } },
+    { $set: { captain: req.user._id, status: 'Confirmed' }, $push: { statusHistory: { status: 'Confirmed' } } },
+    { returnDocument: 'after' },
+  ).populate('user', 'name phone');
+  if (!booking) throw new AppError(409, 'Another captain took this job, or it was cancelled.');
+  res.json(accepted(booking));
+});
+
+router.post('/jobs/:id/advance', validate({ params: idParam }), async (req, res) => {
+  const job = await Booking.findOne({ _id: req.valid.params.id, captain: req.user._id }).lean();
+  if (!job) throw new AppError(404, 'We could not find that job.');
+  const status = Booking.CAPTAIN_FLOW[job.status];
+  if (!status) throw new AppError(409, `This job is ${job.status.toLowerCase()}.`);
+  const changes = { status };
+  if (status === 'Completed') Object.assign(changes, { completedAt: new Date(), paymentStatus: 'Paid' });
+  const updated = await Booking.findOneAndUpdate({ _id: job._id, captain: req.user._id, status: job.status }, { $set: changes, $push: { statusHistory: { status } } }, { returnDocument: 'after' }).populate('user', 'name phone');
+  if (!updated) throw new AppError(409, 'This job just changed. Refresh and try again.');
+  res.json(accepted(updated));
+});
+
+module.exports = router;
