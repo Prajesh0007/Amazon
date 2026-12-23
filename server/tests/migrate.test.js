@@ -25,8 +25,12 @@ test('records in the old shape move to the new one, twice without harm', async (
   await raw('products').updateOne({ _id: mug._id }, { $set: { seller: { name: 'Old name', id: id(seller.id) }, manufacturer: 'Old', waiting: [id(user.id)] } });
   await raw('products').updateOne({ _id: milk._id }, { $set: { seller: { name: 'Fresh Lane' } } });
 
+  const oldPhoto = (await raw('photos').insertOne({ owner: id(seller.id), type: 'image/png', image: Buffer.alloc(77, 1) })).insertedId;
+
   await migrate();
   await migrate();
+
+  assert.equal((await raw('photos').findOne({ _id: oldPhoto })).bytes, 77);
 
   const me = (await user.get('/api/auth/me')).body.user;
   assert.equal(me.address.address, '1 Old Street');

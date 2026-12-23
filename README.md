@@ -112,6 +112,7 @@ most six and they are always read together.
 - A closed kitchen takes orders only for a delivery time when it is open.
 - A stay can be cancelled until the time its host chose. Hosts can keep nights free.
 - Captains who share where they wait see rides within 5 km a minute before the others.
+- Uploaded photos stop at 300 MB and prescriptions at 100 MB, so pictures can never fill the database and stop orders.
 - A week is settled once, after the week when things could still be returned. This is a record: no money moves.
 - Points pay for up to half of an order, and are given once it is delivered. A return takes them back, even if spent.
 - An offer code works once per person, and the total on screen is the total charged.
