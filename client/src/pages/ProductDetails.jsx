@@ -15,7 +15,8 @@ import StayForm from '../components/StayForm';
 import TiltedCard from '../components/reactbits/TiltedCard';
 import { Button, Empty, Field, Notice, Photo, Price, Skeleton, Stars, VegMark } from '../components/ui';
 import ProductRow from '../components/ProductRow';
-import { extraFor } from '../lib/price';
+import { extraFor, stockOf } from '../lib/price';
+import Swaps from '../components/Swaps';
 import VisitForm from '../components/VisitForm';
 import { inr, photoAt } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
@@ -124,17 +125,20 @@ function BuyBox({ product }) {
   if (product.serviceType === 'Stay') return <StayForm key={product._id} stay={product} />;
   if (product.serviceType === 'HomeService') return <div id="book" className="block-card scroll-mt-28 p-5"><VisitForm key={product._id} service={product} /></div>;
   if (product.serviceType === 'Ride') return <Button to="/ride-hub" variant="primary">See the fare for your trip</Button>;
-  const { stock, choices = [] } = product;
+  const { choices = [] } = product;
   const missing = choices.filter(({ name }) => !picked[name]).map(({ name }) => name.toLowerCase());
   const choice = choices.map(({ name }) => picked[name]).join(', ');
+  // Until everything is chosen, the total says whether there is anything to choose from.
+  const stock = missing.length ? product.stock : stockOf(product, choice);
+  const gone = product.stock === 0;
   return (
     <div className="block-card grid justify-items-start gap-3 p-5">
-      <p className={stock === 0 ? 'font-semibold text-brick' : stock < 10 ? 'font-semibold' : 'text-soft'}>{stock === 0 ? 'Sold out for now' : stock < 10 ? `Only ${stock} left` : 'In stock'}</p>
+      <p className={stock === 0 ? 'font-semibold text-brick' : stock < 10 ? 'font-semibold' : 'text-soft'}>{stock === 0 ? (gone ? 'Sold out for now' : `Sold out in ${choice}`) : stock < 10 ? `Only ${stock} left` : 'In stock'}</p>
       {product.timeToDeliver && stock > 0 && <p>Arrives in {product.timeToDeliver}</p>}
-      {stock > 0 && <Choices choices={choices} picked={picked} onPick={setPicked} />}
+      {!gone && <Choices choices={choices} picked={picked} onPick={setPicked} />}
       {!missing.length && extraFor(product, choice) > 0 && <p className="text-xl font-semibold tabular-nums"><Price product={product} extra={extraFor(product, choice)} /></p>}
       {product.needsPrescription && <Notice><p>This needs a prescription. <Link to="/health-hub" className="link">Add yours on the health page</Link> and you can order once it is approved.</p></Notice>}
-      {stock === 0 ? <TellMe id={product._id} /> : (
+      {gone ? <><TellMe id={product._id} />{product.serviceType === 'Grocery' && <Swaps product={product} />}</> : (
         <div className="flex flex-wrap items-center gap-3">
           {missing.length ? <Button variant="primary" disabled>Choose a {missing.join(' and a ')}</Button> : <AddToCart product={product} choice={choice} />}
           <Button to="/cart">Go to cart</Button>

@@ -4,13 +4,15 @@ import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
 import Offers from '../components/Offers';
-import { inr } from '../lib/format';
-import { useApi, useTitle } from '../lib/hooks';
+import { clock, inr, isOpen } from '../lib/format';
+import { useApi, useNow, useTitle } from '../lib/hooks';
+import StartGroup from '../components/StartGroup';
 
 /** The kitchens. Choosing one shows only its dishes. */
 function Kitchens() {
   const { data } = useApi('/products/businesses', { businessType: 'Restaurant' });
   const [params, setParams] = useSearchParams();
+  const now = useNow();
   if (!data?.length) return null;
   const chosen = params.get('brand');
   const choose = (name) => {
@@ -30,6 +32,7 @@ function Kitchens() {
               <span className="block font-display text-2xl leading-tight">{kitchen.name}</span>
               <span className="block text-soft">{kitchen.tags?.join(", ")}</span>
               <span className="block">About {kitchen.avgDeliveryTime}, {inr(kitchen.avgCostForTwo)} for two</span>
+              {kitchen.hours && <span className="block font-semibold">{isOpen(kitchen, now) ? `Open until ${clock(kitchen.hours.closes)}` : `Closed now. Cooks from ${clock(kitchen.hours.opens)} to ${clock(kitchen.hours.closes)}`}</span>}
               <span className="block font-semibold text-hue">{chosen === kitchen.name ? 'Showing this menu' : 'Show this menu'}</span>
             </span>
           </button>
@@ -47,6 +50,7 @@ export default function FoodHub() {
       <Sheet>
         <Offers serviceType="Food" />
         <Kitchens />
+        <StartGroup />
         <Catalogue serviceType="Food" search="Search dishes" toggles={[['veg', 'Vegetarian only'], ['quick', 'Cooks in 15 minutes']]} />
         <BuyAgain serviceType="Food" />
         <CartBar />

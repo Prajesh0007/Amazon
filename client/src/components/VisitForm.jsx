@@ -3,7 +3,7 @@ import { useGo } from './Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { inr } from '../lib/format';
-import { useAction } from '../lib/hooks';
+import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 import SignInGate from './SignInGate';
 import { Button, Field, Notice } from './ui';
@@ -15,10 +15,13 @@ export default function VisitForm({ service, again, onDone }) {
   const navigate = useGo();
   const [time, setTime] = useState(null);
   const [problem, setProblem] = useState('');
+  const [worker, setWorker] = useState('');
+  const user = useAuthStore((state) => state.user);
+  const workers = useApi(user && !again ? '/bookings/workers' : null).data;
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again });
+    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined });
     toast.success('Visit booked');
     onDone?.();
     navigate('/orders?tab=bookings');
@@ -34,6 +37,11 @@ export default function VisitForm({ service, again, onDone }) {
         }}
       >
         <VisitSlots onChange={setTime} />
+        {workers?.length > 0 && (
+          <Field label="Who should come?" hint={worker ? 'We ask them first. After two hours others can take it.' : undefined} error={book.fields.worker}>
+            {(control) => <select {...control} className="input" value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">Whoever is free first</option>{workers.map((person) => <option key={person._id} value={person._id}>{person.name}, {person.numRatings ? `rated ${person.rating.toFixed(1)} by ${person.numRatings}` : 'no ratings yet'}</option>)}</select>}
+          </Field>
+        )}
         <Field label="Address" error={book.fields.address} hint="Flat, building, street and area">
           {(control) => <textarea {...control} className="input" required minLength={8} maxLength={240} value={address} autoComplete="street-address" onChange={(event) => setAddress(event.target.value)} />}
         </Field>

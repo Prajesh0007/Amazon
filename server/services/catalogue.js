@@ -75,7 +75,8 @@ async function fullStays(from, to) {
   const start = new Date(`${from}T00:00:00Z`);
   const nights = nightList(start, Math.min(30, Math.max(0, nightsBetween(start, new Date(`${to}T00:00:00Z`)))));
   const taken = await StayNight.find({ night: { $in: nights } }).populate('product', 'stock').lean();
-  return taken.filter((row) => row.product && row.booked >= row.product.stock).map((row) => row.product._id);
+  const kept = await Product.find({ serviceType: 'Stay', blocked: { $in: nights } }).distinct('_id');
+  return [...kept, ...taken.filter((row) => row.product && row.booked >= row.product.stock).map((row) => row.product._id)];
 }
 
 async function listProducts(q) {
@@ -131,4 +132,12 @@ const listBusinesses = (businessType) =>
     ? Business.find(businessType ? { businessType } : {}).select('-owner').sort({ rating: -1 }).limit(50).lean()
     : BUSINESSES.filter((b) => !businessType || b.businessType === businessType);
 
-module.exports = { listProducts, findProduct, facets, listBusinesses };
+/** Up to three things of the same kind that are in stock, closest in price first. */
+async function swapsFor(id) {
+  const wanted = await findProduct(id);
+  if (!wanted) return [];
+  const { products } = await listProducts({ serviceType: wanted.serviceType, category: wanted.category, limit: 48 });
+  return products.filter((p) => String(p._id) !== String(wanted._id) && p.stock > 0).sort((a, b) => Math.abs(a.price - wanted.price) - Math.abs(b.price - wanted.price)).slice(0, 3);
+}
+
+module.exports = { swapsFor, listProducts, findProduct, facets, listBusinesses };

@@ -7,7 +7,7 @@ import { shrinkPicture } from '../lib/picture';
 import { Button, Notice, Photo } from './ui';
 
 /** Pictures from this device, uploaded as they are chosen. Gives back their addresses. */
-export default function PhotoPicker({ label, value, onChange, max = 6, error }) {
+export default function PhotoPicker({ label, note = 'The first one is shown on the card.', value, onChange, max = 6, error }) {
   const input = useRef(null);
   const add = useAction(async (files) => {
     const added = [];
@@ -33,7 +33,7 @@ export default function PhotoPicker({ label, value, onChange, max = 6, error }) 
       </ul>
       <input ref={input} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => { const files = [...event.target.files]; event.target.value = ''; if (files.length) add.run(files); }} />
       {value.length < max && <Button small busy={add.busy} className="mt-3" onClick={() => input.current.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</Button>}
-      <p className="mt-1.5 text-soft">Up to {max}. The first one is shown on the card.</p>
+      <p className="mt-1.5 text-soft">Up to {max}. {note}</p>
       {(add.error || error) && <Notice tone="error" className="mt-2">{add.error || error}</Notice>}
     </fieldset>
   );

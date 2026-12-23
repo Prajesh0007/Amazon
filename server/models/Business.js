@@ -13,6 +13,7 @@ const businessSchema = new mongoose.Schema({
   numReviews: { type: Number, default: 0 },
   isVerified: { type: Boolean, default: false },
   location: { address: String, city: String, coordinates: { lat: Number, lng: Number } },
+  hours: { opens: Number, closes: Number }, // Hours of the day in India, for kitchens. Empty means always open.
   avgDeliveryTime: { type: String, default: '30 mins' },
   avgCostForTwo: { type: Number },
   tags: [String],

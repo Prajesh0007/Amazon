@@ -1,16 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import api from '../api/apiClient';
-import { linePrice } from '../lib/price';
+import { linePrice, stockOf } from '../lib/price';
 
 export const MAX_QTY = 20;
 
 // Only what the cart needs to draw itself. Prices shown at checkout come from the server.
-const snapshot = ({ _id, name, price, images, serviceType, stock, isVeg, choices }) => ({ _id, name, price, images: images?.slice(0, 1), serviceType, stock, isVeg, choices });
+const snapshot = ({ _id, name, price, images, serviceType, stock, isVeg, choices, variants }) => ({ _id, name, price, images: images?.slice(0, 1), serviceType, stock, isVeg, choices, variants });
 // The same shirt in two sizes is two lines.
 const same = (id, choice = '') => (item) => item.product._id === id && (item.choice || '') === choice;
 const keyOf = (item) => `${item.product._id}|${item.choice || ''}`;
-const limit = (product, qty) => Math.max(0, Math.min(qty, MAX_QTY, product.stock ?? MAX_QTY));
+const limit = (product, qty, choice) => Math.max(0, Math.min(qty, MAX_QTY, stockOf(product, choice) ?? MAX_QTY));
 
 /** What the server needs to know about each line. */
 export const toLines = (items) => items.map(({ product, qty, choice }) => ({ product: product._id, qty, choice }));
@@ -44,7 +44,7 @@ const useCartStore = create(
         unsaved: false, // True until the account has the latest change.
 
         setQty: (product, qty, choice = '') => {
-          const next = limit(product, qty);
+          const next = limit(product, qty, choice);
           const isLine = same(product._id, choice);
           const others = get().items.filter((item) => !isLine(item));
           const index = get().items.findIndex(isLine);

@@ -27,11 +27,11 @@ const OrderRow = ({ order }) => (
 );
 
 const facts = (b) => {
-  if (b.bookingType === 'Stay') return `${day(b.dates.checkIn)} to ${day(b.dates.checkOut)}, ${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}`;
+  if (b.bookingType === 'Stay') return `${day(b.dates.checkIn)} to ${day(b.dates.checkOut)}, ${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}${b.status === 'Confirmed' && b.cancelBy ? `. ${canCancel(b) ? `Cancel free until ${dayAndTime(b.cancelBy)}` : 'It can no longer be cancelled'}` : ''}`;
   if (b.bookingType === 'Ride') return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
   return `${dayAndTime(b.scheduledFor)}, ${b.address}`;
 };
-const canCancel = (b) => ['Pending', 'Confirmed'].includes(b.status) && (b.bookingType !== 'Stay' || new Date(b.dates.checkIn) > new Date());
+const canCancel = (b) => ['Pending', 'Confirmed'].includes(b.status) && (b.bookingType !== 'Stay' || new Date(b.cancelBy || b.dates.checkIn) > new Date());
 const HUE = { Stay: 'Stay', Ride: 'Ride', HomeService: 'HomeService' };
 
 function BookingRow({ booking, onAct }) {

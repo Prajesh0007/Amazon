@@ -10,6 +10,10 @@ export const dayAndTime = (value) => new Date(value).toLocaleString('en-IN', { .
 export const isoDay = (offset = 0) => new Date(Date.now() + 5.5 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
 
 export const nightsBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86_400_000);
+/** 13 becomes "1 pm". */
+export const clock = (hour) => `${hour % 12 || 12} ${hour % 24 < 12 ? 'am' : 'pm'}`;
+export const isOpen = ({ hours }, now) => !hours || (new Date(now + 5.5 * 3_600_000).getUTCHours() >= hours.opens && new Date(now + 5.5 * 3_600_000).getUTCHours() < hours.closes);
+
 /** "about 7:45 pm" today, otherwise "by Thu 24". */
 export const arrival = (eta) => (new Date(Date.parse(eta) + 5.5 * 3_600_000).toISOString().slice(0, 10) === isoDay() ? `about ${new Date(eta).toLocaleTimeString('en-IN', { ...zone, hour: 'numeric', minute: '2-digit' })}` : `by ${shortDay(eta)}`);
 

@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
   onDuty: { type: Boolean, default: false },
+  place: { lat: Number, lng: Number, at: Date }, // Where they wait for rides, if they share it.
   rating: { type: Number, default: 0 },
   numRatings: { type: Number, default: 0 },
 }, { timestamps: true, versionKey: false });

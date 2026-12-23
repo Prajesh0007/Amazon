@@ -3,6 +3,7 @@ import { BadgeCheck, Star } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { day } from '../lib/format';
+import PhotoPicker from './PhotoPicker';
 import { useAction, useApi } from '../lib/hooks';
 import AIReviewSummarizer from './AIReviewSummarizer';
 import RatingBreakdown from './RatingBreakdown';
@@ -12,11 +13,14 @@ import { Button, Field, Notice, Skeleton, StarPicker } from './ui';
 function ReviewForm({ productId, onDone }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const bought = useApi('/orders/received', { product: productId }).data?.received;
   const send = useAction(async () => {
-    await api.post(`/products/${productId}/reviews`, { rating, comment });
+    await api.post(`/products/${productId}/reviews`, { rating, comment, photos });
     toast.success('Review saved');
     setComment('');
     setRating(0);
+    setPhotos([]);
     onDone();
   });
   return (
@@ -31,6 +35,7 @@ function ReviewForm({ productId, onDone }) {
       <Field label="What was it like?" error={send.fields.comment}>
         {(control) => <textarea {...control} className="input" required minLength={5} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />}
       </Field>
+      {bought && <PhotoPicker label="Your photos (optional)" note="Anyone can see them." max={3} value={photos} onChange={setPhotos} />}
       {send.error && !send.fields.comment && <Notice tone="error">{send.error}</Notice>}
       <Button type="submit" busy={send.busy} disabled={!rating || comment.trim().length < 5} className="justify-self-start">Save review</Button>
     </form>
@@ -63,6 +68,7 @@ export default function ReviewList({ product, onChange }) {
                 <span className="text-soft">{day(review.createdAt)}</span>
               </p>
               <p className="prose-width mt-1.5 whitespace-pre-line [overflow-wrap:anywhere]">{review.comment}</p>
+              {review.photos?.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{review.photos.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} loading="lazy" alt={`From ${review.name}, ${i + 1}`} className="size-24 rounded-[10px] object-cover" /></a>)}</div>}
             </li>
           ))}
         </ul>

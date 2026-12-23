@@ -3,15 +3,16 @@ const Photo = require('../models/Photo');
 const AppError = require('../utils/AppError');
 const { readPicture, pictureType } = require('../utils/picture');
 const { validate, idParam } = require('../middleware/validate');
-const { protect, requireRole } = require('../middleware/authMiddleware');
+const { protect } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 
 const router = express.Router();
-const LIMIT = 150;
+const LIMIT = { seller: 150, admin: 150 };
 
-router.post('/', protect, requireRole('seller', 'admin'), writeLimiter, readPicture, async (req, res) => {
+router.post('/', protect, writeLimiter, readPicture, async (req, res) => {
   const type = pictureType(req.body, 'Choose a JPEG, PNG or WebP picture.');
-  if ((await Photo.countDocuments({ owner: req.user._id })) >= LIMIT) throw new AppError(409, `You can keep up to ${LIMIT} pictures.`);
+  const limit = LIMIT[req.user.role] || 30;
+  if ((await Photo.countDocuments({ owner: req.user._id })) >= limit) throw new AppError(409, `You can keep up to ${limit} pictures.`);
   const { _id } = await Photo.create({ owner: req.user._id, image: req.body, type });
   res.status(201).json({ url: `/api/photos/${_id}` });
 });

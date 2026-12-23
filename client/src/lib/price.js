@@ -4,3 +4,9 @@ export const extraFor = ({ choices = [] }, choice = '') => {
   return choices.reduce((sum, { values, add }, i) => sum + (add?.[values.indexOf(picked[i])] || 0), 0);
 };
 export const linePrice = ({ product, choice }) => product.price + extraFor(product, choice);
+
+/** How many are left of this product, or of this exact choice when each is counted apart. */
+export const stockOf = ({ stock, variants }, choice = '') => (variants ? variants.find((v) => v.choice === choice)?.stock || 0 : stock);
+
+/** Every way to combine the choices, written as orders write them: "M, Navy". */
+export const combine = (choices) => choices.reduce((all, { values }) => all.flatMap((start) => values.map((value) => (start ? `${start}, ${value}` : value))), ['']);

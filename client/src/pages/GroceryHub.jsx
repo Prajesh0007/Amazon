@@ -7,6 +7,7 @@ import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
 import Deals from '../components/Deals';
 import { SavedLists } from '../components/Lists';
+import WeeklyOrders from '../components/WeeklyOrders';
 import Offers from '../components/Offers';
 import { Button, Photo } from '../components/ui';
 import { inr, photoAt, slotText } from '../lib/format';
@@ -65,6 +66,7 @@ export default function GroceryHub() {
       </HubHero>
       <Sheet>
         <Offers serviceType="Grocery" />
+        <WeeklyOrders />
         <SavedLists />
         <Baskets />
         <Deals serviceType="Grocery" />

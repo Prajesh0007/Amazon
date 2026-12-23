@@ -72,6 +72,10 @@ export default function OrderDetails() {
     toast('Order cancelled');
   });
 
+  const weekly = useAction(async () => {
+    await api.post('/repeats', { order: id });
+    toast.success('Set. It is ordered again a week from today, at that day\'s prices. Stop it on the grocery page.');
+  });
   if (error) return <div className="wrap py-10"><Empty title="We cannot show this order" action={<Button variant="primary" to="/orders">See your orders</Button>}>{error}</Empty></div>;
   if (!order) return <Loading />;
 
@@ -131,6 +135,8 @@ export default function OrderDetails() {
           </section>
           <div className="no-print flex flex-wrap gap-3">
             <Button onClick={again}>Order again</Button>
+            {order.status !== 'Cancelled' && order.orderItems.some((line) => line.serviceType === 'Grocery') && <Button busy={weekly.busy} onClick={weekly.run}>Repeat groceries every week</Button>}
+            {weekly.error && <Notice tone="error">{weekly.error}</Notice>}
             <Button onClick={() => window.print()}>Print receipt</Button>
             <Button to={`/help?order=${order._id}`}>Get help</Button>
             {canReturn(order) && <Button onClick={() => setReturning(true)}>Return it</Button>}

@@ -7,7 +7,8 @@ const { protect, requireRole } = require('../middleware/authMiddleware');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { changePoints } = require('../services/points');
 const { notify } = require('../services/notices');
-const { pointsEarned } = require('../services/pricing');
+const { pointsEarned, roadDistanceKm, CAPTAIN_SHARE } = require('../services/pricing');
+const { statement } = require('../services/payouts');
 const { writeLimiter } = require('../middleware/security');
 
 const router = express.Router();
@@ -16,7 +17,6 @@ router.use(protect, requireRole('captain'), async (req, res, next) => {
   next();
 });
 
-const CAPTAIN_SHARE = 0.8;
 const ACTIVE = ['Confirmed', 'Arriving', 'In-Progress'];
 const STARTED = ['Arriving', 'In-Progress'];
 const payout = (total) => Math.round(total * CAPTAIN_SHARE);
@@ -28,6 +28,8 @@ const openJobs = (req) => ({
   user: { $ne: req.user._id },
   $and: [
     { $or: [{ bookingType: 'Ride', later: false }, { scheduledFor: { $gt: new Date() } }] },
+    // Captains close to a ride see it a minute before the others.
+    { $or: [{ nearUntil: null }, { nearUntil: { $lt: new Date() } }, { near: req.user._id }] },
     // Someone who was asked for by name has two hours before everyone else sees it.
     { $or: [{ prefer: null }, { prefer: req.user._id }, { createdAt: { $lt: new Date(Date.now() - 2 * 3_600_000) } }] },
   ],
@@ -75,9 +77,19 @@ router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async
   // Something accepted for a later day does not keep anyone on duty until then.
   const busy = { captain: req.user._id, $or: [{ bookingType: 'Ride', later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] };
   if (!onDuty && (await Booking.exists(busy))) throw new AppError(409, 'Finish your current job before going off duty.');
-  await Captain.updateOne({ user: req.user._id }, { $set: { onDuty } }, { upsert: true });
+  await Captain.updateOne({ user: req.user._id }, { $set: { onDuty }, ...(!onDuty && { $unset: { place: 1 } }) }, { upsert: true });
   res.json({ onDuty });
 });
+
+const spot = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+/** Where they wait. Sending nothing forgets it. */
+router.put('/place', validate({ body: z.object({ place: spot.nullable() }) }), async (req, res) => {
+  const { place } = req.valid.body;
+  await Captain.updateOne({ user: req.user._id }, place ? { $set: { place: { ...place, at: new Date() } } } : { $unset: { place: 1 } }, { upsert: true });
+  res.status(204).end();
+});
+
+router.get('/payouts', async (req, res) => res.json(await statement('captain', req.user._id)));
 
 router.get('/jobs', async (req, res) => {
   const [mine, open] = await Promise.all([
@@ -86,7 +98,10 @@ router.get('/jobs', async (req, res) => {
       ? Booking.find(openJobs(req)).sort({ createdAt: 1 }).limit(20).lean()
       : [],
   ]);
-  res.json({ mine: mine.map(accepted), open: open.map(preview) });
+  const { place } = req.captain;
+  const away = (b) => (place?.at && b.bookingType === 'Ride' && !b.later ? roadDistanceKm(place, b.pickupLocation) : undefined);
+  const offers = open.map((b) => ({ ...preview(b), awayKm: away(b) })).sort((a, b) => (a.awayKm ?? 1e3) - (b.awayKm ?? 1e3));
+  res.json({ mine: mine.map(accepted), open: offers });
 });
 
 router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
@@ -109,7 +124,7 @@ router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) 
 });
 
 /** Where the captain is, for the passenger's map. Kept only while they are on the way or driving. */
-router.put('/jobs/:id/location', validate({ params: idParam, body: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }) }), async (req, res) => {
+router.put('/jobs/:id/location', validate({ params: idParam, body: spot }), async (req, res) => {
   const saved = await Booking.updateOne({ _id: req.valid.params.id, captain: req.user._id, status: { $in: STARTED } }, { $set: { captainAt: { ...req.valid.body, at: new Date() } } });
   if (!saved.matchedCount) throw new AppError(409, 'You can share where you are while a job is under way.');
   res.status(204).end();

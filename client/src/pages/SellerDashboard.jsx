@@ -5,7 +5,10 @@ import api from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
 import { day, inr, photoAt, shortId, slotText } from '../lib/format';
+import BlockNights from '../components/BlockNights';
 import PhotoPicker from '../components/PhotoPicker';
+import Statement from '../components/Statement';
+import { combine } from '../lib/price';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
@@ -17,7 +20,7 @@ const CATEGORIES = {
   Food: ['Burger', 'Pizza', 'Sushi', 'Indian', 'Italian', 'Mexican', 'Salads', 'Drinks', 'Desserts'],
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
 };
-const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: [], choices: '', place: '', maxGuests: '', amenities: '', hasAC: false };
+const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: [], choices: '', place: '', maxGuests: '', amenities: '', hasAC: false, cancelDays: 1 };
 /** "Size: Medium, Large +160" on each line, and back. */
 const writeChoices = (choices = []) => choices.map(({ name, values, add }) => `${name}: ${values.map((value, i) => (add?.[i] ? `${value} +${add[i]}` : value)).join(', ')}`).join('\n');
 const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((row) => {
@@ -30,16 +33,22 @@ const BUTTONS = { Packed: 'Mark as packed', 'Out for delivery': 'Send out', Deli
 function ListingForm({ product, onClose, onSaved }) {
   const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : NEW);
   const isStay = form.serviceType === 'Stay';
+  // Stock of each combination, by its name, or null when they share one count.
+  const [apart, setApart] = useState(product?.variants ? Object.fromEntries(product.variants.map((v) => [v.choice, String(v.stock)])) : null);
+  const rows = !isStay && form.choices.trim() ? combine(readChoices(form.choices)) : [];
+  const counted = apart && rows.length > 0 && rows.length <= 40;
   const canWrite = useAppStore((state) => state.health?.aiWriting);
   const bind = (name) => ({ value: form[name] ?? '', onChange: (event) => setForm({ ...form, [name]: event.target.value }), error: save.fields[name] });
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), description: form.description,
       images: form.images, brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
-      ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
+      ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, cancelDays: Number(form.cancelDays ?? 0), amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
     };
     // Left out when unchanged, so saving a new description cannot bring back stock sold in the meantime.
-    if (!product || Number(form.stock) !== product.stock) Object.assign(body, { stock: Number(form.stock), stockWas: product?.stock });
+    const variants = counted ? rows.map((choice) => ({ choice, stock: Number(apart[choice] || 0) })) : undefined;
+    if (counted) Object.assign(body, { variants, stockWas: product?.stock });
+    else if (!product || product.variants || Number(form.stock) !== product.stock) Object.assign(body, { stock: Number(form.stock), stockWas: product?.stock });
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
     toast.success(product ? 'Listing saved' : 'Sent to be checked. It goes on sale once approved.');
@@ -69,12 +78,13 @@ function ListingForm({ product, onClose, onSaved }) {
           {(control) => <select {...control} className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{CATEGORIES[form.serviceType].map((name) => <option key={name}>{name}</option>)}</select>}
         </Field>
         <Field label={isStay ? 'Price a night in rupees' : 'Price in rupees'} type="number" required min="1" step="0.01" inputMode="decimal" {...bind('price')} />
-        <Field label={isStay ? 'Rooms like this' : 'Pieces in stock'} type="number" required min="0" step="1" inputMode="numeric" {...bind('stock')} />
+        {!counted && <Field label={isStay ? 'Rooms like this' : 'Pieces in stock'} type="number" required min="0" step="1" inputMode="numeric" {...bind('stock')} />}
         <Field label="Brand (optional)" maxLength={60} {...bind('brand')} />
         {isStay ? (
           <>
             <Field label="Where it is" required minLength={2} maxLength={60} placeholder="Alibaug" {...bind('place')} />
             <Field label="Sleeps" type="number" required min="1" max="30" {...bind('maxGuests')} />
+            <Field label="Free cancellation until">{(control) => <select {...control} className="input" value={form.cancelDays ?? 0} onChange={(e) => setForm({ ...form, cancelDays: e.target.value })}>{[[0, 'Check-in day'], [1, '1 day before'], [3, '3 days before'], [7, '7 days before'], [14, '14 days before']].map(([days, name]) => <option key={days} value={days}>{name}</option>)}</select>}</Field>
             <Field label="What it has (optional)" placeholder="Wi-Fi, Garden, Kitchen" {...bind('amenities')} />
             <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={Boolean(form.hasAC)} onChange={(e) => setForm({ ...form, hasAC: e.target.checked })} /> Air conditioned</label>
           </>
@@ -89,6 +99,8 @@ function ListingForm({ product, onClose, onSaved }) {
         {!isStay && <Field className="sm:col-span-2" label="Sizes, colours or extras (optional)" hint="One kind per line, like Size: Medium, Large +160" error={errorOf('choices')}>
           {(control) => <textarea {...control} className="input" value={form.choices} onChange={(e) => setForm({ ...form, choices: e.target.value })} />}
         </Field>}
+        {rows.length > 0 && rows.length <= 40 && <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={Boolean(apart)} onChange={(e) => setApart(e.target.checked ? {} : null)} /> Count the stock of each one apart</label>}
+        {counted && <fieldset className="grid gap-2 sm:col-span-2"><legend className="mb-1.5 font-semibold">Pieces of each</legend>{rows.map((choice) => <label key={choice} className="flex items-center justify-between gap-3">{choice}<input type="number" className="input !w-24 flex-none" min="0" step="1" required inputMode="numeric" value={apart[choice] ?? ''} onChange={(e) => setApart({ ...apart, [choice]: e.target.value })} /></label>)}</fieldset>}
         {save.error && !Object.keys(save.fields).length && <Notice tone="error" className="sm:col-span-2">{save.error}</Notice>}
         <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" variant="primary" busy={save.busy}>{product ? 'Save listing' : 'Send listing'}</Button><Button onClick={onClose}>Cancel</Button></div>
       </form>
@@ -173,6 +185,8 @@ export default function SellerDashboard() {
   const orders = useApi('/seller/orders');
   const questions = useApi('/seller/questions');
   const guests = useApi('/seller/bookings');
+  const payouts = useApi('/seller/payouts');
+  const [blocking, setBlocking] = useState(null);
   const saveOrders = () => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Item', 'Choice', 'Pieces', 'Price', 'City'], ...orders.data.flatMap((order) => order.items.map((line) => [shortId(order._id), day(order.createdAt), order.status, line.name, line.choice, line.qty, line.price, order.shipTo.city]))]);
   const error = summary.error || products.error || orders.error;
   if (!summary.data || !products.data || !orders.data) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
@@ -181,10 +195,11 @@ export default function SellerDashboard() {
 
   return (
     <div className="wrap py-8">
+      {blocking && <BlockNights product={blocking} onClose={() => setBlocking(null)} onDone={products.reload} />}
       <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
       <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
       <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
-      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : [])]} /></div>
+      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : []), ['payouts', 'Payouts']]} /></div>
 
       <div key={tab} className="turn-over">
         {tab === 'listings' && (products.data.length === 0
@@ -197,12 +212,13 @@ export default function SellerDashboard() {
                   <div className="min-w-0 flex-1 basis-52"><Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link><p className="text-soft">{serviceById(product.serviceType)?.name}, {product.category}</p>{product.review === 'waiting' && <p className="font-semibold">Being checked, not on sale yet</p>}{product.review === 'declined' && <p className="font-semibold text-brick">Not approved.{product.reviewNote && ` ${product.reviewNote}`} Edit it to try again.</p>}</div>
                   <p className="w-24 tabular-nums">{inr(product.price)}</p>
                   <p className={`w-24 tabular-nums ${product.stock === 0 ? 'font-semibold text-brick' : ''}`}>{product.stock === 0 ? 'Sold out' : `${product.stock} left`}</p>
-                  <div className="flex gap-2"><Button small onClick={() => setEditing(product)}>Edit<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => setRemoving(product)}>Remove<span className="sr-only"> {product.name}</span></Button></div>
+                  <div className="flex flex-wrap gap-2">{product.serviceType === 'Stay' && <Button small onClick={() => setBlocking(product)}>Free nights</Button>}<Button small onClick={() => setEditing(product)}>Edit<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => setRemoving(product)}>Remove<span className="sr-only"> {product.name}</span></Button></div>
                 </li>
               ))}
             </ul>
           ))}
         {tab === 'questions' && (questions.data?.length ? <ul className="roll grid gap-4 md:grid-cols-2">{questions.data.map((question) => <QuestionCard key={question._id} question={question} onChange={questions.reload} />)}</ul> : <Empty title="No open questions">When someone asks about your items, you can answer here.</Empty>)}
+        {tab === 'payouts' && (payouts.data ? <Statement weeks={payouts.data} /> : <Loading />)}
         {tab === 'guests' && <ul className="roll grid gap-4 md:grid-cols-2">{guests.data.map((stay) => <li key={stay._id} className="block-card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">{stay.guest}</h3><Status value={stay.status} /></div><p>{stay.serviceName}</p><p className="text-soft">{day(stay.dates.checkIn)} to {day(stay.dates.checkOut)}, {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}{stay.phone && `, ${stay.phone}`}</p><p className="mt-2 text-xl font-semibold tabular-nums">{inr(stay.totalPrice)}</p></li>)}</ul>}
         {tab === 'orders' && orders.data.length > 0 && <Button small className="mb-4" onClick={saveOrders}>Download as a spreadsheet</Button>}
         {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
