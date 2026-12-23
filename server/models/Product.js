@@ -23,6 +23,9 @@ const productSchema = new mongoose.Schema({
   // Sizes, colours, spice: [{ name: 'Size', values: ['Regular', 'Large'], add: [0, 120] }]. They share one stock count.
   choices: { type: [{ _id: false, name: String, values: [String], add: { type: [Number], default: undefined } }], default: undefined },
   needsPrescription: { type: Boolean },
+  // A seller's listing is off sale until an admin has looked at it. Empty once approved.
+  review: { type: String, enum: ['waiting', 'declined'] },
+  reviewNote: { type: String, maxlength: 200 },
   isActive: { type: Boolean, default: true }, // Removed listings are hidden, so old orders still link to them.
   isBestSeller: { type: Boolean, default: false },
   timeToDeliver: { type: String, default: '2 to 4 days' },
@@ -44,6 +47,7 @@ productSchema.index({ serviceType: 1, isActive: 1, rating: -1 });
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ seller: 1, createdAt: -1 });
 productSchema.index({ business: 1 });
+productSchema.index({ review: 1, updatedAt: 1 }, { partialFilterExpression: { review: { $exists: true } } });
 
 module.exports = mongoose.model('Product', productSchema);
 module.exports.SERVICE_TYPES = SERVICE_TYPES;

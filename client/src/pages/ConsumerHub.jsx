@@ -23,8 +23,10 @@ export default function ConsumerHub() {
   if (error) return <div className="wrap py-8"><Notice tone="error">{error}</Notice></div>;
   if (!orders.data || !bookings.data) return <Loading />;
 
-  const goods = orders.data.filter((order) => order.status !== 'Cancelled');
-  const booked = bookings.data.filter((booking) => booking.status !== 'Cancelled');
+  // Only what is paid or will be: not what was cancelled, returned, or never taken.
+  const counts = ({ status }) => !['Cancelled', 'Returned', 'Missed'].includes(status);
+  const goods = orders.data.filter(counts);
+  const booked = bookings.data.filter(counts);
   const spent = {};
   goods.flatMap((order) => order.orderItems).forEach((line) => { spent[line.serviceType] = (spent[line.serviceType] || 0) + line.price * line.qty; });
   booked.forEach((booking) => { spent[booking.bookingType] = (spent[booking.bookingType] || 0) + booking.totalPrice; });

@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { app, request, start, stop, person, product, orderBody, PASSWORD } = require('./helpers');
+const { app, request, start, stop, person, product, approveListings, orderBody, PASSWORD } = require('./helpers');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 const Booking = require('../models/Booking');
@@ -113,14 +113,22 @@ test('a prescription medicine needs an approved prescription', async () => {
 
   assert.equal((await order()).status, 409, 'waiting is not enough');
   const other = await product('Pharmacy', { needsPrescription: true, _id: { $ne: medicine._id } });
-  const approve = (medicines) => admin.patch(`/api/prescriptions/${body._id}`, { approve: true, medicines });
+  const chemist = await person('pharmacist');
+  const approve = (ids, packs = 2) => chemist.patch(`/api/prescriptions/${body._id}`, { approve: true, medicines: ids.map((id) => ({ product: id, packs })) });
   assert.equal((await approve([])).status, 400, 'an approval names its medicines');
   assert.equal((await approve([String((await product('Grocery'))._id)])).status, 400);
   assert.equal((await user.get('/api/prescriptions/medicines')).status, 403);
   assert.equal((await approve([String(medicine._id)])).status, 200);
   assert.equal((await user.post('/api/orders', orderBody([line(medicine), line(other)]))).status, 409, 'one approval does not cover another medicine');
   assert.equal((await admin.patch(`/api/prescriptions/${body._id}`, { approve: false })).status, 409);
+  const first = await order();
+  assert.equal(first.status, 201);
+  assert.equal((await user.post('/api/orders', orderBody([line(medicine, 2)]))).status, 409, 'only one pack is left');
   assert.equal((await order()).status, 201);
+  assert.equal((await order()).status, 409, 'both packs are used');
+  await user.post(`/api/orders/${first.body._id}/cancel`);
+  const twice = await Promise.all([order(), order()]);
+  assert.deepEqual(twice.map((r) => r.status).sort(), [201, 409], 'cancelling gives one pack back, once');
   await Prescription.updateOne({ _id: body._id }, { until: new Date(Date.now() - 1000) });
   assert.equal((await order()).status, 409, 'an old approval does not count');
 });
@@ -227,6 +235,7 @@ test('a host lists a place and sees only their own guests', async () => {
   const place = { name: 'Mango tree cottage', description: 'Two rooms under a mango tree.', price: 2400, category: 'Rooms', serviceType: 'Stay', images: ['https://images.example.com/a.jpg'], stock: 1 };
   assert.equal((await host.post('/api/seller/products', place)).status, 400, 'where and how many guests');
   const { body } = await host.post('/api/seller/products', { ...place, place: 'Alibaug', maxGuests: 4, amenities: ['Garden'] });
+  await approveListings();
   const day = (n) => new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
   assert.equal((await guest.post('/api/bookings/stay', { service: body._id, checkIn: day(5), checkOut: day(7), guests: 3 })).status, 201);
   const [coming] = (await host.get('/api/seller/bookings')).body;

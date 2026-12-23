@@ -46,6 +46,7 @@ app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
 app.use('/api/notices', requireDb, require('./routes/notices'));
 app.use('/api/refills', requireDb, require('./routes/refills'));
+app.use('/api/photos', requireDb, require('./routes/photos'));
 app.use('/api/prescriptions', requireDb, require('./routes/prescriptions'));
 app.use('/api/doses', requireDb, require('./routes/doses'));
 app.use('/api/help', requireDb, require('./routes/help'));

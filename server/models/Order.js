@@ -24,6 +24,7 @@ const orderSchema = new mongoose.Schema({
     serviceType: { type: String },
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    prescription: { type: mongoose.Schema.Types.ObjectId, ref: 'Prescription' }, // The one whose packs this line used.
   }],
   shippingAddress: {
     address: { type: String, required: true },

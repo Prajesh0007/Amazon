@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-const ROLES = ['user', 'seller', 'captain', 'admin'];
+const ROLES = ['user', 'seller', 'captain', 'pharmacist', 'admin'];
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },

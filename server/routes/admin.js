@@ -10,7 +10,7 @@ const AppError = require('../utils/AppError');
 const Offer = require('../models/Offer');
 const { endAllSessions } = require('../utils/tokens');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
-const { notify } = require('../services/notices');
+const { notify, tellWaiting } = require('../services/notices');
 const { validate, z, text, idParam } = require('../middleware/validate');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -28,14 +28,16 @@ const releaseJobs = async (captain) => {
 router.get('/stats', async (req, res) => {
   const since = weekAgo();
   const live = { status: { $nin: ['Cancelled', 'Returned'] } };
-  const [orders, bookings, users, pendingApplications, lowStock, dailyOrders, dailyBookings, byService] = await Promise.all([
+  const taken = { status: { $nin: ['Pending', 'Cancelled'] } }; // A job counts once someone has agreed to do it.
+  const [orders, bookings, users, pendingApplications, pendingListings, lowStock, dailyOrders, dailyBookings, byService] = await Promise.all([
     Order.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
-    Booking.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
+    Booking.aggregate([{ $match: taken }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     User.countDocuments({ status: 'active' }),
     RoleApplication.countDocuments({ status: 'pending' }),
+    Product.countDocuments({ review: 'waiting' }),
     Product.find({ isActive: true, serviceType: { $in: ['Shopping', 'Food', 'Grocery', 'Pharmacy'] }, stock: { $lt: 10 } }).sort({ stock: 1 }).limit(6).select('name stock serviceType').lean(),
     Order.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
-    Booking.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
+    Booking.aggregate([{ $match: { ...taken, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
     Order.aggregate([
       { $match: live },
       { $unwind: '$orderItems' },
@@ -50,6 +52,7 @@ router.get('/stats', async (req, res) => {
     bookings: bookings[0]?.count || 0,
     users,
     pendingApplications,
+    pendingListings,
     lowStock,
     daily: lastDays({ orders: dailyOrders, bookings: dailyBookings }),
     byService: byService.map((row) => ({ name: row._id, revenue: row.revenue })),
@@ -106,6 +109,18 @@ router.post('/applications/:id/decision', validate({ params: idParam, body: z.ob
   await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
   await notify(application.user, approve ? `You are approved as a ${application.role}. Sign out and in again to open your desk.` : 'Your application was not accepted this time.', '/partner');
   res.json(application);
+});
+
+router.get('/listings', async (req, res) => res.json(await Product.find({ review: 'waiting' }).sort({ updatedAt: 1 }).limit(50).populate('seller', 'name email').lean()));
+
+router.patch('/listings/:id', validate({ params: idParam, body: z.object({ approve: z.boolean(), note: z.string().trim().max(200).optional() }) }), async (req, res) => {
+  const { approve, note } = req.valid.body;
+  const listing = await Product.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting' }, approve ? { $set: { isActive: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
+  if (!listing) throw new AppError(409, 'This listing was changed or already decided. Refresh and look again.');
+  await audit(req, approve ? 'listing.approve' : 'listing.decline', listing._id, listing.name);
+  await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
+  if (approve) await tellWaiting(listing._id);
+  res.json(listing);
 });
 
 const offerBody = z.object({

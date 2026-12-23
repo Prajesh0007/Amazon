@@ -5,6 +5,7 @@ const User = require('../models/User');
 const Product = require('../models/Product');
 const Session = require('../models/Session');
 const Order = require('../models/Order');
+const Photo = require('../models/Photo');
 const Booking = require('../models/Booking');
 const SavedItem = require('../models/SavedItem');
 const crypto = require('crypto');
@@ -168,7 +169,8 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1 } });
   await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, pickupLocation: 1, dropLocation: 1 } });
-  await Product.updateMany({ seller: user._id }, { $set: { isActive: false } });
+  await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });
+  await Photo.deleteMany({ owner: user._id });
   Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, addresses: [], points: 0 });
   user.tokenVersion += 1;
   await user.save();
