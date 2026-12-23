@@ -48,7 +48,7 @@ function CurrentRide({ ride, onChange }) {
       <p className="mt-3">{NOTES[ride.status]}</p>
       {ride.captain && <p className="mt-2">Your captain is <strong>{ride.captain.name}</strong>{ride.captain.phone && <>, <a className="link" href={`tel:${ride.captain.phone}`}>{ride.captain.phone}</a></>}.</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
-        <p className="font-display text-2xl font-bold tabular-nums">{inr(ride.totalPrice)}</p>
+        <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
         {['Pending', 'Confirmed'].includes(ride.status) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
       </div>
       {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
@@ -104,7 +104,7 @@ export default function RideHub() {
 
   return (
     <div data-hue="Ride">
-      <h1 className="wrap pb-5 pt-8 text-[2.6rem] leading-none sm:text-6xl">Where are you going?</h1>
+      <h1 className="wrap pb-7 pt-10 text-[2.9rem] leading-[1.02] sm:text-7xl">Where are you going?</h1>
       <div className="wrap grid items-start gap-6 lg:grid-cols-[minmax(0,27rem)_1fr]">
         <div className="grid gap-5">
           {ride ? (
@@ -124,16 +124,16 @@ export default function RideHub() {
               {fresh && quote.error && <Notice tone="error">{quote.error}</Notice>}
               {!key && <Notice>Choose both places to see fares.</Notice>}
               {options.length > 0 && key && !(fresh && quote.error) && (
-                <fieldset className={`grid gap-2 ${fresh ? '' : 'opacity-50'}`}>
-                  <legend className="mb-2 font-display text-xl font-bold">{quote.data.distanceKm} km by road</legend>
+                <fieldset className={`arrives grid gap-2 ${fresh ? '' : 'opacity-50'}`}>
+                  <legend className="mb-2 font-display text-xl">{quote.data.distanceKm} km by road</legend>
                   {options.map((option) => (
-                    <label key={option._id} className={`flex cursor-pointer items-center gap-3 rounded-[12px] border-[1.5px] bg-paper px-4 py-2.5 has-focus-visible:outline-3 has-focus-visible:outline-hue ${option === chosen ? 'border-hue border-b-[5px]' : 'border-b-[5px]'}`}>
+                    <label key={option._id} className={`flex cursor-pointer items-center gap-3 rounded-[12px] border bg-paper px-4 py-2.5 has-focus-visible:outline-3 has-focus-visible:outline-hue ${option === chosen ? 'border-hue ring-1 ring-hue' : 'hover:border-edge'}`}>
                       <input type="radio" name="vehicle" className="size-4 accent-[var(--hue)]" checked={option === chosen} onChange={() => setKind(option.category)} />
                       <span className="min-w-0 flex-1">
-                        <span className="block font-display text-lg font-bold leading-tight">{option.name}</span>
+                        <span className="block font-display text-lg leading-tight">{option.name}</span>
                         <span className="text-soft">{option.maxGuests === 1 ? '1 seat' : `${option.maxGuests} seats`}, about {option.timeToDeliver} away</span>
                       </span>
-                      <span className="font-display text-xl font-bold tabular-nums">{inr(option.fare)}</span>
+                      <span className="font-semibold text-xl tabular-nums">{inr(option.fare)}</span>
                     </label>
                   ))}
                 </fieldset>
@@ -150,7 +150,7 @@ export default function RideHub() {
 
         <div className="grid gap-5 lg:sticky lg:top-24">
           <div className="block-card h-72 overflow-hidden sm:h-96"><RideMap pickup={ride?.pickupLocation || pickup} drop={ride?.dropLocation || drop} onPick={ride ? undefined : ({ lat, lng }) => place({ address: `Map pin near ${lat.toFixed(3)}, ${lng.toFixed(3)}`, lat, lng })} /></div>
-          <div className="overflow-hidden rounded-[14px]" style={{ background: 'color-mix(in srgb, var(--hue) 13%, var(--haze))' }}>
+          <div className="stage overflow-hidden rounded-[22px]">
             <Scene scene="vehicle" id={ride ? ride.serviceName : chosen?.category || kind} className="h-56 sm:h-64" />
           </div>
         </div>

@@ -417,7 +417,7 @@ export const NO_SHADOW = new Set(['glass', 'inside', 'lamp']);
 
 export const materialFor = (name) => once(`material:${name}`, MAKERS[name]);
 
-const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: 'Georgia, "Times New Roman", serif' };
+const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: '"Marcellus", Georgia, serif' };
 
 /**
  * A printed or illuminated sign. `parts` are lines of text placed by fraction of the board.
@@ -515,6 +515,6 @@ export function makeSky(gl, night) {
 
 /** Signs are drawn once, so the shop fonts have to be there first. */
 export const fontsReady = () => Promise.race([
-  Promise.all([document.fonts.load('700 64px "Mukta"'), document.fonts.load('700 64px "Baloo 2 Variable"')]),
+  Promise.all([document.fonts.load('700 64px "Mukta"'), document.fonts.load('700 64px "Baloo 2 Variable"'), document.fonts.load('400 64px "Marcellus"')]),
   new Promise((carryOn) => setTimeout(carryOn, 2500)),
 ]).catch(() => {});

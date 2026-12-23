@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { useGo } from './Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { isoDay, nightsBetween, plural } from '../lib/format';
@@ -9,7 +10,7 @@ import { Button, Field, Notice, Total } from './ui';
 
 export default function StayForm({ stay }) {
   const [params] = useSearchParams();
-  const navigate = useNavigate();
+  const navigate = useGo();
   const [checkIn, setCheckIn] = useState(params.get('from') || isoDay(7));
   const [checkOut, setCheckOut] = useState(params.get('to') || isoDay(9));
   const [guests, setGuests] = useState(Math.min(Number(params.get('guests')) || 2, stay.maxGuests || 2));

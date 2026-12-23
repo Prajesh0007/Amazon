@@ -1,12 +1,10 @@
-import { Suspense } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, ScrollRestoration, useLocation } from 'react-router-dom';
+import { Link } from './Link';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import Navbar from './Navbar';
-import PageBoundary from './PageBoundary';
 import ServiceHubHeader from './ServiceHubHeader';
 import ShopBotChat from './ShopBotChat';
-import { Loading } from './ui';
 
 const FooterList = ({ title, links }) => (
   <div>
@@ -17,11 +15,17 @@ const FooterList = ({ title, links }) => (
   </div>
 );
 
+/** The colour each page is steeped in. Shops use their own. */
+const HUES = { '/wishlist': 'Stay', '/profile': 'Pharmacy', '/admin': 'Pharmacy', '/seller': 'Grocery', '/captain-dashboard': 'Ride', '/consumer-hub': 'HomeService', '/login': 'Pharmacy', '/register': 'Pharmacy' };
+const hueOf = (path) => SERVICES.find((service) => service.path === path)?.id || HUES[path];
+
 export default function Layout() {
   const demo = useAppStore(isDemo);
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div data-hue={hueOf(pathname) || state?.product?.serviceType} className="tinted flex min-h-dvh flex-col">
+      {/* Going back returns to where you were. A page opened afresh has no key of its own, so it goes by its address. */}
+      <ScrollRestoration getKey={(place) => (place.key === 'default' ? place.pathname : place.key)} />
       <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-24 focus:translate-y-0">Skip to the page</a>
       {demo && (
         <p role="status" className="bg-ink px-4 py-2 text-center text-haze">
@@ -31,16 +35,12 @@ export default function Layout() {
       <Navbar />
       <ServiceHubHeader />
       <main id="main" tabIndex={-1} className="flex-1 outline-none">
-        <PageBoundary key={pathname}>
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
-        </PageBoundary>
+        <Outlet />
       </main>
-      <footer className="mt-16 border-t-[1.5px] bg-paper">
-        <div className="wrap grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+      <footer className="relative z-[1] mt-20 border-t bg-paper">
+        <div className="arrives wrap grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
-            <p className="font-display text-2xl font-bold">Amazon Clone</p>
+            <p className="font-display text-2xl">Amazon Clone</p>
             <p className="mt-2 max-w-sm text-soft">A student demo project. It is not connected to Amazon, nothing here is really for sale, and no payment is ever taken.</p>
           </div>
           <FooterList title="Visit" links={SERVICES.map(({ name, path }) => [name, path])} />

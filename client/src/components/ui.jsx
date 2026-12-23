@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from './Link';
 import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truck, X } from 'lucide-react';
 import { inr } from '../lib/format';
+import Scene from '../three/Scene';
 
 /** One button. With `to` it is a link that looks the same. */
 export function Button({ to, variant = 'plain', small, busy, disabled, className = '', children, ...rest }) {
@@ -32,7 +33,7 @@ export function Field({ label, hint, error, children, className = '', ...input }
 }
 
 export const Notice = ({ tone = 'info', children, className = '' }) => (
-  <div role={tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2.5 rounded-[10px] border-[1.5px] bg-paper px-4 py-3 ${tone === 'error' ? 'border-brick' : 'border-line'} ${className}`}>
+  <div role={tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2.5 rounded-[10px] border bg-paper px-4 py-3 ${tone === 'error' ? 'border-brick' : 'border-line'} ${className}`}>
     {tone === 'error' ? <AlertTriangle size={20} className="mt-0.5 flex-none text-brick" aria-hidden="true" /> : <Clock size={20} className="mt-0.5 flex-none text-hue" aria-hidden="true" />}
     <div className="min-w-0">{children}</div>
   </div>
@@ -55,21 +56,26 @@ export const Empty = ({ title, children, action, picture }) => (
   </div>
 );
 
-export const PageHead = ({ title, children, action }) => (
-  <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div className="min-w-0 max-w-full">
-      <h1 className="wrap-anywhere text-4xl sm:text-5xl">{title}</h1>
-      {children && <p className="prose-width mt-2 wrap-anywhere text-lg text-soft">{children}</p>}
-    </div>
-    {action}
-  </header>
-);
+/** The title of a page, next to something from the town that belongs to it. Phones skip the model. */
+export function PageHead({ title, children, action, scene }) {
+  const [wide] = useState(() => window.matchMedia('(min-width: 48rem)').matches);
+  return (
+    <header className={`stage mb-8 grid items-center overflow-hidden rounded-[22px] ${scene && wide ? 'grid-cols-[1fr_minmax(16rem,24rem)]' : ''}`}>
+      <div className="min-w-0 px-5 py-8 sm:px-10 sm:py-11">
+        <h1 className="wrap-anywhere text-[2.6rem] leading-[1.05] sm:text-6xl">{title}</h1>
+        {children && <p className="prose-width mt-3 wrap-anywhere text-lg">{children}</p>}
+        {action && <div className="mt-6">{action}</div>}
+      </div>
+      {scene && wide && <Scene {...scene} className="h-60 lg:h-64" />}
+    </header>
+  );
+}
 
 export function Stars({ rating, count, className = '' }) {
   if (!count) return <span className={`text-soft ${className}`}>No reviews yet</span>;
   return (
     <span className={`inline-flex items-center gap-1 ${className}`}>
-      <Star size={16} className="fill-taxi text-[#c48a00]" aria-hidden="true" />
+      <Star size={16} className="fill-taxi text-[#a98a45]" aria-hidden="true" />
       <span className="font-semibold">{rating.toFixed(1)}</span>
       <span className="text-soft">({count})<span className="sr-only"> reviews, out of 5</span></span>
     </span>
@@ -85,11 +91,11 @@ export const VegMark = ({ veg }) => (
 
 export function Stepper({ value, max, onChange, label }) {
   return (
-    <div className="inline-flex h-11 items-stretch overflow-hidden rounded-[12px] border-[1.5px] border-hue bg-paper font-display text-lg font-semibold">
+    <div className="inline-flex h-11 items-stretch overflow-hidden rounded-[9px] border border-hue bg-paper text-lg font-semibold">
       <button type="button" className="grid w-11 place-items-center text-hue hover:bg-hue hover:text-paper" onClick={() => onChange(value - 1)} aria-label={value === 1 ? `Remove ${label}` : `One less ${label}`}>
         <Minus size={18} aria-hidden="true" />
       </button>
-      <output className="grid min-w-9 place-items-center tabular-nums" aria-label={`${value} of ${label}`}>{value}</output>
+      <output className="grid min-w-9 place-items-center tabular-nums" aria-label={`${value} of ${label}`}><span key={value} className="flip">{value}</span></output>
       <button type="button" className="grid w-11 place-items-center text-hue enabled:hover:bg-hue enabled:hover:text-paper disabled:opacity-40" onClick={() => onChange(value + 1)} disabled={value >= max} aria-label={`One more ${label}`}>
         <Plus size={18} aria-hidden="true" />
       </button>
@@ -122,7 +128,7 @@ export const Total = ({ rows, total }) => (
         <dd className="tabular-nums">{typeof value === 'number' ? inr(value) : value}</dd>
       </div>
     ))}
-    <div className="mt-1 flex justify-between gap-4 border-t-[1.5px] pt-2.5 font-display text-xl font-bold">
+    <div className="mt-1 flex justify-between gap-4 border-t pt-2.5 text-xl font-semibold">
       <dt>Total</dt>
       <dd className="tabular-nums">{inr(total)}</dd>
     </div>

@@ -9,7 +9,7 @@ export function DeliveryMeter({ sum }) {
   const left = FREE_DELIVERY_FROM - sum;
   return (
     <div className="min-w-0 flex-1">
-      <p className="mb-1 font-semibold">{left > 0 ? `Add ${inr(left)} more for free delivery` : 'Delivery is free on this order'}</p>
+      <p className="mb-1.5 text-base font-semibold leading-tight">{left > 0 ? `Add ${inr(left)} more for free delivery` : 'Delivery is free on this order'}</p>
       <div className="h-2.5 overflow-hidden rounded-[4px] bg-line" role="progressbar" aria-label="Progress to free delivery" aria-valuemin={0} aria-valuemax={FREE_DELIVERY_FROM} aria-valuenow={Math.min(sum, FREE_DELIVERY_FROM)}>
         <div className="h-full rounded-[4px] bg-leaf transition-[width] duration-300" style={{ width: `${Math.min(100, (sum / FREE_DELIVERY_FROM) * 100)}%` }} />
       </div>
@@ -23,10 +23,10 @@ export default function CartBar() {
   const sum = useCartStore(sumItems);
   if (!count) return null;
   return (
-    <div className="pointer-events-none sticky bottom-3 z-20 mt-6 px-4 pr-44 sm:pr-48">
-      <div className="block-card pointer-events-auto mx-auto flex max-w-3xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+    <div className="pointer-events-none sticky bottom-3 z-20 mt-6 pl-3 pr-20 sm:px-4 sm:pr-48">
+      <div className="block-card pointer-events-auto mx-auto flex max-w-3xl items-center gap-x-4 px-4 py-3 sm:gap-x-6">
         <DeliveryMeter sum={sum} />
-        <Button to="/cart" variant="primary" small>{plural(count, 'item')}, {inr(sum)}</Button>
+        <Button to="/cart" variant="primary" small className="flex-none">{plural(count, 'item')}, {inr(sum)}</Button>
       </div>
     </div>
   );

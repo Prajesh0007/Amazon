@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGo } from '../components/Link';
 import { Banknote } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
@@ -30,12 +30,13 @@ function useQuote(items, tip) {
 
 export default function Checkout() {
   useTitle('Checkout');
-  const navigate = useNavigate();
+  const navigate = useGo();
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
   const [address, setAddress] = useState(user.address || { address: '', city: '', postalCode: '' });
   const [remember, setRemember] = useState(!user.address);
   const [tip, setTip] = useState(0);
+  const [placed, setPlaced] = useState(false); // The cart is emptied while the page is still turning.
   // One key per checkout. Pressing the button twice, or retrying after a lost connection, cannot order twice.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const quote = useQuote(items, tip);
@@ -47,15 +48,16 @@ export default function Checkout() {
       throw error;
     });
     if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress }).catch(() => {});
-    navigate(`/orders/${data._id}`, { replace: true, state: { placed: true } });
+    setPlaced(true);
+    await navigate(`/orders/${data._id}`, { replace: true, state: { placed: true } });
     useCartStore.getState().clear();
   });
 
-  if (!items.length && !place.busy) return <div className="wrap py-10"><Empty title="There is nothing to check out" action={<Button variant="primary" to="/">Go to the town</Button>}>Your cart is empty.</Empty></div>;
+  if (!items.length && !place.busy && !placed) return <div className="wrap py-10"><Empty title="There is nothing to check out" action={<Button variant="primary" to="/">Go to the town</Button>}>Your cart is empty.</Empty></div>;
 
   return (
     <div className="wrap py-8">
-      <PageHead title="Checkout" />
+      <PageHead title="Checkout" scene={{ scene: 'vehicle', id: 'Van' }}>Check the address and we will send it out.</PageHead>
       <form
         className="grid items-start gap-8 lg:grid-cols-[1fr_24rem]"
         onSubmit={(event) => {
@@ -63,7 +65,7 @@ export default function Checkout() {
           place.run();
         }}
       >
-        <div className="grid gap-6">
+        <div className="arrives grid gap-6">
           <section className="block-card p-5 sm:p-6">
             <h2 className="mb-4 text-2xl">Where should it go?</h2>
             <AddressFields value={address} onChange={setAddress} errors={place.fields} prefix="shippingAddress." />

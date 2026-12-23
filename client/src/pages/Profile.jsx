@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useGo } from '../components/Link';
 import toast from 'react-hot-toast';
 import AddressFields from '../components/AddressFields';
 import { Button, Field, Notice, PageHead } from '../components/ui';
@@ -67,15 +67,15 @@ function Password() {
 export default function Profile() {
   useTitle('Profile and password');
   const user = useAuthStore((state) => state.user);
-  const navigate = useNavigate();
+  const navigate = useGo();
   const leave = useAction(async () => {
     await useAuthStore.getState().signOutEverywhere();
     navigate('/');
   });
   return (
     <div className="wrap max-w-5xl py-8">
-      <PageHead title={user.name}>{user.email}. {ROLE_WORDS[user.role]} since {day(user.createdAt)}.</PageHead>
-      <div className="grid items-start gap-6 md:grid-cols-2">
+      <PageHead title={user.name} scene={{ scene: 'door' }}>{user.email}. {ROLE_WORDS[user.role]} since {day(user.createdAt)}.</PageHead>
+      <div className="arrives grid items-start gap-6 md:grid-cols-2">
         <Details user={user} />
         <Address user={user} />
         <Password />

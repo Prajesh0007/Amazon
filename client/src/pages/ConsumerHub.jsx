@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '../components/Link';
 import BuyAgain from '../components/BuyAgain';
 import { BarList, Figures } from '../components/charts';
 import RecentlyViewed from '../components/RecentlyViewed';
@@ -37,17 +37,17 @@ export default function ConsumerHub() {
   return (
     <div className="py-8">
       <div className="wrap">
-        <PageHead title={`Hello, ${user.name.split(' ')[0]}`}>Everything you have done in the seven shops.</PageHead>
+        <PageHead title={`Hello, ${user.name.split(' ')[0]}`} scene={{ scene: 'door' }}>Everything you have done in the seven shops.</PageHead>
         {total === 0 && !orders.data.length && !bookings.data.length ? (
           <Empty title="Nothing here yet" action={<Button variant="primary" to="/">Go to the town</Button>}>Your spending and anything in progress will show up here after your first order or booking.</Empty>
         ) : (
-          <div className="grid gap-6">
+          <div className="arrives grid gap-6">
             <Figures items={[{ name: 'Spent in total', value: total, money: true }, { name: 'Orders', value: goods.length }, { name: 'Bookings', value: booked.length }, { name: 'Saved items', value: saved }]} />
             <div className="grid items-start gap-6 md:grid-cols-2">
               <section className="block-card p-5">
                 <h2 className="mb-3 text-2xl">Happening now</h2>
                 {now.length === 0 && <p className="text-soft">Nothing is on its way.</p>}
-                <ul>{now.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 border-b-[1.5px] py-3 last:border-0"><span><Link to={item.to} className="font-semibold hover:underline">{item.name}</Link> <span className="block text-soft">{day(item.at)}</span></span><Status value={item.status} /></li>)}</ul>
+                <ul>{now.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 border-b py-3 last:border-0"><span><Link to={item.to} className="font-semibold hover:underline">{item.name}</Link> <span className="block text-soft">{day(item.at)}</span></span><Status value={item.status} /></li>)}</ul>
               </section>
               <BarList title="Where your money went" rows={rows} empty={`You have spent ${inr(0)} so far.`} />
             </div>

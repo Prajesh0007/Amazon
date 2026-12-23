@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
@@ -7,7 +8,7 @@ import { day, dayAndTime, inr, photoAt, plural } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 
 const OrderRow = ({ order }) => (
-  <li className="block-card block-lift relative p-4 sm:p-5">
+  <li className="block-card block-lift relative h-full p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Status value={order.status} />
       <p className="text-soft">{day(order.createdAt)}</p>
@@ -18,7 +19,7 @@ const OrderRow = ({ order }) => (
         <h2 className="truncate text-xl"><Link to={`/orders/${order._id}`} className="after:absolute after:inset-0">{order.orderItems[0].name}</Link></h2>
         <p className="text-soft">{order.orderItems.length > 1 ? `and ${plural(order.orderItems.length - 1, 'other item')}` : plural(order.orderItems[0].qty, 'piece')}</p>
       </div>
-      <p className="font-display text-xl font-bold tabular-nums">{inr(order.totalPrice)}</p>
+      <p className="font-semibold text-xl tabular-nums">{inr(order.totalPrice)}</p>
     </div>
   </li>
 );
@@ -42,7 +43,7 @@ function BookingRow({ booking, onCancel }) {
         {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
       </div>
       <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:flex-col sm:items-end">
-        <p className="font-display text-xl font-bold tabular-nums">{inr(booking.totalPrice)}</p>
+        <p className="font-semibold text-xl tabular-nums">{inr(booking.totalPrice)}</p>
         {canCancel(booking) && <Button small onClick={() => onCancel(booking)}>Cancel</Button>}
       </div>
     </li>
@@ -76,14 +77,14 @@ export default function Orders() {
 
   return (
     <div className="wrap max-w-5xl py-8">
-      <PageHead title="Orders and bookings" />
-      <Tabs label="Show" value={tab} onChange={(value) => setParams(value === 'orders' ? {} : { tab: value }, { replace: true })} tabs={[['orders', 'Orders', orders.data?.length], ['bookings', 'Bookings', bookings.data?.length]]} />
+      <PageHead title="Orders and bookings" scene={tab === 'orders' ? { scene: 'parcel' } : { scene: 'vehicle', id: 'Taxi' }}>Everything on its way to you, and everything that has arrived.</PageHead>
+      <Tabs label="Show" value={tab} onChange={(value) => setParams(value === 'orders' ? {} : { tab: value }, { replace: true, preventScrollReset: true })} tabs={[['orders', 'Orders', orders.data?.length], ['bookings', 'Bookings', bookings.data?.length]]} />
       {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
       {!data && !error && <Loading />}
       {data?.length === 0 && (tab === 'orders'
         ? <Empty title="No orders yet" action={<Button variant="primary" to="/shopping-hub">Go shopping</Button>}>Anything you buy, eat or restock will be listed here.</Empty>
         : <Empty title="No bookings yet" action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/stay-hub">Find a stay</Button><Button to="/ride-hub">Book a ride</Button></div>}>Stays, rides and home visits will be listed here.</Empty>)}
-      <ul className="grid gap-4">
+      <ul key={tab} className="turn-over roll grid gap-4">
         {data && tab === 'orders' && data.map((order) => <OrderRow key={order._id} order={order} />)}
         {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onCancel={setCancelling} />)}
       </ul>

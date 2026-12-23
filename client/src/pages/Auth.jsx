@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
+import { Link } from '../components/Link';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { useAction, useTitle } from '../lib/hooks';

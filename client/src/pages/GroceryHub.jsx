@@ -2,7 +2,7 @@ import { useState } from 'react';
 import toast from 'react-hot-toast';
 import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
-import HubHero from '../components/HubHero';
+import HubHero, { Sheet } from '../components/HubHero';
 import { Button, Photo } from '../components/ui';
 import { inr, photoAt } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
@@ -24,7 +24,7 @@ function Baskets() {
   return (
     <section className="wrap mt-8">
       <h2 className="mb-3 text-2xl">Add a whole list</h2>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="roll grid gap-4 md:grid-cols-3">
         {baskets.map(({ name, items }) => (
           <div key={name} className="block-card p-4">
             <div className="mb-3 flex -space-x-3">
@@ -54,9 +54,11 @@ export default function GroceryHub() {
   return (
     <div data-hue="Grocery">
       <HubHero id="Grocery" title="The market is open" text="Fruit, vegetables, dairy and staples. Fill the basket to ₹1,000 and delivery is free." />
-      <Baskets />
-      <Catalogue serviceType="Grocery" search="Search the market" compact />
-      <CartBar />
+      <Sheet>
+        <Baskets />
+        <Catalogue serviceType="Grocery" search="Search the market" compact />
+        <CartBar />
+      </Sheet>
     </div>
   );
 }

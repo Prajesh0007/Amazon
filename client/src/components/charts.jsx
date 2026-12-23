@@ -7,9 +7,9 @@ export function Figures({ items }) {
   return (
     <dl className="block-card grid grid-cols-2 lg:grid-cols-4">
       {items.map(({ name, value, money, note }, i) => (
-        <div key={name} className={`p-4 sm:p-5 ${i % 2 ? 'border-l-[1.5px]' : ''} ${i > 1 ? 'border-t-[1.5px] lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l-[1.5px]' : ''}`}>
+        <div key={name} className={`p-4 sm:p-5 ${i % 2 ? 'border-l' : ''} ${i > 1 ? 'border-t lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l' : ''}`}>
           <dt className="text-soft">{name}</dt>
-          <dd className="font-display text-3xl font-bold tabular-nums sm:text-4xl">
+          <dd className="font-semibold text-3xl tabular-nums sm:text-4xl">
             <span className="sr-only">{money ? inr(value) : value.toLocaleString('en-IN')}</span>
             <span aria-hidden="true"><CountUp key={value} to={value} duration={1} separator="," prefix={money ? '₹' : ''} decimals={0} /></span>
           </dd>
@@ -48,8 +48,8 @@ export function DailySales({ days }) {
       </div>
       {table ? (
         <table className="w-full text-left tabular-nums">
-          <thead><tr className="border-b-[1.5px]"><th scope="col" className="py-2">Day</th><th scope="col" className="py-2 text-right">Orders</th><th scope="col" className="py-2 text-right">Bookings</th></tr></thead>
-          <tbody>{days.map((d) => <tr key={d.date} className="border-b-[1.5px] last:border-0"><th scope="row" className="py-2 font-normal">{dayName(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</th><td className="py-2 text-right">{inr(d.orders)}</td><td className="py-2 text-right">{inr(d.bookings)}</td></tr>)}</tbody>
+          <thead><tr className="border-b"><th scope="col" className="py-2">Day</th><th scope="col" className="py-2 text-right">Orders</th><th scope="col" className="py-2 text-right">Bookings</th></tr></thead>
+          <tbody>{days.map((d) => <tr key={d.date} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{dayName(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</th><td className="py-2 text-right">{inr(d.orders)}</td><td className="py-2 text-right">{inr(d.bookings)}</td></tr>)}</tbody>
         </table>
       ) : (
         <div className="grid grid-cols-[auto_1fr] gap-x-3">
@@ -70,8 +70,8 @@ export function DailySales({ days }) {
                   onFocus={() => setActive(i)}
                   onBlur={() => setActive(null)}
                 >
-                  {d.bookings > 0 && <span className="w-6 max-w-[60%] rounded-t-[4px]" style={{ height: share(d.bookings), background: 'var(--chart-2)' }} />}
-                  {d.orders > 0 && <span className={`w-6 max-w-[60%] ${d.bookings > 0 ? 'border-t-2 border-paper' : 'rounded-t-[4px]'}`} style={{ height: share(d.orders), background: 'var(--chart-1)' }} />}
+                  {d.bookings > 0 && <span className="grow-up w-6 max-w-[60%] rounded-t-[4px]" style={{ height: share(d.bookings), background: 'var(--chart-2)' }} />}
+                  {d.orders > 0 && <span className={`grow-up w-6 max-w-[60%] ${d.bookings > 0 ? 'border-t-2 border-paper' : 'rounded-t-[4px]'}`} style={{ height: share(d.orders), background: 'var(--chart-1)' }} />}
                   {active === i && (
                     <div className={`block-card pointer-events-none absolute bottom-full z-10 mb-1 w-max px-3 py-2 ${i < 2 ? 'left-0' : i > 4 ? 'right-0' : 'left-1/2 -translate-x-1/2'}`} aria-hidden="true">
                       <p className="font-semibold">{dayName(d.date, { weekday: 'long', day: 'numeric', month: 'short' })}</p>
@@ -102,7 +102,7 @@ export function BarList({ title, rows, empty }) {
         {rows.map((row) => (
           <li key={row.name}>
             <p className="mb-1 flex justify-between gap-4"><span>{row.name}</span><span className="font-semibold tabular-nums">{inr(row.value)}</span></p>
-            <div className="h-3 rounded-r-[4px]" style={{ width: `${Math.max(1, (row.value / top) * 100)}%`, background: 'var(--chart-1)' }} />
+            <div className="grow-out h-3 rounded-r-[4px]" style={{ width: `${Math.max(1, (row.value / top) * 100)}%`, background: 'var(--chart-1)' }} />
           </li>
         ))}
       </ul>

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useGo } from '../components/Link';
 import BuyAgain from '../components/BuyAgain';
 import ProductRow from '../components/ProductRow';
 import RecentlyViewed from '../components/RecentlyViewed';
@@ -13,13 +13,13 @@ import Scene from '../three/Scene';
 
 function Getaways() {
   const { data } = useApi('/products', { serviceType: 'Stay', bestSeller: 1, limit: 3 });
-  const navigate = useNavigate();
+  const navigate = useGo();
   if (!data?.products.length) return null;
   return (
-    <section className="wrap mt-16">
-      <h2 className="text-3xl">A weekend out of the city</h2>
+    <section className="wrap mt-20">
+      <h2 className="text-4xl">A weekend out of the city</h2>
       <p className="mb-5 mt-1 text-soft">Rooms are held the moment you book.</p>
-      <div className="grid gap-5 md:grid-cols-3">
+      <div className="roll grid gap-5 md:grid-cols-3">
         {data.products.map((stay) => (
           <TiltedCard
             key={stay._id}
@@ -37,14 +37,14 @@ function Getaways() {
             radius={14}
             intro={false}
             gyroscope={false}
-            onClick={() => navigate(`/product/${stay._id}`)}
+            onClick={() => navigate(`/product/${stay._id}`, { state: { product: stay, photo: photoAt(stay.images[0], 700) } })}
           >
             <div className="absolute inset-x-0 bottom-0 z-[3] m-3 flex items-end justify-between gap-3 rounded-[10px] bg-paper px-4 py-3">
               <span>
-                <span className="block font-display text-lg font-bold leading-tight">{stay.name}</span>
+                <span className="block font-display text-lg leading-tight">{stay.name}</span>
                 <span className="text-soft">{stay.place}</span>
               </span>
-              <span className="whitespace-nowrap font-display text-lg font-bold tabular-nums">{inr(stay.price)}</span>
+              <span className="whitespace-nowrap font-semibold text-lg tabular-nums">{inr(stay.price)}</span>
             </div>
           </TiltedCard>
         ))}
@@ -56,7 +56,7 @@ function Getaways() {
 const Invite = ({ title, children, action, color }) => {
   const dark = useAppStore((state) => state.theme === 'dark');
   return (
-    <SpotlightCard theme={dark ? 'dark' : 'light'} spotlightColor={color} intensity={dark ? 0.35 : 0.9} className="!rounded-[14px]" style={{ '--spotlight-card-surface': 'var(--paper)', '--spotlight-card-border': 'var(--line)', '--spotlight-card-shadow': '0 5px 0 var(--line)' }}>
+    <SpotlightCard theme={dark ? 'dark' : 'light'} spotlightColor={color} intensity={dark ? 0.35 : 0.9} className="!rounded-[14px]" style={{ '--spotlight-card-surface': 'var(--paper)', '--spotlight-card-border': 'var(--line)', '--spotlight-card-shadow': 'none' }}>
       <h2 className="text-2xl">{title}</h2>
       <p className="mb-4 mt-1.5 max-w-md text-soft">{children}</p>
       <Button to="/partner">{action}</Button>
@@ -69,7 +69,7 @@ const ShopDoors = () => (
   <ul className="wrap grid grid-cols-2 gap-3 py-8 sm:grid-cols-4">
     {SERVICES.map(({ id, name, path, icon: Icon }) => (
       <li key={id} data-hue={id}>
-        <Link to={path} className="block-card block-lift grid justify-items-start gap-3 p-4 font-display text-xl font-bold"><Icon size={34} className="text-hue" aria-hidden="true" /> {name}</Link>
+        <Link to={path} className="block-card block-lift grid justify-items-start gap-3 p-4 font-display text-xl"><Icon size={34} className="text-hue" aria-hidden="true" /> {name}</Link>
       </li>
     ))}
   </ul>
@@ -94,9 +94,9 @@ export default function Home() {
       <ProductRow compact title="For the fridge" text="Everyday things, lowest price first." params={{ serviceType: 'Grocery', sort: 'price-low', limit: 10 }} more={['Go to the market', '/grocery-hub']} />
       <RecentlyViewed />
 
-      <section className="wrap mt-16 grid gap-5 md:grid-cols-2">
-        <Invite title="Open a shop here" action="Apply to sell" color="#ffbf1f">List what you make, see orders as they arrive and pack them from one desk. An admin checks each new seller.</Invite>
-        <Invite title="Take rides and repair jobs" action="Apply as a captain" color="#67d0d3">Go on duty when you like, pick the jobs that suit you and keep 80% of every fare.</Invite>
+      <section className="arrives wrap mt-20 grid gap-5 md:grid-cols-2">
+        <Invite title="Open a shop here" action="Apply to sell" color="#d6b565">List what you make, see orders as they arrive and pack them from one desk. An admin checks each new seller.</Invite>
+        <Invite title="Take rides and repair jobs" action="Apply as a captain" color="#8cc4c2">Go on duty when you like, pick the jobs that suit you and keep 80% of every fare.</Invite>
       </section>
     </>
   );

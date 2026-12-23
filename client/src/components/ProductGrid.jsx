@@ -21,8 +21,8 @@ export default function ProductGrid({ data, loading, error, onRetry, onClear, co
     );
   }
   return (
-    <div className={`grid-cards transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
-      {data.products.map((product) => <ProductCard key={product._id} product={product} compact={compact} />)}
+    <div className={`grid-cards roll transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
+      {data.products.map((product, i) => <div key={product._id}><ProductCard product={product} compact={compact} place={i} /></div>)}
     </div>
   );
 }

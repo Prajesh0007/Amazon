@@ -28,13 +28,13 @@ export default function Wishlist() {
   }
   return (
     <div className="wrap py-8">
-      <PageHead title="Saved items" />
+      <PageHead title="Saved items" scene={{ scene: 'hub', id: 'Shopping' }}>Things to come back to, in lists you name yourself.</PageHead>
       {lists.length > 1 && <Tabs label="Lists" value={shown} onChange={setShown} tabs={[['all', 'Everything', saved.length], ...lists.map((list) => [list, list, saved.filter((item) => item.list === list).length])]} />}
       {items.length === 0 && <p className="text-soft">This list is empty.</p>}
-      <div className="grid-cards">
-        {items.map((item) => (
+      <div key={shown} className="grid-cards roll">
+        {items.map((item, i) => (
           <div key={item.product._id} className="flex flex-col gap-2">
-            <div className="flex-1"><ProductCard product={item.product} /></div>
+            <div className="flex-1"><ProductCard product={item.product} place={i} /></div>
             <button type="button" className="link self-start" onClick={() => setMoving(item)}>In {item.list}. Move<span className="sr-only"> {item.product.name}</span></button>
           </div>
         ))}

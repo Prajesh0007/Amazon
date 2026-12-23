@@ -1,0 +1,153 @@
+/*
+ * The town turns like a drum. Going from one shop to the next turns the page sideways, opening
+ * something steps forward into it, and scrolling rolls things up over the horizon.
+ *
+ * Everything here is optional: a browser that does not know a feature, or a person who asked
+ * for less motion, gets the same page standing still. All of it runs outside the page's own
+ * script, so a busy phone does not make it stutter.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ---------- From page to page ---------- */
+
+  .keep-header { view-transition-name: header; }
+  .keep-sites { view-transition-name: sites; }
+  .keep-chat { view-transition-name: chat; }
+  .site-mark { view-transition-name: site-mark; }
+
+  ::view-transition { background: var(--haze); }
+  ::view-transition-group(*) { animation-duration: 0.62s; animation-timing-function: cubic-bezier(0.3, 0.75, 0.2, 1); }
+  ::view-transition-group(header), ::view-transition-group(sites) { z-index: 2; }
+  ::view-transition-group(site-mark), ::view-transition-group(chat) { z-index: 3; }
+  ::view-transition-group(.photo) { z-index: 1; animation-duration: 0.68s; }
+  ::view-transition-image-pair(root) { isolation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) {
+    animation-duration: 0.62s;
+    animation-timing-function: cubic-bezier(0.3, 0.75, 0.2, 1);
+    mix-blend-mode: normal;
+  }
+
+  [data-turn="next"]::view-transition-group(root), [data-turn="back"]::view-transition-group(root) { animation-duration: 0.85s; }
+  [data-turn="next"]::view-transition-old(root), [data-turn="next"]::view-transition-new(root), [data-turn="back"]::view-transition-old(root), [data-turn="back"]::view-transition-new(root) { animation-duration: 0.85s; animation-timing-function: cubic-bezier(0.5, 0.05, 0.15, 1); }
+  [data-turn="next"]::view-transition-old(root) { animation-name: drum-leave-left; }
+  [data-turn="next"]::view-transition-new(root) { animation-name: drum-enter-right; }
+  [data-turn="back"]::view-transition-old(root) { animation-name: drum-leave-right; }
+  [data-turn="back"]::view-transition-new(root) { animation-name: drum-enter-left; }
+  [data-turn="in"]::view-transition-old(root) { animation-name: step-past; }
+  [data-turn="in"]::view-transition-new(root) { animation-name: step-in; }
+  [data-turn="out"]::view-transition-old(root) { animation-name: step-away; }
+  [data-turn="out"]::view-transition-new(root) { animation-name: step-out; }
+  [data-turn="over"]::view-transition-old(root) { animation-name: roll-away; }
+  [data-turn="over"]::view-transition-new(root) { animation-name: roll-up; }
+
+  /* Two solid faces of the same drum, so the pages never show through each other. */
+  @keyframes drum-leave-left { from { opacity: 1; transform: perspective(170vw) translateZ(-50vw) rotateY(0deg) translateZ(50vw); } to { opacity: 0.55; transform: perspective(170vw) translateZ(-50vw) rotateY(-90deg) translateZ(50vw); } }
+  @keyframes drum-enter-right { from { opacity: 0.55; transform: perspective(170vw) translateZ(-50vw) rotateY(90deg) translateZ(50vw); } to { opacity: 1; transform: perspective(170vw) translateZ(-50vw) rotateY(0deg) translateZ(50vw); } }
+  @keyframes drum-leave-right { from { opacity: 1; transform: perspective(170vw) translateZ(-50vw) rotateY(0deg) translateZ(50vw); } to { opacity: 0.55; transform: perspective(170vw) translateZ(-50vw) rotateY(90deg) translateZ(50vw); } }
+  @keyframes drum-enter-left { from { opacity: 0.55; transform: perspective(170vw) translateZ(-50vw) rotateY(-90deg) translateZ(50vw); } to { opacity: 1; transform: perspective(170vw) translateZ(-50vw) rotateY(0deg) translateZ(50vw); } }
+  /* The old page is gone before the new one is clear. */
+  @keyframes step-past { 45%, to { opacity: 0; } to { transform: perspective(1200px) translateZ(240px); } }
+  @keyframes step-in { from { transform: perspective(1200px) translateZ(-320px); } from, 25% { opacity: 0; } }
+  @keyframes step-away { 45%, to { opacity: 0; } to { transform: perspective(1200px) translateZ(-320px); } }
+  @keyframes step-out { from { transform: perspective(1200px) translateZ(240px); } from, 25% { opacity: 0; } }
+  @keyframes roll-away { 45%, to { opacity: 0; } to { transform: perspective(1400px) translateY(-9vh) rotateX(18deg); } }
+  @keyframes roll-up { from { transform: perspective(1400px) translateY(12vh) rotateX(-20deg); } from, 25% { opacity: 0; } }
+
+  /* ---------- Scrolling ---------- */
+
+  /* A phone shows less at a time, so things settle sooner. */
+  @media (width < 48rem) { :root { --roll: 8rem; } }
+
+  @supports (animation-timeline: view()) {
+    /* Rows roll up over the horizon as they arrive, and tip away under the header as they go. */
+    .roll > *, .rolls {
+      animation: over-horizon linear both, under-header linear forwards;
+      animation-timeline: view(), view(4.5rem 0px);
+      animation-range: cover 0px cover var(--roll, 15rem), exit 0% exit 100%;
+      transform-origin: 50% 0;
+    }
+    /* Side by side cards arrive one after the other. */
+    .roll > :nth-child(3n + 2) { animation-range: cover 1.2rem cover calc(var(--roll, 15rem) + 2rem), exit 0% exit 100%; }
+    .roll > :nth-child(3n) { animation-range: cover 2.4rem cover calc(var(--roll, 15rem) + 4rem), exit 0% exit 100%; }
+
+    /* Tall things only arrive. Tipping a whole form away would be tiring. */
+    .arrive, .arrives > * {
+      animation: over-horizon linear both;
+      animation-timeline: view();
+      animation-range: cover 0px cover var(--roll, 15rem);
+      transform-origin: 50% 0;
+    }
+
+    /* Rows that scroll sideways bend round the drum at both ends. */
+    .reel > * {
+      animation: round-the-right linear both, round-the-left linear forwards;
+      animation-timeline: view(inline);
+      animation-range: entry 0% entry 100%, exit 0% exit 100%;
+    }
+
+    /* The opening picture stays put, leans back and dims while the shop slides over it. */
+    @media (width >= 48rem) {
+      .hero-pin { position: sticky; top: 4.4rem; z-index: 0; }
+      .hero-pin > .hero-body { animation: lean-back linear both; animation-timeline: scroll(root); animation-range: 0px 34rem; transform-origin: 50% 100%; }
+      .hero-pin .hero-words { animation: words-lift linear both; animation-timeline: scroll(root); animation-range: 0px 26rem; }
+    }
+  }
+
+  @keyframes over-horizon {
+    from { opacity: 0.25; transform: perspective(1100px) translateY(3.2rem) rotateX(-26deg) scale(0.96); }
+    /* Fully readable early on. The rest of the way is only movement. */
+    38% { opacity: 1; }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes under-header { to { opacity: 0.45; transform: perspective(1100px) translateY(1.2rem) rotateX(14deg) scale(0.965); } }
+  @keyframes round-the-right { from { opacity: 0.35; transform: perspective(900px) translateX(-14%) rotateY(38deg) scale(0.92); } }
+  @keyframes round-the-left { to { opacity: 0.35; transform: perspective(900px) translateX(14%) rotateY(-38deg) scale(0.92); } }
+  @keyframes lean-back { to { opacity: 0.35; transform: perspective(1400px) rotateX(9deg) scale(0.93); } }
+  @keyframes words-lift { to { transform: translateY(-3.5rem); } }
+
+  /* ---------- Things that answer you ---------- */
+
+  /* Cards lean towards the pointer. lib/tilt.js sets --px and --py from -1 to 1. */
+  .tilt { transform: perspective(900px) rotateX(calc(var(--py, 0) * -4.5deg)) rotateY(calc(var(--px, 0) * 6deg)); }
+  .tilt img { transition: translate 0.4s cubic-bezier(0.2, 0.7, 0.2, 1), scale 0.4s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .tilt:hover img { scale: 1.05; translate: calc(var(--px, 0) * -5px) calc(var(--py, 0) * -5px); }
+
+  /* New results are dealt out one after the other. */
+  .deal { animation: deal 0.55s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; animation-delay: calc(min(var(--i, 0), 11) * 40ms); }
+  @keyframes deal { from { opacity: 0; transform: perspective(900px) translateZ(-140px) rotateY(-22deg); } }
+
+  /* The other side of a tab. */
+  .turn-over { animation: turn-over 0.5s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; transform-origin: 50% 0; }
+  @keyframes turn-over { from { opacity: 0; transform: perspective(1300px) rotateX(-13deg) translateY(1.4rem); } }
+
+  /* A counter that flips like a departure board. */
+  .flip { animation: flip 0.32s ease-out; }
+  @keyframes flip { from { opacity: 0.2; transform: perspective(200px) rotateX(-85deg); } }
+
+  .grow-up { animation: grow-up 0.8s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; transform-origin: 50% 100%; }
+  .grow-out { animation: grow-out 0.8s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; transform-origin: 0 50%; }
+  @keyframes grow-up { from { transform: scaleY(0); } }
+  @keyframes grow-out { from { transform: scaleX(0); } }
+
+  dialog.sheet[open] { animation: sheet-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  dialog.sheet[open]::backdrop { animation: dim 0.3s ease-out; }
+  @keyframes sheet-in { from { opacity: 0; transform: perspective(1200px) translateY(3rem) rotateX(-18deg) scale(0.95); } }
+  @keyframes dim { from { opacity: 0; } }
+
+  .sheet-of-page { transition: background-color 0.7s ease; }
+}
+
+@media print {
+  .roll > *, .rolls, .arrive, .arrives > *, .reel > * { animation: none; }
+}
+
+/* The shop itself, laid over the opening picture. */
+.sheet-of-page { position: relative; z-index: 1; border-radius: 26px 26px 0 0; padding-block: 0.25rem 1px; }
+
+/* While the next page is on its way. */
+.page-loading { position: absolute; inset: auto 0 -1px; height: 2px; background: var(--hue); transform-origin: 0 50%; animation: loading 1.6s cubic-bezier(0.1, 0.7, 0.2, 1) 0.18s both; }
+@keyframes loading { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }

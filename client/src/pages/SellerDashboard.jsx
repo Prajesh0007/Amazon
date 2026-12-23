@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { Figures } from '../components/charts';
@@ -105,7 +105,7 @@ function OrderCard({ order, onChange }) {
       {!order.canUpdate && <p className="mt-1 text-soft">This order also has items from other sellers, so the town office sends it out.</p>}
       {move.error && <Notice tone="error" className="mt-3">{move.error}</Notice>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="font-display text-xl font-bold tabular-nums">{inr(order.itemsTotal)}</p>
+        <p className="font-semibold text-xl tabular-nums">{inr(order.itemsTotal)}</p>
         {order.next.map((status) => <Button key={status} small variant="primary" busy={move.busy} onClick={() => move.run(status)}>{BUTTONS[status]}</Button>)}
       </div>
     </li>
@@ -127,26 +127,28 @@ export default function SellerDashboard() {
 
   return (
     <div className="wrap py-8">
-      <PageHead title="Seller desk" action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
+      <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
       <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
       <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length).length]]} /></div>
 
-      {tab === 'listings' && (products.data.length === 0
-        ? <Empty title="No listings yet" action={<Button variant="primary" onClick={() => setEditing({})}>Add your first listing</Button>}>Add a name, a price and a photo, and it goes on sale at once.</Empty>
-        : (
-          <ul className="block-card divide-y-[1.5px]">
-            {products.data.map((product) => (
-              <li key={product._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-                <Photo src={photoAt(product.images[0], 140)} className="size-14 rounded-[10px]" />
-                <div className="min-w-0 flex-1 basis-52"><Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link><p className="text-soft">{serviceById(product.serviceType)?.name}, {product.category}</p></div>
-                <p className="w-24 tabular-nums">{inr(product.price)}</p>
-                <p className={`w-24 tabular-nums ${product.stock === 0 ? 'font-semibold text-brick' : ''}`}>{product.stock === 0 ? 'Sold out' : `${product.stock} left`}</p>
-                <div className="flex gap-2"><Button small onClick={() => setEditing(product)}>Edit<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => setRemoving(product)}>Remove<span className="sr-only"> {product.name}</span></Button></div>
-              </li>
-            ))}
-          </ul>
-        ))}
-      {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
+      <div key={tab} className="turn-over">
+        {tab === 'listings' && (products.data.length === 0
+          ? <Empty title="No listings yet" action={<Button variant="primary" onClick={() => setEditing({})}>Add your first listing</Button>}>Add a name, a price and a photo, and it goes on sale at once.</Empty>
+          : (
+            <ul className="block-card divide-y">
+              {products.data.map((product) => (
+                <li key={product._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+                  <Photo src={photoAt(product.images[0], 140)} className="size-14 rounded-[10px]" />
+                  <div className="min-w-0 flex-1 basis-52"><Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link><p className="text-soft">{serviceById(product.serviceType)?.name}, {product.category}</p></div>
+                  <p className="w-24 tabular-nums">{inr(product.price)}</p>
+                  <p className={`w-24 tabular-nums ${product.stock === 0 ? 'font-semibold text-brick' : ''}`}>{product.stock === 0 ? 'Sold out' : `${product.stock} left`}</p>
+                  <div className="flex gap-2"><Button small onClick={() => setEditing(product)}>Edit<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => setRemoving(product)}>Remove<span className="sr-only"> {product.name}</span></Button></div>
+                </li>
+              ))}
+            </ul>
+          ))}
+        {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
+      </div>
       {editing && <ListingForm product={editing._id ? editing : null} onClose={() => setEditing(null)} onSaved={refresh} />}
       {removing && <RemoveListing product={removing} onClose={() => setRemoving(null)} onDone={refresh} />}
     </div>

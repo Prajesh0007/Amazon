@@ -31,10 +31,10 @@ export default function AICompare({ product }) {
       {other && data && (
         <div className={`block-card mt-4 overflow-x-auto ${loading ? 'opacity-50' : ''}`}>
           <table className="w-full min-w-[34rem] text-left">
-            <thead><tr className="border-b-[1.5px]"><th className="px-4 py-3" scope="col"><span className="sr-only">Feature</span></th><th className="px-4 py-3" scope="col">{data.a.name}</th><th className="px-4 py-3" scope="col">{data.b.name}</th></tr></thead>
+            <thead><tr className="border-b"><th className="px-4 py-3" scope="col"><span className="sr-only">Feature</span></th><th className="px-4 py-3" scope="col">{data.a.name}</th><th className="px-4 py-3" scope="col">{data.b.name}</th></tr></thead>
             <tbody>
               {data.rows.map((row) => (
-                <tr key={row.feature} className="border-b-[1.5px] last:border-0">
+                <tr key={row.feature} className="border-b last:border-0">
                   <th scope="row" className="px-4 py-2.5 align-top font-normal text-soft">{row.feature}</th>
                   {Cell({ text: row.a, better: row.better === 'a' })}
                   {Cell({ text: row.b, better: row.better === 'b' })}

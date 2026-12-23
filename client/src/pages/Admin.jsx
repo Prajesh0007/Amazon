@@ -15,7 +15,7 @@ const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}<
 
 function Overview({ stats }) {
   return (
-    <div className="grid gap-6">
+    <div className="arrives grid gap-6">
       <Figures items={[{ name: 'Sales', value: stats.revenue, money: true }, { name: 'Orders', value: stats.orders }, { name: 'Bookings', value: stats.bookings }, { name: 'Active accounts', value: stats.users }]} />
       <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <DailySales days={stats.daily} />
@@ -24,7 +24,7 @@ function Overview({ stats }) {
       <section className="block-card p-5">
         <h2 className="mb-2 text-2xl">Running low</h2>
         {stats.lowStock.length === 0 && <p className="text-soft">Every item has at least 10 in stock.</p>}
-        <ul className="divide-y-[1.5px]">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
+        <ul className="divide-y">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
       </section>
     </div>
   );
@@ -52,12 +52,12 @@ function Orders({ onChange }) {
       {list.error && <Problem api={list} />}
       {!list.data && !list.error && <Loading />}
       {list.data?.orders.length === 0 && <Empty title="No orders here">Choose another status to see more.</Empty>}
-      <ul className="grid gap-3">
+      <ul className="roll grid gap-3">
         {list.data?.orders.map((order) => (
           <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
             <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p></div>
             <Status value={order.status} />
-            <p className="font-display text-lg font-bold tabular-nums">{inr(order.totalPrice)}</p>
+            <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
             <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => move(order, status)}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
           </li>
         ))}
@@ -99,7 +99,7 @@ function People() {
       {list.data && (
         <>
           <p className="mb-2 text-soft" role="status">{plural(list.data.total, 'account')}</p>
-          <ul className="block-card divide-y-[1.5px]">
+          <ul className="block-card divide-y">
             {list.data.users.map((person) => (
               <li key={person._id} className="flex flex-wrap items-center gap-x-5 gap-y-3 p-4">
                 <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{person.name}{person._id === me && ' (you)'}{person.status === 'suspended' && <span className="text-brick"> Suspended</span>}</p><p className="truncate text-soft">{person.email}, joined {day(person.createdAt)}</p></div>
@@ -137,7 +137,7 @@ function Applications({ onChange }) {
   if (!list.data) return <Loading />;
   if (!list.data.length) return <Empty title="No applications waiting">New sellers and captains apply from their account menu.</Empty>;
   return (
-    <ul className="grid gap-4 md:grid-cols-2">
+    <ul className="roll grid gap-4 md:grid-cols-2">
       {list.data.map((application) => (
         <li key={application._id} className="block-card p-5 [overflow-wrap:anywhere]">
           <h2 className="text-2xl">{application.businessName}</h2>
@@ -159,7 +159,7 @@ function History() {
   if (!list.data) return <Loading />;
   if (!list.data.length) return <Empty title="Nothing recorded yet">Role changes, suspensions and decisions are written down here and cannot be edited.</Empty>;
   return (
-    <ul className="block-card divide-y-[1.5px]">
+    <ul className="block-card divide-y">
       {list.data.map((entry) => <li key={entry._id} className="flex flex-wrap justify-between gap-x-6 p-4"><span><strong>{entry.actorName}</strong> {ACTIONS[entry.action] || entry.action} {entry.action.startsWith('user') ? entry.target : ''} <span className="block text-soft">{entry.detail}</span></span><span className="text-soft">{dayAndTime(entry.createdAt)}</span></li>)}
     </ul>
   );
@@ -171,13 +171,15 @@ export default function Admin() {
   const stats = useApi('/admin/stats');
   return (
     <div className="wrap py-8">
-      <PageHead title="Admin desk" />
+      <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
       <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['people', 'People'], ['history', 'History']]} />
-      {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
-      {tab === 'orders' && <Orders onChange={stats.reload} />}
-      {tab === 'applications' && <Applications onChange={stats.reload} />}
-      {tab === 'people' && <People />}
-      {tab === 'history' && <History />}
+      <div key={tab} className="turn-over">
+        {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
+        {tab === 'orders' && <Orders onChange={stats.reload} />}
+        {tab === 'applications' && <Applications onChange={stats.reload} />}
+        {tab === 'people' && <People />}
+        {tab === 'history' && <History />}
+      </div>
     </div>
   );
 }

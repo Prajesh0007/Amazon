@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useGo } from './Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { inr, isoDay, shortDay } from '../lib/format';
@@ -16,7 +16,7 @@ const open = (date, hour) => slot(date, hour) - Date.now() > 45 * 60_000;
 /** Choose a day, an hour and an address for someone to come round. */
 export default function VisitForm({ service, onDone }) {
   const saved = useAuthStore((state) => state.user?.address);
-  const navigate = useNavigate();
+  const navigate = useGo();
   const [days] = useState(() => Array.from({ length: 7 }, (_, i) => isoDay(i)).filter((date) => HOURS.some((hour) => open(date, hour))));
   const [date, setDate] = useState(days[0]);
   const [hour, setHour] = useState(null);

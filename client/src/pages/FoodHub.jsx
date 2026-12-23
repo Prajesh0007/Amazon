@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
-import HubHero from '../components/HubHero';
+import HubHero, { Sheet } from '../components/HubHero';
 import { inr } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 
@@ -16,16 +16,16 @@ function Kitchens() {
     next.delete('page');
     if (chosen === name) next.delete('brand');
     else next.set('brand', name);
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, preventScrollReset: true });
   };
   return (
     <section className="wrap mt-8" aria-label="Kitchens">
       <h2 className="mb-3 text-2xl">Who is cooking</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="roll grid gap-4 sm:grid-cols-2">
         {data.map((kitchen) => (
           <button key={kitchen._id} type="button" aria-pressed={chosen === kitchen.name} onClick={() => choose(kitchen.name)} className={`block-card block-lift px-5 py-4 text-left ${chosen === kitchen.name ? '!border-hue' : ''}`}>
             <span className="min-w-0">
-              <span className="block font-display text-xl font-bold leading-tight">{kitchen.name}</span>
+              <span className="block font-display text-2xl leading-tight">{kitchen.name}</span>
               <span className="block text-soft">{kitchen.tags?.join(", ")}</span>
               <span className="block">About {kitchen.avgDeliveryTime}, {inr(kitchen.avgCostForTwo)} for two</span>
               <span className="block font-semibold text-hue">{chosen === kitchen.name ? 'Showing this menu' : 'Show this menu'}</span>
@@ -42,9 +42,11 @@ export default function FoodHub() {
   return (
     <div data-hue="Food">
       <HubHero id="Food" title="Dinner is on its way" text="Burgers, biryani, dosa and more. The square on each dish shows whether it is vegetarian." />
-      <Kitchens />
-      <Catalogue serviceType="Food" search="Search dishes" toggles={[['veg', 'Vegetarian only']]} />
-      <CartBar />
+      <Sheet>
+        <Kitchens />
+        <Catalogue serviceType="Food" search="Search dishes" toggles={[['veg', 'Vegetarian only']]} />
+        <CartBar />
+      </Sheet>
     </div>
   );
 }

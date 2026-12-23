@@ -26,14 +26,14 @@ const tag = (text, active) => once(`tag:${text}${active}`, () => {
   canvas.width = 512;
   canvas.height = 168;
   const pen = canvas.getContext('2d');
-  pen.font = '700 74px "Baloo 2 Variable", "Mukta", sans-serif';
+  pen.font = '400 72px "Marcellus", Georgia, serif';
   const width = pen.measureText(text).width + 76;
   const left = (512 - width) / 2;
-  pen.fillStyle = active ? '#ffbf1f' : '#ffffff';
-  pen.strokeStyle = active ? '#c48a00' : '#c6d5dd';
+  pen.fillStyle = active ? '#ecd9a6' : '#fbfcfb';
+  pen.strokeStyle = active ? '#a98a45' : '#c9d3d3';
   pen.lineWidth = 4;
   pen.beginPath();
-  pen.roundRect(left, 6, width, 114, 26);
+  pen.roundRect(left, 6, width, 114, 18);
   pen.fill();
   pen.stroke();
   pen.beginPath();
@@ -42,7 +42,7 @@ const tag = (text, active) => once(`tag:${text}${active}`, () => {
   pen.lineTo(276, 118);
   pen.closePath();
   pen.fill();
-  pen.fillStyle = '#12263a';
+  pen.fillStyle = '#1e2c34';
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
   pen.fillText(text, 256, 69);

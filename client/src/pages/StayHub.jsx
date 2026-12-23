@@ -1,19 +1,21 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../components/Link';
 import { Snowflake, Users } from 'lucide-react';
-import HubHero from '../components/HubHero';
+import HubHero, { Sheet } from '../components/HubHero';
 import { SaveButton } from '../components/ProductCard';
 import { Button, Empty, Field, Notice, Photo, Skeleton, Stars } from '../components/ui';
 import { inr, isoDay, nightsBetween, photoAt, plural } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
+import { carryPhoto } from '../lib/photo';
 
 function StayCard({ stay, nights, query }) {
   return (
-    <article className="block-card block-lift relative grid overflow-hidden sm:grid-cols-[15rem_1fr]">
+    <article className="block-card block-lift tilt relative grid h-full overflow-hidden sm:grid-cols-[15rem_1fr]">
       <Photo src={photoAt(stay.images?.[0], 620)} className="aspect-[5/3] h-full w-full sm:aspect-auto" />
       <SaveButton product={stay} className="absolute left-3 top-3" />
       <div className="flex flex-col p-4 sm:p-5">
-        <h2 className="text-2xl"><Link to={`/product/${stay._id}?${query}`} className="after:absolute after:inset-0 after:content-['']">{stay.name}</Link></h2>
+        <h2 className="text-2xl"><Link to={`/product/${stay._id}?${query}`} state={{ product: stay, photo: photoAt(stay.images?.[0], 620) }} onClick={(event) => carryPhoto(event, stay._id)} className="after:absolute after:inset-0 after:content-['']">{stay.name}</Link></h2>
         <p className="text-soft">{stay.place}</p>
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5"><Users size={18} className="text-hue" aria-hidden="true" /> Sleeps {stay.maxGuests}</span>
@@ -23,7 +25,7 @@ function StayCard({ stay, nights, query }) {
         <p className="mt-2 text-soft">{stay.amenities?.join(', ')}</p>
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
           <p>
-            <span className="font-display text-2xl font-bold tabular-nums">{inr(stay.price)}</span> <span className="text-soft">a night</span>
+            <span className="font-semibold text-2xl tabular-nums">{inr(stay.price)}</span> <span className="text-soft">a night</span>
             <span className="block text-soft">{inr(stay.price * nights * 1.18)} for {plural(nights, 'night')} with tax</span>
           </p>
           <span className="btn btn-primary btn-small" aria-hidden="true">Choose this stay</span>
@@ -46,7 +48,7 @@ export default function StayHub() {
   const change = (next) => {
     const updated = new URLSearchParams(params);
     Object.entries(next).forEach(([name, value]) => (value ? updated.set(name, value) : updated.delete(name)));
-    setParams(updated, { replace: true });
+    setParams(updated, { replace: true, preventScrollReset: true });
   };
 
   const filters = { serviceType: 'Stay', guests, limit: 48, category, keyword: params.get('find'), ac: params.get('ac') ? 1 : '', sort: params.get('sort') };
@@ -75,18 +77,20 @@ export default function StayHub() {
         </form>
       </HubHero>
 
-      <section className="wrap mt-8" aria-label="Stays">
-        <div className="scroll-row mb-5" role="group" aria-label="Kind of stay">
-          <button type="button" className="chip" aria-pressed={!category} onClick={() => change({ category: '' })}>Everything</button>
-          {facets.data?.categories.map(({ name }) => <button key={name} type="button" className="chip" aria-pressed={category === name} onClick={() => change({ category: category === name ? '' : name })}>{name}</button>)}
-          <button type="button" className="chip" aria-pressed={Boolean(params.get('ac'))} onClick={() => change({ ac: params.get('ac') ? '' : '1' })}>Air conditioned</button>
-          <button type="button" className="chip" aria-pressed={params.get('sort') === 'price-low'} onClick={() => change({ sort: params.get('sort') === 'price-low' ? '' : 'price-low' })}>Lowest price first</button>
-        </div>
-        {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
-        {!data && !error && <div className="grid gap-5 lg:grid-cols-2">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-64" />)}</div>}
-        {data?.products.length === 0 && <Empty title="No stay fits that search" action={<Button variant="primary" onClick={() => { setDraft({ ...draft, find: '', guests: '2' }); setParams({}, { replace: true }); }}>Show every stay</Button>}>Try fewer guests or a different place.</Empty>}
-        {data && <div className={`grid gap-5 lg:grid-cols-2 ${loading ? 'opacity-50' : ''}`}>{data.products.map((stay) => <StayCard key={stay._id} stay={stay} nights={nights} query={query} />)}</div>}
-      </section>
+      <Sheet>
+        <section className="wrap mt-8" aria-label="Stays">
+          <div className="scroll-row mb-5" role="group" aria-label="Kind of stay">
+            <button type="button" className="chip" aria-pressed={!category} onClick={() => change({ category: '' })}>Everything</button>
+            {facets.data?.categories.map(({ name }) => <button key={name} type="button" className="chip" aria-pressed={category === name} onClick={() => change({ category: category === name ? '' : name })}>{name}</button>)}
+            <button type="button" className="chip" aria-pressed={Boolean(params.get('ac'))} onClick={() => change({ ac: params.get('ac') ? '' : '1' })}>Air conditioned</button>
+            <button type="button" className="chip" aria-pressed={params.get('sort') === 'price-low'} onClick={() => change({ sort: params.get('sort') === 'price-low' ? '' : 'price-low' })}>Lowest price first</button>
+          </div>
+          {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
+          {!data && !error && <div className="grid gap-5 lg:grid-cols-2">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-64" />)}</div>}
+          {data?.products.length === 0 && <Empty title="No stay fits that search" action={<Button variant="primary" onClick={() => { setDraft({ ...draft, find: '', guests: '2' }); setParams({}, { replace: true, preventScrollReset: true }); }}>Show every stay</Button>}>Try fewer guests or a different place.</Empty>}
+          {data && <div className={`roll grid gap-5 lg:grid-cols-2 ${loading ? 'opacity-50' : ''}`}>{data.products.map((stay) => <div key={stay._id}><StayCard stay={stay} nights={nights} query={query} /></div>)}</div>}
+        </section>
+      </Sheet>
     </div>
   );
 }

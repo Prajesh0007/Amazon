@@ -33,7 +33,7 @@ export default function Partner() {
 
   return (
     <div className="wrap max-w-5xl py-8">
-      <PageHead title="Work in the town">A person looks at every application before an account gets more access.</PageHead>
+      <PageHead title="Work in the town" scene={{ scene: 'hub', id: 'HomeService' }}>A person looks at every application before an account gets more access.</PageHead>
       {mine.error && <Notice tone="error">{mine.error}</Notice>}
       {waiting && <Notice><strong>{last.businessName}</strong> is waiting for review. You applied on {day(last.createdAt)}. Your new desk appears in the account menu after approval.</Notice>}
       {last?.status === 'approved' && <Notice><p>You are approved. Sign out and in again to open your desk.</p></Notice>}
@@ -47,14 +47,14 @@ export default function Partner() {
             send.run();
           }}
         >
-          <fieldset className="grid gap-4 sm:grid-cols-2">
+          <fieldset className="arrives grid gap-4 sm:grid-cols-2">
             <legend className="sr-only">What do you want to do?</legend>
             {Object.entries(JOBS).map(([id, job]) => (
               <label key={id} className={`block-card cursor-pointer overflow-hidden has-focus-visible:outline-3 has-focus-visible:outline-hue ${role === id ? '!border-hue' : ''}`}>
                 <Scene scene={id === 'seller' ? 'hub' : 'vehicle'} id={id === 'seller' ? 'Grocery' : 'Auto'} className="h-44" />
                 <span className="flex items-start gap-3 p-5">
                   <input type="radio" name="role" className="mt-1.5 size-4 accent-[var(--teal)]" checked={role === id} onChange={() => setRole(id)} />
-                  <span><span className="block font-display text-2xl font-bold leading-tight">{job.title}</span><span className="text-soft">{job.text}</span></span>
+                  <span><span className="block font-display text-2xl leading-tight">{job.title}</span><span className="text-soft">{job.text}</span></span>
                 </span>
               </label>
             ))}

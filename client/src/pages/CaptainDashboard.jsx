@@ -32,7 +32,7 @@ function CurrentJob({ job, onChange }) {
         </div>
         {advance.error && <Notice tone="error" className="mt-3">{advance.error}</Notice>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p><span className="font-display text-2xl font-bold tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you</span></p>
+          <p><span className="font-semibold text-2xl tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you</span></p>
           <Button variant="primary" busy={advance.busy} onClick={advance.run}>{NEXT[job.bookingType][job.status]}</Button>
         </div>
       </div>
@@ -74,25 +74,25 @@ export default function CaptainDashboard() {
 
   return (
     <div data-hue="Ride" className="wrap py-8">
-      <PageHead title="Captain desk" action={<Button variant={onDuty ? 'plain' : 'primary'} busy={duty.busy} onClick={duty.run}>{onDuty ? 'Go off duty' : 'Go on duty'}</Button>}>
+      <PageHead title="Captain desk" scene={{ scene: 'vehicle', id: 'Taxi' }} action={<Button variant={onDuty ? 'plain' : 'primary'} busy={duty.busy} onClick={duty.run}>{onDuty ? 'Go off duty' : 'Go on duty'}</Button>}>
         {onDuty ? 'You are on duty. New jobs appear here by themselves.' : 'You are off duty and will not see new jobs.'}
       </PageHead>
       {duty.error && <Notice tone="error" className="mb-5">{duty.error}</Notice>}
       <Figures items={[{ name: 'Earned today', value: summary.data.earningsToday, money: true }, { name: 'Earned in total', value: summary.data.earnings, money: true }, { name: 'Jobs finished', value: summary.data.completedJobs }, { name: 'Your share of each fare', value: 80, note: 'percent' }]} />
 
-      {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-3xl">Your jobs</h2><ul className="grid items-start gap-5 lg:grid-cols-2">{mine.map((job) => <CurrentJob key={job._id} job={job} onChange={refresh} />)}</ul></section>}
+      {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-3xl">Your jobs</h2><ul className="arrives grid items-start gap-5 lg:grid-cols-2">{mine.map((job) => <CurrentJob key={job._id} job={job} onChange={refresh} />)}</ul></section>}
 
       <section className="mt-8">
         <h2 className="mb-3 text-3xl">Open jobs</h2>
         {!onDuty && <Empty title="Off duty" picture={<Scene scene="vehicle" id="Auto" className="h-44 w-72 max-w-full" />}>Go on duty to see rides and home visits near you.</Empty>}
         {onDuty && open.length === 0 && <Empty title="No jobs right now" picture={<Scene scene="vehicle" id="Sedan" className="h-44 w-72 max-w-full" />}>Keep this page open. It checks again every 10 seconds.</Empty>}
-        <ul className="grid gap-4 md:grid-cols-2">
+        <ul className="roll grid gap-4 md:grid-cols-2">
           {open.map((job) => (
             <li key={job._id} data-hue={job.bookingType} className="block-card flex flex-wrap items-end justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 basis-56">
                 <h3 className="text-xl">{job.serviceName}</h3>
                 {job.bookingType === 'Ride' ? <p className="text-soft">{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
-                <p className="mt-1 font-display text-2xl font-bold tabular-nums">{inr(job.payout)}</p>
+                <p className="mt-1 font-semibold text-2xl tabular-nums">{inr(job.payout)}</p>
               </div>
               <Button busy={taking === job._id} disabled={Boolean(taking)} onClick={() => accept(job)}>Accept<span className="sr-only"> {job.serviceName}</span></Button>
             </li>

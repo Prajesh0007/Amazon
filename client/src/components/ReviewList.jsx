@@ -35,7 +35,7 @@ function ReviewForm({ productId, onDone }) {
           {[1, 2, 3, 4, 5].map((star) => (
             <label key={star} className="cursor-pointer rounded-[8px] p-1.5 has-focus-visible:outline-3 has-focus-visible:outline-hue">
               <input type="radio" name="rating" value={star} checked={rating === star} onChange={() => setRating(star)} className="sr-only" />
-              <Star size={28} className={star <= rating ? 'fill-taxi text-[#c48a00]' : 'text-soft'} aria-hidden="true" />
+              <Star size={28} className={star <= rating ? 'fill-taxi text-[#a98a45]' : 'text-soft'} aria-hidden="true" />
               <span className="sr-only">{star} of 5, {WORDS[star]}</span>
             </label>
           ))}
@@ -67,12 +67,12 @@ export default function ReviewList({ product, onChange }) {
           <ReviewForm productId={product._id} onDone={() => { reload(); onChange(); }} />
         </SignInGate>
         {data.reviews.length === 0 && <p className="text-soft">Nobody has reviewed this yet. Yours would be the first.</p>}
-        <ul className="grid gap-5">
+        <ul className="roll grid gap-5">
           {data.reviews.map((review) => (
-            <li key={review._id} className="border-t-[1.5px] pt-4">
+            <li key={review._id} className="border-t pt-4">
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <strong>{review.name}</strong>
-                <span className="inline-flex" role="img" aria-label={`${review.rating} out of 5`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={16} className={star <= review.rating ? 'fill-taxi text-[#c48a00]' : 'text-line'} aria-hidden="true" />)}</span>
+                <span className="inline-flex" role="img" aria-label={`${review.rating} out of 5`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={16} className={star <= review.rating ? 'fill-taxi text-[#a98a45]' : 'text-line'} aria-hidden="true" />)}</span>
                 {review.isVerified && <span className="inline-flex items-center gap-1 font-semibold text-leaf"><BadgeCheck size={17} aria-hidden="true" /> Bought here</span>}
                 <span className="text-soft">{day(review.createdAt)}</span>
               </p>

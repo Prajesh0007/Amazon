@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { useGo } from './Link';
 import { Search } from 'lucide-react';
 import { inr, photoAt } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
@@ -13,7 +14,7 @@ export default function SearchSuggestions() {
   const [text, setText] = useState(current);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
-  const navigate = useNavigate();
+  const navigate = useGo();
   if (seen !== current) {
     setSeen(current);
     setText(current);

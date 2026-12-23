@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import { Link, useGo } from '../components/Link';
 import { Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
@@ -22,7 +23,7 @@ function Progress({ order }) {
         return (
           <li key={step} className="grid grid-cols-[2rem_1fr] gap-3" aria-current={i === at ? 'step' : undefined}>
             <span className="grid justify-items-center">
-              <span className={`grid size-8 place-items-center rounded-[9px] border-[1.5px] ${done ? 'border-leaf bg-leaf text-paper' : 'bg-paper'}`}>{done && <Check size={18} strokeWidth={3} aria-hidden="true" />}</span>
+              <span className={`grid size-8 place-items-center rounded-[9px] border ${done ? 'border-leaf bg-leaf text-paper' : 'bg-paper'}`}>{done && <Check size={18} strokeWidth={3} aria-hidden="true" />}</span>
               {i < STEPS.length - 1 && <span className={`h-7 w-[3px] ${i < at ? 'bg-leaf' : 'bg-line'}`} />}
             </span>
             <span className="pt-1"><span className={done ? 'font-semibold' : 'text-soft'}>{step}</span>{when && <span className="ml-2 text-soft">{dayAndTime(when)}</span>}</span>
@@ -36,7 +37,7 @@ function Progress({ order }) {
 export default function OrderDetails() {
   const { id } = useParams();
   const { state } = useLocation();
-  const navigate = useNavigate();
+  const navigate = useGo();
   const { data: order, error, setData } = useApi(`/orders/${id}`);
   const [asking, setAsking] = useState(false);
   useTitle(`Order ${shortId(id)}`);
@@ -57,33 +58,33 @@ export default function OrderDetails() {
   return (
     <div className="wrap max-w-5xl py-8">
       {state?.placed && order.status === 'Placed' ? (
-        <section className="mb-8 grid items-center overflow-hidden rounded-[14px] sm:grid-cols-[1fr_20rem]" style={{ background: 'color-mix(in srgb, var(--teal) 14%, var(--haze))' }}>
+        <section className="mb-8 grid items-center stage overflow-hidden rounded-[22px] sm:grid-cols-[1fr_20rem]">
           <div className="p-6 sm:p-8"><h1 className="text-4xl">Your order is in</h1><p className="mt-2 text-lg">Keep {inr(order.totalPrice)} ready in cash. You can cancel until it goes out for delivery.</p></div>
           <Scene scene="parcel" className="h-56" />
         </section>
       ) : (
-        <PageHead title={`Order ${shortId(order._id)}`}>Placed on {day(order.createdAt)}</PageHead>
+        <PageHead title={`Order ${shortId(order._id)}`} scene={{ 'Out for delivery': { scene: 'vehicle', id: 'Van' }, Delivered: { scene: 'door' } }[order.status] || { scene: 'parcel' }}>Placed on {day(order.createdAt)}</PageHead>
       )}
       <div className="grid items-start gap-6 md:grid-cols-[1fr_20rem]">
-        <div className="grid gap-6">
+        <div className="arrives grid gap-6">
           <section className="block-card p-5">
             <h2 className="mb-4 text-2xl">Progress</h2>
             {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">Nothing will be delivered or charged.</p></div> : <Progress order={order} />}
           </section>
           <section className="block-card px-5">
-            <h2 className="border-b-[1.5px] py-4 text-2xl">Items</h2>
+            <h2 className="border-b py-4 text-2xl">Items</h2>
             <ul>
               {order.orderItems.map((line) => (
-                <li key={line.product} className="flex items-center gap-4 border-b-[1.5px] py-3.5 last:border-0">
+                <li key={line.product} className="flex items-center gap-4 border-b py-3.5 last:border-0">
                   <Photo src={photoAt(line.image, 160)} className="size-16 flex-none rounded-[10px]" />
                   <div className="min-w-0 flex-1"><Link to={`/product/${line.product}`} className="font-semibold hover:underline">{line.name}</Link><p className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</p></div>
-                  <p className="font-display text-lg font-bold tabular-nums">{inr(line.qty * line.price)}</p>
+                  <p className="font-semibold text-lg tabular-nums">{inr(line.qty * line.price)}</p>
                 </li>
               ))}
             </ul>
           </section>
         </div>
-        <aside className="grid gap-6">
+        <aside className="arrives grid gap-6">
           <section className="block-card p-5">
             <Total rows={[['Items', order.itemsPrice], ['Tax, 18%', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice]]} total={order.totalPrice} />
             <p className="mt-3 text-soft">{order.isPaid ? `Paid in cash on ${day(order.paidAt)}` : order.status === 'Cancelled' ? 'Not charged' : 'Pay in cash on delivery'}</p>

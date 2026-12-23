@@ -56,6 +56,9 @@ no password is stored in this repository.
 - **3D:** three.js with React Three Fiber, in `client/src/three`. Buildings, vehicles, surfaces and signs are made in
   code, so there are no model files to download. The 3D code loads separately, pauses off screen, and holds still for
   people who ask for less motion. Shop names on the buildings are invented.
+- **Motion:** `client/src/motion.css` turns pages like the faces of a drum, rolls cards up as you scroll and carries a
+  photo from a card to its page. It uses the browser's own page and scroll animations, so browsers without them, and
+  people who ask for less motion, get the same pages standing still.
 - **API:** Express 5 and Mongoose 9, in `server`. Every input is checked with Zod.
 - **Hosting:** Vercel, set up in `vercel.json`.
 

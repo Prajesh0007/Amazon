@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import { Link } from '../components/Link';
 import { Snowflake, Users } from 'lucide-react';
 import AddToCart from '../components/AddToCart';
 import AICompare from '../components/AICompare';
@@ -13,14 +14,17 @@ import { Button, Empty, Photo, Skeleton, Stars, VegMark } from '../components/ui
 import VisitForm from '../components/VisitForm';
 import { inr, photoAt } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
+import { photoName } from '../lib/photo';
 import { serviceById } from '../lib/services';
 import useProductStore from '../store/useProductStore';
 
-function Gallery({ product }) {
+function Gallery({ product, waiting }) {
   const [index, setIndex] = useState(0);
   const { images } = product;
   return (
     <div>
+      {/* The photo from the card lands here and stays until the larger one has loaded. */}
+      <div className="rounded-[14px] bg-cover bg-center" style={{ viewTransitionName: photoName(product._id), viewTransitionClass: 'photo', backgroundImage: index === 0 && waiting ? `url("${waiting}")` : undefined }}>
       <TiltedCard
         imageSrc={photoAt(images[index], 900)}
         altText={product.name}
@@ -36,6 +40,7 @@ function Gallery({ product }) {
         intro={false}
         gyroscope={false}
       />
+      </div>
       {images.length > 1 && (
         <div className="mt-3 flex gap-2.5">
           {images.map((image, i) => (
@@ -68,34 +73,39 @@ function BuyBox({ product }) {
 
 export default function ProductDetails() {
   const { id } = useParams();
-  const { data: product, error, loading, reload } = useApi(`/products/${id}`);
-  useTitle(product?.name || 'Item');
-  const current = product?._id === id ? product : null;
-  useEffect(() => {
-    if (current) useProductStore.getState().addViewed(current);
-  }, [current]);
+  const { data: answer, error, loading, reload } = useApi(`/products/${id}`);
 
-  if (error) {
+  // What the card already knew is shown at once. The rest follows when the server answers.
+  const { state } = useLocation();
+  const loaded = answer?._id === id && !loading ? answer : null;
+  const current = loaded || (state?.product?._id === id ? state.product : null);
+  useTitle(current?.name || 'Item');
+  useEffect(() => {
+    if (loaded) useProductStore.getState().addViewed(loaded);
+  }, [loaded]);
+
+  if (error && !current) {
     return <div className="wrap py-10"><Empty title="We cannot show this item" action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/">Go to the town</Button><Button onClick={reload}>Try again</Button></div>}>{error}</Empty></div>;
   }
-  if (!current || loading) {
+  if (!current) {
     return <div className="wrap grid gap-8 py-8 md:grid-cols-2" role="status" aria-label="Loading"><Skeleton className="h-96" /><div className="grid content-start gap-4"><Skeleton className="h-12" /><Skeleton className="h-24" /><Skeleton className="h-40" /></div></div>;
   }
 
+  const product = current;
   const service = serviceById(product.serviceType);
   const specs = Object.entries(product.specifications || {});
   const unit = { Stay: 'a night', HomeService: 'a visit', Ride: `to start, then ${inr(product.perKm)} a km` }[product.serviceType];
   const goods = !['Stay', 'Ride', 'HomeService'].includes(product.serviceType);
 
   return (
-    <div data-hue={product.serviceType} className="pt-6">
+    <div data-hue={product.serviceType} className="tinted pb-1 pt-6">
       <div className="wrap">
         <nav aria-label="You are in" className="mb-4 flex gap-2 text-soft">
           <Link to={service.path} className="link">{service.name}</Link><span aria-hidden="true">/</span>
           <Link to={`${service.path}?category=${encodeURIComponent(product.category)}`} className="link">{product.category}</Link>
         </nav>
         <div className="grid items-start gap-8 md:grid-cols-[1.12fr_1fr] lg:gap-12">
-          <Gallery key={product._id} product={product} />
+          <Gallery key={product._id} product={product} waiting={state?.photo} />
           <div className="grid gap-4">
             <div className="flex items-start justify-between gap-4">
               <h1 className="text-4xl sm:text-[2.8rem]">{product.name}</h1>
@@ -109,23 +119,23 @@ export default function ProductDetails() {
               <Stars rating={product.rating} count={product.numReviews} />
               {product.seller?.name && <span className="text-soft">From {product.seller.name}</span>}
             </p>
-            <p className="font-display text-4xl font-bold tabular-nums">{inr(product.price)} {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
+            <p className="font-semibold text-4xl tabular-nums">{inr(product.price)} {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
             <p className="prose-width text-lg">{product.description}</p>
-            {product.amenities?.length > 0 && <ul className="flex flex-wrap gap-2">{product.amenities.map((name) => <li key={name} className="rounded-[8px] border-[1.5px] bg-paper px-3 py-1">{name}</li>)}</ul>}
-            <BuyBox product={product} />
+            {product.amenities?.length > 0 && <ul className="flex flex-wrap gap-2">{product.amenities.map((name) => <li key={name} className="rounded-[8px] border bg-paper px-3 py-1">{name}</li>)}</ul>}
+            {loaded ? <BuyBox product={product} /> : <Skeleton className="h-36" />}
             {specs.length > 0 && (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-6 border-t-[1.5px] pt-3">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-6 border-t pt-3">
                 {specs.map(([name, value]) => <div key={name} className="contents"><dt className="py-1.5 text-soft">{name}</dt><dd className="py-1.5 font-semibold">{value}</dd></div>)}
               </dl>
             )}
           </div>
         </div>
       </div>
-      <div className="wrap mt-14 grid gap-14">
+      {loaded && <div className="arrives wrap mt-20 grid gap-20">
         {goods && <AICompare key={product._id} product={product} />}
         <ReviewList key={`r${product._id}`} product={product} onChange={reload} />
         <QuestionSection key={`q${product._id}`} product={product} />
-      </div>
+      </div>}
       <RelatedProducts product={product} />
     </div>
   );
