@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { Figures } from '../components/charts';
+import { DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
-import { day, inr, photoAt, shortId } from '../lib/format';
+import { day, inr, photoAt, shortId, slotText } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
 import useAppStore from '../store/useAppStore';
@@ -15,17 +15,23 @@ const CATEGORIES = {
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
   Pharmacy: ['Medicine', 'Wellness', 'Personal Care', 'Devices'],
 };
-const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '' };
+const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '', choices: '' };
+/** "Size: S, M, L" on each line, and back. */
+const writeChoices = (choices = []) => choices.map(({ name, values }) => `${name}: ${values.join(', ')}`).join('\n');
+const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((row) => {
+  const [name, values = ''] = row.split(':');
+  return { name: name.trim(), values: values.split(',').map((value) => value.trim()).filter(Boolean) };
+});
 const BUTTONS = { Packed: 'Mark as packed', 'Out for delivery': 'Send out', Delivered: 'Mark as delivered' };
 
 function ListingForm({ product, onClose, onSaved }) {
-  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), images: product.images.join('\n') } : NEW);
+  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), images: product.images.join('\n'), choices: writeChoices(product.choices) } : NEW);
   const canWrite = useAppStore((state) => state.health?.aiWriting);
   const bind = (name) => ({ value: form[name] ?? '', onChange: (event) => setForm({ ...form, [name]: event.target.value }), error: save.fields[name] });
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), stock: Number(form.stock), description: form.description,
-      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined,
+      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: readChoices(form.choices),
     };
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
@@ -37,7 +43,7 @@ function ListingForm({ product, onClose, onSaved }) {
     const { data } = await api.post('/ai/generate-desc', { name: form.name, specs: [form.brand, form.category].filter(Boolean).join(', ') });
     setForm((old) => ({ ...old, description: data.description }));
   });
-  const imageError = Object.entries(save.fields).find(([name]) => name.startsWith('images'))?.[1];
+  const errorOf = (field) => Object.entries(save.fields).find(([name]) => name.startsWith(field))?.[1];
 
   return (
     <Dialog title={product ? 'Edit listing' : 'New listing'} onClose={onClose}>
@@ -64,8 +70,11 @@ function ListingForm({ product, onClose, onSaved }) {
           {(control) => <textarea {...control} className="input" required minLength={10} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
         </Field>
         {canWrite && <Button small className="justify-self-start sm:col-span-2" busy={write.busy} disabled={form.name.length < 3} onClick={write.run}>Write a draft for me</Button>}
-        <Field className="sm:col-span-2" label="Photo links" hint="One https link per line, up to 6" error={imageError}>
+        <Field className="sm:col-span-2" label="Photo links" hint="One https link per line, up to 6" error={errorOf('images')}>
           {(control) => <textarea {...control} className="input" required value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} />}
+        </Field>
+        <Field className="sm:col-span-2" label="Sizes or colours (optional)" hint="One kind per line, like Size: S, M, L" error={errorOf('choices')}>
+          {(control) => <textarea {...control} className="input" value={form.choices} onChange={(e) => setForm({ ...form, choices: e.target.value })} />}
         </Field>
         {save.error && !Object.keys(save.fields).length && <Notice tone="error" className="sm:col-span-2">{save.error}</Notice>}
         <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" variant="primary" busy={save.busy}>{product ? 'Save listing' : 'Publish listing'}</Button><Button onClick={onClose}>Cancel</Button></div>
@@ -96,18 +105,46 @@ function OrderCard({ order, onChange }) {
     toast.success(`Order ${shortId(order._id)}: ${status.toLowerCase()}`);
     onChange();
   });
+  const decide = useAction(async (accept) => {
+    await api.patch(`/orders/${order._id}/return`, { accept });
+    toast(accept ? 'Return accepted' : 'Return declined');
+    onChange();
+  });
   return (
     <li className="block-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">Order {shortId(order._id)}</h3><Status value={order.status} /></div>
       <p className="text-soft">{day(order.createdAt)}</p>
-      <ul className="my-3 grid gap-2">{order.items.map((line) => <li key={line.product} className="flex items-center gap-3"><Photo src={photoAt(line.image, 100)} className="size-10 rounded-[8px]" /><span className="min-w-0 flex-1 truncate">{line.name}</span><span className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</span></li>)}</ul>
+      <ul className="my-3 grid gap-2">{order.items.map((line) => <li key={line.product + line.choice} className="flex items-center gap-3"><Photo src={photoAt(line.image, 100)} className="size-10 rounded-[8px]" /><span className="min-w-0 flex-1 truncate">{line.name}{line.choice && `, ${line.choice}`}</span><span className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</span></li>)}</ul>
       <p>Send to {[order.shipTo.address, order.shipTo.city, order.shipTo.postalCode].filter(Boolean).join(', ')}</p>
+      {order.slot && <p className="mt-1">Deliver {slotText(order.slot)}</p>}
+      {order.note && <p className="mt-1 font-semibold">“{order.note}”</p>}
+      {order.returnRequest?.status === 'asked' && <Notice className="mt-3"><p>Return asked: {order.returnRequest.reason}</p><div className="mt-2 flex gap-2"><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(true)}>Accept return</Button><Button small busy={decide.busy} onClick={() => decide.run(false)}>Decline</Button></div></Notice>}
+      {decide.error && <Notice tone="error" className="mt-3">{decide.error}</Notice>}
       {!order.canUpdate && <p className="mt-1 text-soft">This order also has items from other sellers, so the town office sends it out.</p>}
       {move.error && <Notice tone="error" className="mt-3">{move.error}</Notice>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold text-xl tabular-nums">{inr(order.itemsTotal)}</p>
         {order.next.map((status) => <Button key={status} small variant="primary" busy={move.busy} onClick={() => move.run(status)}>{BUTTONS[status]}</Button>)}
       </div>
+    </li>
+  );
+}
+
+function QuestionCard({ question, onChange }) {
+  const [answer, setAnswer] = useState('');
+  const send = useAction(async () => {
+    await api.put(`/products/${question.product._id}/questions/${question._id}`, { answer });
+    toast.success('Answer posted');
+    onChange();
+  });
+  return (
+    <li className="block-card p-5">
+      <p className="text-soft">{question.product.name}</p>
+      <h3 className="mb-3 text-xl">{question.question}</h3>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); send.run(); }}>
+        <Field className="min-w-52 flex-1" label="Your answer" required minLength={2} maxLength={1000} value={answer} onChange={(event) => setAnswer(event.target.value)} error={send.error} />
+        <Button type="submit" busy={send.busy}>Post answer</Button>
+      </form>
     </li>
   );
 }
@@ -120,16 +157,18 @@ export default function SellerDashboard() {
   const summary = useApi('/seller/summary');
   const products = useApi('/seller/products');
   const orders = useApi('/seller/orders');
+  const questions = useApi('/seller/questions');
   const error = summary.error || products.error || orders.error;
   if (!summary.data || !products.data || !orders.data) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
-  const refresh = () => [summary, products, orders].forEach(({ reload }) => reload());
+  const refresh = () => [summary, products, orders, questions].forEach(({ reload }) => reload());
   const s = summary.data;
 
   return (
     <div className="wrap py-8">
       <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
       <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
-      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length).length]]} /></div>
+      <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
+      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length]]} /></div>
 
       <div key={tab} className="turn-over">
         {tab === 'listings' && (products.data.length === 0
@@ -147,6 +186,7 @@ export default function SellerDashboard() {
               ))}
             </ul>
           ))}
+        {tab === 'questions' && (questions.data?.length ? <ul className="roll grid gap-4 md:grid-cols-2">{questions.data.map((question) => <QuestionCard key={question._id} question={question} onChange={questions.reload} />)}</ul> : <Empty title="No open questions">When someone asks about your items, you can answer here.</Empty>)}
         {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
       </div>
       {editing && <ListingForm product={editing._id ? editing : null} onClose={() => setEditing(null)} onSaved={refresh} />}

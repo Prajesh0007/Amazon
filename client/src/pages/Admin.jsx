@@ -9,8 +9,8 @@ import { serviceById } from '../lib/services';
 import useAuthStore from '../store/useAuthStore';
 
 const ROLES = { user: 'Customer', seller: 'Seller', captain: 'Captain', admin: 'Admin' };
-const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled'];
-const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [] };
+const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled', 'Returned'];
+const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [], Returned: [] };
 const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>;
 
 function Overview({ stats }) {
@@ -34,11 +34,11 @@ function Orders({ onChange }) {
   const [filter, setFilter] = useState({ status: '', page: 1 });
   const list = useApi('/orders', { page: filter.page, ...(filter.status && { status: filter.status }) });
   const [busy, setBusy] = useState(null);
-  const move = async (order, status) => {
+  const change = async (order, path, body, done) => {
     setBusy(order._id);
     try {
-      await api.patch(`/orders/${order._id}/status`, { status });
-      toast.success(`Order ${shortId(order._id)}: ${status.toLowerCase()}`);
+      await api.patch(`/orders/${order._id}/${path}`, body);
+      toast.success(`Order ${shortId(order._id)}: ${done}`);
     } catch (error) {
       toast.error(messageFrom(error));
     }
@@ -58,7 +58,8 @@ function Orders({ onChange }) {
             <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p></div>
             <Status value={order.status} />
             <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
-            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => move(order, status)}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
+            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => change(order, 'status', { status }, status.toLowerCase())}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
+            {order.returnRequest?.status === 'asked' && <div className="flex w-full flex-wrap items-center gap-3 border-t pt-3"><p className="min-w-0 flex-1 basis-60"><strong>Return asked:</strong> {order.returnRequest.reason}</p><Button small variant="primary" disabled={busy === order._id} onClick={() => change(order, 'return', { accept: true }, 'return accepted')}>Accept return</Button><Button small disabled={busy === order._id} onClick={() => change(order, 'return', { accept: false }, 'return declined')}>Decline</Button></div>}
           </li>
         ))}
       </ul>
@@ -151,7 +152,47 @@ function Applications({ onChange }) {
   );
 }
 
-const ACTIONS = { 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+const NEW_OFFER = { code: '', text: '', percent: '', maxOff: '', minSpend: '', serviceType: '' };
+
+function Offers() {
+  const list = useApi('/admin/offers');
+  const [form, setForm] = useState(NEW_OFFER);
+  const bind = (name) => ({ value: form[name], error: create.fields[name], onChange: (event) => setForm({ ...form, [name]: event.target.value }) });
+  const create = useAction(async () => {
+    await api.post('/admin/offers', { ...form, minSpend: form.minSpend || 0, serviceType: form.serviceType || undefined });
+    toast.success(`${form.code.toUpperCase()} is live`);
+    setForm(NEW_OFFER);
+    list.reload();
+  });
+  const flip = useAction(async (offer) => {
+    await api.patch(`/admin/offers/${offer._id}`, { active: !offer.active });
+    list.reload();
+  });
+  if (list.error && !list.data) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[1fr_24rem]">
+      <ul className="roll grid gap-3">
+        {list.data.map((offer) => <li key={offer._id} data-hue={offer.serviceType} className="block-card flex flex-wrap items-center justify-between gap-3 p-4"><span className={offer.active ? '' : 'opacity-60'}><strong className="tracking-wide">{offer.code}</strong><span className="block text-soft">{offer.text}</span></span><Button small busy={flip.busy} onClick={() => flip.run(offer)}>{offer.active ? 'Stop' : 'Start again'}<span className="sr-only"> {offer.code}</span></Button></li>)}
+      </ul>
+      <form className="block-card grid gap-4 p-5" onSubmit={(event) => { event.preventDefault(); create.run(); }}>
+        <h2 className="text-2xl">New offer</h2>
+        <Field label="Code" required minLength={4} maxLength={20} pattern="[A-Za-z0-9]+" title="Letters and digits only" autoComplete="off" placeholder="DIWALI25" {...bind('code')} />
+        <Field label="What people read" required minLength={5} maxLength={120} placeholder="25% off shopping over ₹1,500" {...bind('text')} />
+        <Field label="Shop">{(control) => <select {...control} className="input" value={form.serviceType} onChange={(event) => setForm({ ...form, serviceType: event.target.value })}><option value="">Every shop</option>{['Shopping', 'Food', 'Grocery', 'Pharmacy'].map((id) => <option key={id} value={id}>{serviceById(id).name}</option>)}</select>}</Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Percent" type="number" required min="1" max="80" {...bind('percent')} />
+          <Field label="Up to ₹" type="number" required min="1" {...bind('maxOff')} />
+          <Field label="Over ₹" type="number" min="0" {...bind('minSpend')} />
+        </div>
+        {create.error && !Object.keys(create.fields).length && <Notice tone="error">{create.error}</Notice>}
+        <Button type="submit" variant="primary" busy={create.busy}>Start this offer</Button>
+      </form>
+    </div>
+  );
+}
+
+const ACTIONS = { 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');
@@ -172,11 +213,12 @@ export default function Admin() {
   return (
     <div className="wrap py-8">
       <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
-      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['people', 'People'], ['history', 'History']]} />
+      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['offers', 'Offers'], ['people', 'People'], ['history', 'History']]} />
       <div key={tab} className="turn-over">
         {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
         {tab === 'orders' && <Orders onChange={stats.reload} />}
         {tab === 'applications' && <Applications onChange={stats.reload} />}
+        {tab === 'offers' && <Offers />}
         {tab === 'people' && <People />}
         {tab === 'history' && <History />}
       </div>

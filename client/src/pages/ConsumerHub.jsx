@@ -2,6 +2,7 @@ import { Link } from '../components/Link';
 import BuyAgain from '../components/BuyAgain';
 import { BarList, Figures } from '../components/charts';
 import RecentlyViewed from '../components/RecentlyViewed';
+import Refills from '../components/Refills';
 import { Empty, Loading, Notice, PageHead, Status, Button } from '../components/ui';
 import { day, inr } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
@@ -54,6 +55,7 @@ export default function ConsumerHub() {
           </div>
         )}
       </div>
+      <Refills />
       <BuyAgain />
       <RecentlyViewed />
     </div>

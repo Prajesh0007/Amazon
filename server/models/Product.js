@@ -25,6 +25,10 @@ const productSchema = new mongoose.Schema({
   },
   specifications: { type: Map, of: String },
   serviceType: { type: String, enum: SERVICE_TYPES, default: 'Shopping' },
+  // Sizes and colours: [{ name: 'Size', values: ['S', 'M'] }]. They share one stock count.
+  choices: { type: [{ _id: false, name: String, values: [String] }], default: undefined },
+  // People to tell when it is back in stock. Never part of a public answer.
+  waiting: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined, select: false },
   isActive: { type: Boolean, default: true }, // Removed listings are hidden, so old orders still link to them.
   isBestSeller: { type: Boolean, default: false },
   timeToDeliver: { type: String, default: '2 to 4 days' },

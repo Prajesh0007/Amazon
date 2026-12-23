@@ -4,42 +4,63 @@ const Product = require('../models/Product');
 const Cart = require('../models/Cart');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
+const Refill = require('../models/Refill');
 const { orderTotals, MAX_TIP } = require('../services/pricing');
-const { validate, z, objectId, idParam } = require('../middleware/validate');
+const { notify, tellWaiting } = require('../services/notices');
+const { applyOffer } = require('../services/offers');
+const { listSlots, slotIsFree } = require('../services/slots');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { addressSchema } = require('./auth');
 
 const router = express.Router();
+router.get('/slots', async (req, res) => res.json(await listSlots()));
 router.use(protect);
 
 const DELIVERED_TYPES = ['Shopping', 'Food', 'Grocery', 'Pharmacy'];
 
 const items = z
-  .array(z.object({ product: objectId, qty: z.coerce.number().int().min(1).max(20, 'You can order up to 20 of one item.') }))
+  .array(z.object({ product: objectId, qty: z.coerce.number().int().min(1).max(20, 'You can order up to 20 of one item.'), choice: z.string().trim().max(60).default('') }))
   .min(1, 'Your cart is empty.')
   .max(50, 'An order can hold up to 50 different items.');
 const tip = z.coerce.number().min(0).max(MAX_TIP, `A tip can be up to ₹${MAX_TIP}.`).default(0);
 
+const code = z.string().trim().max(20).optional();
+const idOf = (value) => String(value).toLowerCase();
+
+/** "M, Navy" has to name one real value for each choice the item offers. */
+const choiceIsReal = ({ choices = [] }, choice) => {
+  const picked = choice.split(', ');
+  return !choices.length || (picked.length === choices.length && choices.every(({ values }, i) => values.includes(picked[i])));
+};
+
 /** Looks up every item. The browser sends only ids and quantities; names and prices come from here. */
 const priceLines = async (requested) => {
-  const quantities = new Map();
-  requested.forEach(({ product, qty }) => quantities.set(product, (quantities.get(product) || 0) + qty));
+  const wanted = new Map(); // One line per item and choice.
+  const quantities = new Map(); // Sizes and colours share the item's stock.
+  requested.forEach(({ product, qty, choice }) => {
+    const id = idOf(product);
+    const key = `${id}|${choice}`;
+    wanted.set(key, { id, choice, qty: (wanted.get(key)?.qty || 0) + qty });
+    quantities.set(id, (quantities.get(id) || 0) + qty);
+  });
   const products = await Product.find({ _id: { $in: [...quantities.keys()] }, isActive: true }).lean();
   const byId = new Map(products.map((p) => [String(p._id), p]));
 
-  return [...quantities].map(([id, qty]) => {
+  return [...wanted.values()].map(({ id, qty, choice }) => {
     const product = byId.get(id);
-    if (!product) throw new AppError(409, 'An item in your cart is no longer sold. Remove it to continue.', { product: id });
-    if (!DELIVERED_TYPES.includes(product.serviceType)) throw new AppError(400, `${product.name} is booked from its own page, not from the cart.`, { product: id });
-    if (product.stock < qty) {
-      throw new AppError(409, product.stock ? `Only ${product.stock} of ${product.name} left. Lower the quantity to continue.` : `${product.name} is sold out. Remove it to continue.`, { product: id });
+    if (!product) throw new AppError(409, 'An item in your cart is no longer sold. Remove it to continue.', { product: id, choice });
+    if (!DELIVERED_TYPES.includes(product.serviceType)) throw new AppError(400, `${product.name} is booked from its own page, not from the cart.`, { product: id, choice });
+    if (!choiceIsReal(product, choice)) throw new AppError(409, `Choose the ${product.choices.map(({ name }) => name.toLowerCase()).join(' and ')} of ${product.name} on its page.`, { product: id, choice });
+    if (product.stock < quantities.get(id)) {
+      throw new AppError(409, product.stock ? `Only ${product.stock} of ${product.name} left. Lower the quantity to continue.` : `${product.name} is sold out. Remove it to continue.`, { product: id, choice });
     }
-    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price, qty, serviceType: product.serviceType, seller: product.seller?.id };
+    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price, qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller?.id };
   });
 };
 
-const putBack = (lines) => Promise.all(lines.map((line) => Product.updateOne({ _id: line.product }, { $inc: { stock: line.qty } })));
+const putBack = (lines) => Promise.all(lines.map((line) => Product.updateOne({ _id: line.product }, { $inc: { stock: line.qty } }).then(() => tellWaiting(line.product))));
 
 /** Takes stock item by item. Each step only succeeds if enough is left, so two buyers cannot take the same last one. */
 const takeStock = async (lines) => {
@@ -58,8 +79,8 @@ const takeStock = async (lines) => {
 const sameOrder = (order, { items: requested, tip: wanted }) => {
   const count = (lines) => {
     const totals = {};
-    lines.forEach(({ product, qty }) => {
-      const id = String(product).toLowerCase();
+    lines.forEach(({ product, qty, choice }) => {
+      const id = `${idOf(product)}|${choice || ''}`;
       totals[id] = (totals[id] || 0) + qty;
     });
     return JSON.stringify(Object.entries(totals).sort());
@@ -70,9 +91,10 @@ const sameOrder = (order, { items: requested, tip: wanted }) => {
   return order;
 };
 
-router.post('/quote', validate({ body: z.object({ items, tip }) }), async (req, res) => {
+router.post('/quote', validate({ body: z.object({ items, tip, code }) }), async (req, res) => {
   const lines = await priceLines(req.valid.body.items);
-  res.json({ lines, ...orderTotals(lines, req.valid.body.tip) });
+  const { discount, problem } = await applyOffer(req.valid.body.code, lines, req.user._id);
+  res.json({ lines, offerProblem: problem, ...orderTotals(lines, req.valid.body.tip, discount) });
 });
 
 router.post(
@@ -82,6 +104,9 @@ router.post(
     body: z.object({
       items,
       tip,
+      code,
+      note: z.string().trim().max(200, 'A note can be at most 200 characters.').optional(),
+      slot: z.iso.datetime().optional(),
       shippingAddress: addressSchema,
       paymentMethod: z.enum(['Cash on delivery'], { error: 'Choose how you want to pay.' }),
       expectedTotal: z.number().min(0).optional(),
@@ -90,11 +115,21 @@ router.post(
   }),
   async (req, res) => {
     const { idempotencyKey, shippingAddress, paymentMethod } = req.valid.body;
-    const already = await Order.findOne({ user: req.user._id, idempotencyKey });
+    const findMade = () => Order.findOne({ user: req.user._id, idempotencyKey });
+    const already = await findMade();
     if (already) return res.json(sameOrder(already, req.valid.body));
 
     const lines = await priceLines(req.valid.body.items);
-    const totals = orderTotals(lines, req.valid.body.tip);
+    const { discount, offer, problem } = await applyOffer(req.valid.body.code, lines, req.user._id);
+    if (problem) {
+      // The code may have just been used by this very order, sent twice at the same moment.
+      const made = await findMade();
+      if (made) return res.json(sameOrder(made, req.valid.body));
+      throw new AppError(409, problem);
+    }
+    const slot = req.valid.body.slot && new Date(req.valid.body.slot);
+    if (slot && !(await slotIsFree(slot))) throw new AppError(409, 'That delivery time has just filled up. Choose another one.');
+    const totals = orderTotals(lines, req.valid.body.tip, discount);
     const { expectedTotal } = req.valid.body;
     if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
       throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
@@ -108,15 +143,23 @@ router.post(
         shippingAddress,
         paymentMethod,
         ...totals,
+        offer,
+        slot,
+        note: req.valid.body.note,
         statusHistory: [{ status: 'Placed' }],
         idempotencyKey,
       });
     } catch (error) {
       await putBack(lines);
-      if (error.code === 11000) return res.json(sameOrder(await Order.findOne({ user: req.user._id, idempotencyKey }), req.valid.body));
-      throw error;
+      if (error.code !== 11000) throw error;
+      const made = await findMade();
+      if (made) return res.json(sameOrder(made, req.valid.body));
+      throw new AppError(409, 'You have already used that code.');
     }
     await Cart.updateOne({ user: req.user._id }, { $set: { items: [] } });
+    await Refill.updateMany({ user: req.user._id, product: { $in: lines.map((line) => line.product) } }, [{ $set: { nextOn: { $add: ['$$NOW', { $multiply: ['$everyDays', 86_400_000] }] } } }], { updatePipeline: true });
+    const sellers = new Set(lines.filter((line) => line.seller).map((line) => String(line.seller)));
+    await Promise.all([...sellers].map((seller) => notify(seller, 'You have a new order to pack.', '/seller')));
     return res.status(201).json(order);
   },
 );
@@ -154,13 +197,16 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
   res.json(order);
 });
 
-const setStatus = async (order, status) => {
+const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Delivered: 'has arrived', Cancelled: 'was cancelled', Returned: 'has been returned' };
+
+const setStatus = async (order, status, by) => {
   const changes = { status };
   if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date() });
   // Matching on the old status means two people pressing at once cannot both succeed.
-  const updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status }, { $set: changes, $push: { statusHistory: { status } } }, { returnDocument: 'after' }).select('-idempotencyKey');
+  const updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Cancelled' && { $unset: { offer: 1 } }) }, { returnDocument: 'after' }).select('-idempotencyKey');
   if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
-  if (status === 'Cancelled') await putBack(updated.orderItems);
+  if (status === 'Cancelled' || status === 'Returned') await putBack(updated.orderItems);
+  if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };
 
@@ -168,7 +214,7 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
   const order = await Order.findOne({ _id: req.valid.params.id, user: req.user._id });
   if (!order) throw new AppError(404, 'We could not find that order.');
   if (!Order.ORDER_FLOW[order.status].includes('Cancelled')) throw new AppError(409, `This order is ${order.status.toLowerCase()} and can no longer be cancelled.`);
-  res.json(await setStatus(order, 'Cancelled'));
+  res.json(await setStatus(order, 'Cancelled', req.user));
 });
 
 router.patch('/:id/status', validate({ params: idParam, body: z.object({ status: z.enum(Order.ORDER_STATUSES) }) }), async (req, res) => {
@@ -176,11 +222,36 @@ router.patch('/:id/status', validate({ params: idParam, body: z.object({ status:
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
   const { status } = req.valid.body;
   if (!Order.ORDER_FLOW[order.status].includes(status)) throw new AppError(409, `An order that is ${order.status.toLowerCase()} cannot become ${status.toLowerCase()}.`);
-  const updated = await setStatus(order, status);
+  const updated = await setStatus(order, status, req.user);
   if (req.user.role === 'admin') {
     await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'order.status', target: String(order._id), detail: `${order.status} to ${status}` });
   }
   res.json(updated);
+});
+
+const RETURN_DAYS = 7;
+
+router.post('/:id/return', validate({ params: idParam, body: z.object({ reason: text(5, 300, 'The reason') }) }), async (req, res) => {
+  // Food, groceries and medicine cannot be sold again, so only things from the shopping centre come back.
+  const order = await Order.findOneAndUpdate(
+    { _id: req.valid.params.id, user: req.user._id, status: 'Delivered', deliveredAt: { $gt: new Date(Date.now() - RETURN_DAYS * 86_400_000) }, 'returnRequest.status': null, 'orderItems.serviceType': { $not: { $in: ['Food', 'Grocery', 'Pharmacy'] } } },
+    { $set: { returnRequest: { reason: req.valid.body.reason, at: new Date(), status: 'asked' } } },
+    { returnDocument: 'after' },
+  ).select('-idempotencyKey');
+  if (!order) throw new AppError(409, `You can ask once to return shopping items, within ${RETURN_DAYS} days of getting them.`);
+  res.json(order);
+});
+
+router.patch('/:id/return', validate({ params: idParam, body: z.object({ accept: z.boolean() }) }), async (req, res) => {
+  const order = await Order.findById(req.valid.params.id);
+  if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
+  const { accept } = req.valid.body;
+  const decided = await Order.updateOne({ _id: order._id, 'returnRequest.status': 'asked' }, { $set: { 'returnRequest.status': accept ? 'accepted' : 'declined', ...(accept && { isPaid: false }) } });
+  if (!decided.modifiedCount) throw new AppError(409, 'This return has already been decided.');
+  if (accept) await setStatus(order, 'Returned', req.user);
+  else await notify(order.user, `The return of ${order.orderItems[0].name} was not accepted.`, `/orders/${order._id}`);
+  if (req.user.role === 'admin') await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'order.return', target: String(order._id), detail: accept ? 'accepted' : 'declined' });
+  res.json(await Order.findById(order._id).select('-idempotencyKey'));
 });
 
 module.exports = router;

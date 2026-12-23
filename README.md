@@ -39,16 +39,20 @@ no password is stored in this repository.
 
 | Part | Page | What you can do |
 |---|---|---|
-| Shopping | `/shopping-hub` | Filter by category, brand and price, compare two items, review, ask questions |
-| Food | `/food-hub` | Pick a kitchen, show vegetarian dishes only, order |
-| Grocery | `/grocery-hub` | Add single items or a whole list, free delivery over ₹1,000 |
-| Health | `/health-hub` | Everyday items that need no prescription |
-| Stays | `/stay-hub` | Search by place, dates and guests, book rooms by the night |
-| Rides | `/ride-hub` | Choose places or tap the map, see fares for six vehicles, follow the ride |
-| Home help | `/genius-hub` | Book a visit by day and hour |
-| Seller desk | `/seller` | Listings, stock, orders to pack and send |
-| Captain desk | `/captain-dashboard` | Go on duty, accept rides and visits, see earnings |
-| Admin desk | `/admin` | Sales, orders, applications, people, history of admin actions |
+| Shopping | `/shopping-hub` | Filter, compare, choose sizes and colours, review, ask questions, hear when a sold-out item is back |
+| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, leave the kitchen a note |
+| Grocery | `/grocery-hub` | Add single items or a whole list, see the next free delivery time |
+| Health | `/health-hub` | Items that need no prescription, with reminders to buy them again |
+| Stays | `/stay-hub` | Only places with a room free on your dates, and a calendar of full nights |
+| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, then rate the captain |
+| Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit |
+| Cart and checkout | `/cart` | Offer codes, two-hour delivery times, an address book, a note, save for later |
+| Orders | `/orders` | Follow the van in 3D, print a receipt, return shopping within 7 days |
+| Seller desk | `/seller` | Listings with choices, orders, returns, open questions, a week of sales |
+| Captain desk | `/captain-dashboard` | Accept rides and visits, see ratings and a week of earnings |
+| Admin desk | `/admin` | Sales, orders, returns, offers, applications, people, history of admin actions |
+
+The bell shows what changed with your orders, bookings and questions.
 
 ## How it is built
 
@@ -75,6 +79,7 @@ no password is stored in this repository.
 - Prices, tax and delivery are worked out on the server. The browser sends only product ids and quantities.
 - Stock goes down in one step, so two people cannot buy the last item. A double click places one order.
 - Each night of a room is counted, so a stay cannot be overbooked.
+- An offer code works once per person, and the total on screen is the total charged.
 - Sign-in, sign-up and writing have request limits, kept in the database so they hold across server instances.
 
 ## Test it
@@ -94,7 +99,7 @@ Set `TEST_MONGO_URI` to use another address.
 1. Create a MongoDB Atlas cluster and allow connections from Vercel.
 2. In the Vercel project, under Settings, Environment Variables, set `MONGO_URI` and `JWT_SECRET` (32 or more random
    characters). `server/.env.example` lists the optional ones.
-3. Deploy, then run `npm run seed` once with the same `MONGO_URI`.
+3. Deploy, then run `npm run seed` with the same `MONGO_URI`. Run it again after an update that changes the database.
 4. Sign up on the site and run `create-admin` for your email.
 
 `/api/health` shows whether the database is connected.

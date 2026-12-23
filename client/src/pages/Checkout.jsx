@@ -3,17 +3,17 @@ import { useGo } from '../components/Link';
 import { Banknote } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
-import { Button, Empty, Notice, PageHead, Photo, Skeleton, Total } from '../components/ui';
-import { inr, photoAt } from '../lib/format';
-import { useAction, useTitle } from '../lib/hooks';
+import { Button, Empty, Field, Notice, PageHead, Photo, Skeleton, Total } from '../components/ui';
+import { inr, photoAt, slotText } from '../lib/format';
+import { useAction, useApi, useTitle } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
-import useCartStore from '../store/useCartStore';
+import useCartStore, { toLines } from '../store/useCartStore';
 
 const TIPS = [0, 20, 50, 100];
 
 /** Asks the server what this costs. The total on screen is the total that will be charged. */
-function useQuote(items, tip) {
-  const key = items.length ? JSON.stringify({ items: items.map(({ product, qty }) => ({ product: product._id, qty })), tip }) : '';
+function useQuote(items, tip, code) {
+  const key = items.length ? JSON.stringify({ items: toLines(items), tip, code: code || undefined }) : '';
   const [state, setState] = useState({ key: '', data: null, error: null, product: null });
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -22,7 +22,7 @@ function useQuote(items, tip) {
     api
       .post('/orders/quote', JSON.parse(key), { signal: controller.signal })
       .then(({ data }) => setState({ key, data, error: null, product: null }))
-      .catch((error) => !controller.signal.aborted && setState({ key, data: null, error: messageFrom(error), product: error.response?.data?.details?.product }));
+      .catch((error) => !controller.signal.aborted && setState({ key, data: null, error: messageFrom(error), product: error.response?.data?.details }));
     return () => controller.abort();
   }, [key, round]);
   return { ...state, fresh: state.key === key, reload: () => setRound((n) => n + 1) };
@@ -39,12 +39,21 @@ export default function Checkout() {
   const [placed, setPlaced] = useState(false); // The cart is emptied while the page is still turning.
   // One key per checkout. Pressing the button twice, or retrying after a lost connection, cannot order twice.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const quote = useQuote(items, tip);
+  const { code, setCode } = useCartStore();
+  const [typed, setTyped] = useState(code);
+  const apply = () => setCode(typed.trim().toUpperCase());
+  const [slot, setSlot] = useState('');
+  const [note, setNote] = useState('');
+  const slots = useApi('/orders/slots');
+  const quote = useQuote(items, tip, code);
+  const hasFood = items.some(({ product }) => product.serviceType === 'Food');
+  const book = [user.address && { ...user.address, label: 'Usual' }, ...(user.addresses || [])].filter(Boolean);
 
   const place = useAction(async () => {
     const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode };
-    const { data } = await api.post('/orders', { items: items.map(({ product, qty }) => ({ product: product._id, qty })), tip, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
+    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
       quote.reload(); // If a price changed, show the new total next to the message.
+      slots.reload();
       throw error;
     });
     if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress }).catch(() => {});
@@ -68,8 +77,16 @@ export default function Checkout() {
         <div className="arrives grid gap-6">
           <section className="block-card p-5 sm:p-6">
             <h2 className="mb-4 text-2xl">Where should it go?</h2>
+            {book.length > 1 && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Your addresses">{book.map((entry) => <button key={entry._id || 'usual'} type="button" className="chip" aria-pressed={entry.address === address.address && entry.postalCode === address.postalCode} onClick={() => setAddress({ address: entry.address, city: entry.city, postalCode: entry.postalCode })}>{entry.label}</button>)}</div>}
             <AddressFields value={address} onChange={setAddress} errors={place.fields} prefix="shippingAddress." />
             <label className="mt-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--teal)]" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Save this address for next time</label>
+          </section>
+          <section className="block-card grid gap-4 p-5 sm:p-6">
+            <h2 className="text-2xl">When should it come?</h2>
+            <Field label="Delivery time">
+              {(control) => <select {...control} className="input" value={slot} onChange={(event) => setSlot(event.target.value)}><option value="">As soon as possible</option>{slots.data?.map(({ start, left }) => <option key={start} value={start} disabled={!left}>{slotText(start)}{left ? left < 6 ? `, ${left} left` : '' : ', full'}</option>)}</select>}
+            </Field>
+            <Field label={hasFood ? 'Note for the kitchen or the driver (optional)' : 'Note for the driver (optional)'} maxLength={200} placeholder={hasFood ? 'Less spicy, please' : 'Leave it with the guard'} value={note} onChange={(event) => setNote(event.target.value)} />
           </section>
           <section className="block-card p-5 sm:p-6">
             <h2 className="mb-1 text-2xl">Tip your delivery partner</h2>
@@ -85,21 +102,26 @@ export default function Checkout() {
         <aside className="block-card grid gap-4 p-5 lg:sticky lg:top-24">
           <h2 className="text-2xl">Your order</h2>
           <ul className="grid max-h-72 gap-3 overflow-y-auto">
-            {items.map(({ product, qty }) => (
-              <li key={product._id} className="flex items-center gap-3">
+            {items.map(({ product, qty, choice = '' }) => (
+              <li key={product._id + choice} className="flex items-center gap-3">
                 <Photo src={photoAt(product.images?.[0], 120)} className="size-12 flex-none rounded-[8px]" />
-                <span className="min-w-0 flex-1"><span className="block truncate">{product.name}</span><span className="text-soft">{qty} × {inr(quote.data?.lines.find((line) => line.product === product._id)?.price ?? product.price)}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{product.name}</span><span className="text-soft">{choice && `${choice}, `}{qty} × {inr(quote.data?.lines.find((line) => line.product === product._id)?.price ?? product.price)}</span></span>
               </li>
             ))}
           </ul>
+          <div className="flex items-end gap-2">
+            <Field className="min-w-0 flex-1" label="Offer code" maxLength={20} autoComplete="off" value={typed} onChange={(event) => { setTyped(event.target.value); if (!event.target.value) setCode(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }} />
+            <Button disabled={!typed.trim()} onClick={apply}>Apply</Button>
+          </div>
+          {code && quote.fresh && quote.data?.offerProblem && <Notice>{quote.data.offerProblem}</Notice>}
           {quote.data ? (
             <div className={quote.fresh ? '' : 'opacity-50'}>
-              <Total rows={[['Items', quote.data.itemsPrice], ['Tax, 18%', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice]]} total={quote.data.totalPrice} />
+              <Total rows={[['Items', quote.data.itemsPrice], quote.data.discount > 0 && [`Offer ${code}`, `−${inr(quote.data.discount)}`], ['Tax, 18%', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice]]} total={quote.data.totalPrice} />
             </div>
           ) : quote.error ? (
             <Notice tone="error">
               <p>{quote.error}</p>
-              {quote.product && <Button small className="mt-2" onClick={() => useCartStore.getState().remove(quote.product)}>Remove it</Button>}
+              {quote.product && <Button small className="mt-2" onClick={() => useCartStore.getState().remove(quote.product.product, quote.product.choice)}>Remove it</Button>}
             </Notice>
           ) : (
             <Skeleton className="h-36" />

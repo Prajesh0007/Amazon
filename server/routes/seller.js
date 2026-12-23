@@ -6,24 +6,39 @@ const { validate, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { productBody } = require('./products');
+const Question = require('../models/Question');
+const { weekAgo, byDay, lastDays } = require('../utils/days');
+const { tellWaiting } = require('../services/notices');
 
 const router = express.Router();
 router.use(protect, requireRole('seller'));
 
+const SOLD = { $nin: ['Cancelled', 'Returned'] };
 const mine = (req) => ({ 'seller.id': req.user._id, isActive: true });
 
 router.get('/summary', async (req, res) => {
-  const [listings, soldOut, [sales]] = await Promise.all([
+  const [listings, soldOut, week, [sales]] = await Promise.all([
     Product.countDocuments(mine(req)),
     Product.countDocuments({ ...mine(req), stock: 0 }),
     Order.aggregate([
-      { $match: { 'orderItems.seller': req.user._id, status: { $ne: 'Cancelled' } } },
+      { $match: { 'orderItems.seller': req.user._id, status: SOLD, createdAt: { $gte: weekAgo() } } },
+      { $unwind: '$orderItems' },
+      { $match: { 'orderItems.seller': req.user._id } },
+      { $group: { _id: byDay('$createdAt'), revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
+    ]),
+    Order.aggregate([
+      { $match: { 'orderItems.seller': req.user._id, status: SOLD } },
       { $unwind: '$orderItems' },
       { $match: { 'orderItems.seller': req.user._id } },
       { $group: { _id: null, units: { $sum: '$orderItems.qty' }, revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, orders: { $addToSet: '$_id' } } },
     ]),
   ]);
-  res.json({ listings, soldOut, units: sales?.units || 0, revenue: sales?.revenue || 0, orders: sales?.orders.length || 0 });
+  res.json({ daily: lastDays({ sales: week }), listings, soldOut, units: sales?.units || 0, revenue: sales?.revenue || 0, orders: sales?.orders.length || 0 });
+});
+
+router.get('/questions', async (req, res) => {
+  const products = await Product.find(mine(req)).distinct('_id');
+  res.json(await Question.find({ product: { $in: products }, isAnswered: false }).sort({ createdAt: 1 }).limit(50).select('-user').populate('product', 'name').lean());
 });
 
 router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).sort({ createdAt: -1 }).limit(200).lean()));
@@ -37,6 +52,7 @@ router.post('/products', writeLimiter, validate({ body: productBody }), async (r
 router.put('/products/:id', validate({ params: idParam, body: productBody.partial() }), async (req, res) => {
   const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: req.valid.body }, { returnDocument: 'after', runValidators: true });
   if (!product) throw new AppError(404, 'We could not find that listing.');
+  await tellWaiting(product._id);
   res.json(product);
 });
 
@@ -59,6 +75,9 @@ router.get('/orders', async (req, res) => {
         items,
         itemsTotal: items.reduce((sum, line) => sum + line.price * line.qty, 0),
         canUpdate,
+        note: order.note,
+        slot: order.slot,
+        returnRequest: canUpdate ? order.returnRequest : undefined,
         // Only the seller who ships the whole order needs the street address.
         shipTo: canUpdate ? order.shippingAddress : { city: order.shippingAddress.city, postalCode: order.shippingAddress.postalCode },
         next: canUpdate ? Order.ORDER_FLOW[order.status].filter((status) => status !== 'Cancelled') : [],

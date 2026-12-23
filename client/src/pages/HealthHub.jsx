@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
+import Refills from '../components/Refills';
 import { Notice } from '../components/ui';
 import { useTitle } from '../lib/hooks';
 
@@ -20,6 +21,7 @@ export default function HealthHub() {
         </div>
       </HubHero>
       <Sheet>
+        <Refills />
         <Catalogue serviceType="Pharmacy" search="Search health items" />
         <div className="wrap mt-8">
           <Notice>

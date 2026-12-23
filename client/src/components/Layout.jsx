@@ -48,7 +48,7 @@ export default function Layout() {
           <FooterList title="Work with us" links={[['Sell or take jobs', '/partner'], ['Seller desk', '/seller'], ['Captain desk', '/captain-dashboard']]} />
         </div>
       </footer>
-      <ShopBotChat />
+      {pathname !== '/checkout' && <ShopBotChat /> /* It would cover the Place order button. */}
     </div>
   );
 }

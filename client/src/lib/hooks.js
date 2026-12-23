@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import api, { fieldsFrom, messageFrom } from '../api/apiClient';
 
 /**
@@ -49,6 +50,27 @@ export function useAction(action) {
     }
   }, []);
   return { ...state, run };
+}
+
+/** A menu that closes on Escape, on a press outside it, and when the page changes. */
+export function useMenu() {
+  const box = useRef(null);
+  const { pathname } = useLocation();
+  const [openAt, setOpenAt] = useState(null);
+  const open = openAt === pathname;
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (event.type === 'keydown' ? event.key === 'Escape' : !box.current?.contains(event.target)) setOpenAt(null);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  return { box, open, setOpen: (value) => setOpenAt(value ? pathname : null) };
 }
 
 export function useTitle(title) {

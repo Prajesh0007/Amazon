@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { Link } from '../components/Link';
+import toast from 'react-hot-toast';
+import api from '../api/apiClient';
+import SignInGate from '../components/SignInGate';
 import { Snowflake, Users } from 'lucide-react';
 import AddToCart from '../components/AddToCart';
 import AICompare from '../components/AICompare';
@@ -10,10 +13,11 @@ import RelatedProducts from '../components/RelatedProducts';
 import ReviewList from '../components/ReviewList';
 import StayForm from '../components/StayForm';
 import TiltedCard from '../components/reactbits/TiltedCard';
-import { Button, Empty, Photo, Skeleton, Stars, VegMark } from '../components/ui';
+import { Button, Empty, Field, Notice, Photo, Skeleton, Stars, VegMark } from '../components/ui';
 import VisitForm from '../components/VisitForm';
 import { inr, photoAt } from '../lib/format';
-import { useApi, useTitle } from '../lib/hooks';
+import { useAction, useApi, useTitle } from '../lib/hooks';
+import useAuthStore from '../store/useAuthStore';
 import { photoName } from '../lib/photo';
 import { serviceById } from '../lib/services';
 import useProductStore from '../store/useProductStore';
@@ -54,19 +58,80 @@ function Gallery({ product, waiting }) {
   );
 }
 
+const SWATCHES = { White: '#f6f5f1', Black: '#22262a', Navy: '#26364f', Sand: '#d5c3a1', Olive: '#5e6440', Charcoal: '#41474c', Teal: '#2f7375', Plum: '#6b3f5d', Graphite: '#50565c' };
+
+function Choices({ choices, picked, onPick }) {
+  return choices.map(({ name, values }) => (
+    <fieldset key={name}>
+      <legend className="mb-1.5 font-semibold">{name}{picked[name] && <span className="font-normal text-soft"> {picked[name]}</span>}</legend>
+      <div className="flex flex-wrap gap-2">
+        {values.map((value) => (
+          <button key={value} type="button" className="chip" aria-pressed={picked[name] === value} onClick={() => onPick({ ...picked, [name]: value })}>
+            {SWATCHES[value] && <span className="size-4 rounded-full border border-edge" style={{ background: SWATCHES[value] }} aria-hidden="true" />}{value}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  ));
+}
+
+function TellMe({ id }) {
+  const ask = useAction(async () => {
+    await api.post(`/products/${id}/waiting`);
+    toast.success('We will tell you under the bell');
+    return true;
+  });
+  return (
+    <SignInGate action="hear when it is back">
+      <Button variant="primary" busy={ask.busy} onClick={ask.run}>Tell me when it is back</Button>
+      {ask.error && <Notice tone="error">{ask.error}</Notice>}
+    </SignInGate>
+  );
+}
+
+/** "Buy this again every 30 days." Shown on the health page when the day comes. */
+function RefillPicker({ id }) {
+  const { data, setData } = useApi('/refills');
+  if (!data) return null;
+  const now = data.find((refill) => refill.product._id === id)?.everyDays || 0;
+  const save = async (everyDays) => {
+    setData((old) => [...old.filter((refill) => refill.product._id !== id), ...(everyDays ? [{ product: { _id: id }, everyDays }] : [])]);
+    try {
+      await api.put(`/refills/${id}`, { everyDays });
+      toast.success(everyDays ? `We will remind you every ${everyDays} days` : 'Reminder switched off');
+    } catch {
+      setData(data);
+      toast.error('The reminder was not saved. Try again.');
+    }
+  };
+  return (
+    <Field label="Remind me to buy it again" className="w-full max-w-xs">
+      {(control) => <select {...control} className="input" value={now} onChange={(event) => save(Number(event.target.value))}><option value={0}>No reminder</option>{[15, 30, 60, 90].map((days) => <option key={days} value={days}>Every {days} days</option>)}</select>}
+    </Field>
+  );
+}
+
 function BuyBox({ product }) {
+  const user = useAuthStore((state) => state.user);
+  const [picked, setPicked] = useState({});
   if (product.serviceType === 'Stay') return <StayForm key={product._id} stay={product} />;
   if (product.serviceType === 'HomeService') return <div id="book" className="block-card scroll-mt-28 p-5"><VisitForm key={product._id} service={product} /></div>;
   if (product.serviceType === 'Ride') return <Button to="/ride-hub" variant="primary">See the fare for your trip</Button>;
-  const { stock } = product;
+  const { stock, choices = [] } = product;
+  const missing = choices.filter(({ name }) => !picked[name]).map(({ name }) => name.toLowerCase());
+  const choice = choices.map(({ name }) => picked[name]).join(', ');
   return (
     <div className="block-card grid justify-items-start gap-3 p-5">
       <p className={stock === 0 ? 'font-semibold text-brick' : stock < 10 ? 'font-semibold' : 'text-soft'}>{stock === 0 ? 'Sold out for now' : stock < 10 ? `Only ${stock} left` : 'In stock'}</p>
       {product.timeToDeliver && stock > 0 && <p>Arrives in {product.timeToDeliver}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <AddToCart product={product} />
-        <Button to="/cart">Go to cart</Button>
-      </div>
+      {stock > 0 && <Choices choices={choices} picked={picked} onPick={setPicked} />}
+      {stock === 0 ? <TellMe id={product._id} /> : (
+        <div className="flex flex-wrap items-center gap-3">
+          {missing.length ? <Button variant="primary" disabled>Choose a {missing.join(' and a ')}</Button> : <AddToCart product={product} choice={choice} />}
+          <Button to="/cart">Go to cart</Button>
+        </div>
+      )}
+      {product.serviceType === 'Pharmacy' && user && <RefillPicker id={product._id} />}
     </div>
   );
 }

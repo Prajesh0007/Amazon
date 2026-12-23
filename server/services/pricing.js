@@ -4,12 +4,12 @@ const DELIVERY_FEE = 150;
 const TAX_RATE = 0.18;
 const MAX_TIP = 500;
 
-const orderTotals = (lines, tip = 0) => {
+const orderTotals = (lines, tip = 0, discount = 0) => {
   const itemsPrice = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
   const shippingPrice = itemsPrice === 0 || itemsPrice >= FREE_DELIVERY_FROM ? 0 : DELIVERY_FEE;
-  const taxPrice = Math.round(itemsPrice * TAX_RATE);
+  const taxPrice = Math.round((itemsPrice - discount) * TAX_RATE);
   const tipPrice = Math.min(Math.max(0, Math.round(tip)), MAX_TIP);
-  return { itemsPrice, shippingPrice, taxPrice, tipPrice, totalPrice: itemsPrice + shippingPrice + taxPrice + tipPrice };
+  return { itemsPrice, discount, shippingPrice, taxPrice, tipPrice, totalPrice: itemsPrice - discount + shippingPrice + taxPrice + tipPrice };
 };
 
 /** Straight-line distance, lengthened by 30% because roads are not straight. */

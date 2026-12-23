@@ -23,20 +23,23 @@ const bookingSchema = new mongoose.Schema({
   dates: { checkIn: Date, checkOut: Date },
   nights: { type: Number },
   guests: { type: Number },
-  // Home service
+  later: { type: Boolean, default: false },
+  // A home visit, or a ride booked for later
   scheduledFor: { type: Date },
+  problem: { type: String, maxlength: 300 },
   address: { type: String },
   totalPrice: { type: Number, required: true, min: 0 },
   paymentStatus: { type: String, enum: ['Unpaid', 'Paid'], default: 'Unpaid' },
   completedAt: { type: Date },
+  rating: { type: Number, min: 1, max: 5, default: null },
 }, { timestamps: true });
 
 bookingSchema.index({ user: 1, createdAt: -1 });
 bookingSchema.index({ status: 1, bookingType: 1, createdAt: 1 });
 bookingSchema.index({ captain: 1, status: 1, createdAt: -1 });
-// One open ride per passenger, and one ride at a time per captain, even if two requests arrive together.
-bookingSchema.index({ user: 1 }, { name: 'one_open_ride', unique: true, partialFilterExpression: { bookingType: 'Ride', status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } } });
-bookingSchema.index({ captain: 1 }, { name: 'one_ride_per_captain', unique: true, partialFilterExpression: { bookingType: 'Ride', status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
+// One ride at a time per passenger and per captain, even if two requests arrive together. Rides for later do not count.
+bookingSchema.index({ user: 1 }, { name: 'one_ride_now', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } } });
+bookingSchema.index({ captain: 1 }, { name: 'one_ride_now_per_captain', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
 
 module.exports = mongoose.model('Booking', bookingSchema);
 module.exports.CAPTAIN_FLOW = CAPTAIN_FLOW;

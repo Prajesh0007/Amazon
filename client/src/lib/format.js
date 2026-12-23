@@ -10,6 +10,12 @@ export const dayAndTime = (value) => new Date(value).toLocaleString('en-IN', { .
 export const isoDay = (offset = 0) => new Date(Date.now() + 5.5 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
 
 export const nightsBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86_400_000);
+/** "Today, 4 pm to 6 pm" for a two-hour delivery time. */
+export const slotText = (start) => {
+  const hour = (time) => new Date(time).toLocaleTimeString('en-IN', { ...zone, hour: 'numeric' });
+  const date = new Date(Date.parse(start) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  return `${date === isoDay() ? 'Today' : date === isoDay(1) ? 'Tomorrow' : shortDay(start)}, ${hour(start)} to ${hour(Date.parse(start) + 7_200_000)}`;
+};
 export const plural = (count, one, many = `${one}s`) => `${rupees.format(count)} ${count === 1 ? one : many}`;
 export const shortId = (id) => String(id).slice(-6).toUpperCase();
 

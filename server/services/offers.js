@@ -1,0 +1,18 @@
+const Offer = require('../models/Offer');
+const Order = require('../models/Order');
+
+const live = () => ({ active: true, $or: [{ endsAt: null }, { endsAt: { $gt: new Date() } }] });
+const liveOffers = () => Offer.find(live()).select('code text serviceType').sort({ createdAt: -1 }).limit(12).lean();
+
+/** What a code takes off these lines, or why it does not work. */
+const applyOffer = async (code, lines, user) => {
+  if (!code) return { discount: 0 };
+  const offer = await Offer.findOne({ code: code.toUpperCase(), ...live() }).lean();
+  if (!offer) return { discount: 0, problem: 'That code is not valid.' };
+  const spend = lines.filter((line) => !offer.serviceType || line.serviceType === offer.serviceType).reduce((sum, line) => sum + line.price * line.qty, 0);
+  if (!spend || spend < offer.minSpend) return { discount: 0, problem: `${offer.code} gives ${offer.text}. Your cart does not reach that yet.` };
+  if (await Order.exists({ user, offer: offer.code })) return { discount: 0, problem: `You have already used ${offer.code}.` };
+  return { discount: Math.min(Math.round((spend * offer.percent) / 100), offer.maxOff), offer: offer.code };
+};
+
+module.exports = { liveOffers, applyOffer };

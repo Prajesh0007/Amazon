@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ProductCard from '../components/ProductCard';
 import { Button, Dialog, Empty, Field, PageHead, Tabs } from '../components/ui';
+import { inr } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import useProductStore from '../store/useProductStore';
 
@@ -35,6 +36,7 @@ export default function Wishlist() {
         {items.map((item, i) => (
           <div key={item.product._id} className="flex flex-col gap-2">
             <div className="flex-1"><ProductCard product={item.product} place={i} /></div>
+            {item.price > item.product.price && <p className="font-semibold text-leaf">{inr(item.price - item.product.price)} less than when you saved it</p>}
             <button type="button" className="link self-start" onClick={() => setMoving(item)}>In {item.list}. Move<span className="sr-only"> {item.product.name}</span></button>
           </div>
         ))}

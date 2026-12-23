@@ -2,8 +2,9 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Product = require('../models/Product');
+const Session = require('../models/Session');
 const AppError = require('../utils/AppError');
-const { validate, z, objectId, text } = require('../middleware/validate');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { signInLimiter, accountLimiter, writeLimiter } = require('../middleware/security');
 const tokens = require('../utils/tokens');
@@ -118,9 +119,35 @@ router.post('/logout-all', protect, async (req, res) => {
   res.status(204).end();
 });
 
+router.post('/addresses', protect, validate({ body: addressSchema.extend({ label: text(2, 30, 'The name') }) }), async (req, res) => {
+  if (req.user.addresses.length >= 5) throw new AppError(409, 'You can keep up to 5 addresses. Remove one first.');
+  req.user.addresses.push(req.valid.body);
+  await req.user.save();
+  res.status(201).json({ user: req.user.toPublic() });
+});
+
+router.delete('/addresses/:id', protect, validate({ params: idParam }), async (req, res) => {
+  req.user.addresses.pull(req.valid.params.id);
+  await req.user.save();
+  res.json({ user: req.user.toPublic() });
+});
+
+/** Where this account is signed in. The family id cannot be used to sign in. */
+router.get('/sessions', protect, async (req, res) => {
+  const here = await tokens.familyOf(req.cookies[tokens.COOKIE]);
+  const rows = await Session.find({ user: req.user._id, usedAt: null, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).lean();
+  const newest = [...new Map(rows.reverse().map((row) => [row.family, row])).values()].reverse();
+  res.json(newest.map(({ family, userAgent, createdAt }) => ({ id: family, userAgent, lastSeen: createdAt, here: family === here })));
+});
+
+router.delete('/sessions/:family', protect, validate({ params: z.object({ family: z.uuid() }) }), async (req, res) => {
+  await Session.deleteMany({ user: req.user._id, family: req.valid.params.family });
+  res.status(204).end();
+});
+
 const readWishlist = async (user) => {
   await user.populate('wishlist.product');
-  return user.wishlist.filter((item) => item.product?.isActive).map((item) => ({ product: item.product, list: item.list }));
+  return user.wishlist.filter((item) => item.product?.isActive).map((item) => ({ product: item.product, list: item.list, price: item.price }));
 };
 
 router.get('/wishlist', protect, async (req, res) => res.json({ items: await readWishlist(req.user) }));
@@ -132,8 +159,9 @@ router.put(
   validate({ body: z.object({ items: z.array(z.object({ product: objectId, list: text(1, 40, 'The list name').default('General') })).max(200, 'A wishlist can hold up to 200 items.') }) }),
   async (req, res) => {
     const unique = [...new Map(req.valid.body.items.map((item) => [item.product, item])).values()];
-    const known = new Set((await Product.find({ _id: { $in: unique.map((item) => item.product) } }).distinct('_id')).map(String));
-    req.user.wishlist = unique.filter((item) => known.has(item.product));
+    const prices = new Map((await Product.find({ _id: { $in: unique.map((item) => item.product) } }).select('price').lean()).map((p) => [String(p._id), p.price]));
+    const before = new Map(req.user.wishlist.map((item) => [String(item.product), item.price]));
+    req.user.wishlist = unique.filter((item) => prices.has(item.product)).map((item) => ({ ...item, price: before.get(item.product) ?? prices.get(item.product) }));
     await req.user.save();
     res.json({ items: await readWishlist(req.user) });
   },

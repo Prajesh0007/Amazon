@@ -1,5 +1,6 @@
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
+import Offers from '../components/Offers';
 import RecentlyViewed from '../components/RecentlyViewed';
 import { useTitle } from '../lib/hooks';
 
@@ -9,6 +10,7 @@ export default function ShoppingHub() {
     <div data-hue="Shopping">
       <HubHero id="Shopping" title="The shopping centre" text="Electronics, clothes, sports kit and things for the home. Open any item to compare it with another one side by side." />
       <Sheet>
+        <Offers serviceType="Shopping" />
         <Catalogue serviceType="Shopping" brands />
         <RecentlyViewed />
       </Sheet>

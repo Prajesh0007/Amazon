@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
+import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPicker, Status, Tabs } from '../components/ui';
+import VisitSlots from '../components/VisitSlots';
 import { day, dayAndTime, inr, photoAt, plural } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 
@@ -14,7 +15,7 @@ const OrderRow = ({ order }) => (
       <p className="text-soft">{day(order.createdAt)}</p>
     </div>
     <div className="mt-3 flex items-center gap-4">
-      <div className={`flex flex-none -space-x-4 ${order.orderItems.length > 2 ? 'max-sm:pr-4' : ''}`}>{order.orderItems.slice(0, 4).map((line, i) => <Photo key={line.product} src={photoAt(line.image, 140)} className={`size-14 flex-none rounded-[10px] border-2 border-paper sm:size-16 ${i > 1 ? 'hidden sm:block' : ''}`} />)}</div>
+      <div className={`flex flex-none -space-x-4 ${order.orderItems.length > 2 ? 'max-sm:pr-4' : ''}`}>{order.orderItems.slice(0, 4).map((line, i) => <Photo key={line.product + line.choice} src={photoAt(line.image, 140)} className={`size-14 flex-none rounded-[10px] border-2 border-paper sm:size-16 ${i > 1 ? 'hidden sm:block' : ''}`} />)}</div>
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-xl"><Link to={`/orders/${order._id}`} className="after:absolute after:inset-0">{order.orderItems[0].name}</Link></h2>
         <p className="text-soft">{order.orderItems.length > 1 ? `and ${plural(order.orderItems.length - 1, 'other item')}` : plural(order.orderItems[0].qty, 'piece')}</p>
@@ -26,13 +27,13 @@ const OrderRow = ({ order }) => (
 
 const facts = (b) => {
   if (b.bookingType === 'Stay') return `${day(b.dates.checkIn)} to ${day(b.dates.checkOut)}, ${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}`;
-  if (b.bookingType === 'Ride') return `${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
+  if (b.bookingType === 'Ride') return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
   return `${dayAndTime(b.scheduledFor)}, ${b.address}`;
 };
 const canCancel = (b) => ['Pending', 'Confirmed'].includes(b.status) && (b.bookingType !== 'Stay' || new Date(b.dates.checkIn) > new Date());
 const HUE = { Stay: 'Stay', Ride: 'Ride', HomeService: 'HomeService' };
 
-function BookingRow({ booking, onCancel }) {
+function BookingRow({ booking, onAct }) {
   return (
     <li data-hue={HUE[booking.bookingType]} className="block-card flex flex-wrap gap-4 p-4 sm:p-5">
       <Photo src={photoAt(booking.image, 240)} className="size-20 flex-none rounded-[10px] sm:size-24" />
@@ -40,11 +41,16 @@ function BookingRow({ booking, onCancel }) {
         <Status value={booking.status} />
         <h2 className="mt-0.5 text-xl">{booking.serviceName}</h2>
         <p className="text-soft">{facts(booking)}</p>
-        {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
+        {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.numRatings > 0 && `, rated ${booking.captain.rating.toFixed(1)}`}{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
+        {booking.rating && <p className="mt-1 text-soft">You gave {booking.rating} of 5</p>}
       </div>
       <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:flex-col sm:items-end">
         <p className="font-semibold text-xl tabular-nums">{inr(booking.totalPrice)}</p>
-        {canCancel(booking) && <Button small onClick={() => onCancel(booking)}>Cancel</Button>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {booking.bookingType === 'HomeService' && canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: MoveVisit })}>Change time</Button>}
+          {booking.status === 'Completed' && booking.captain && !booking.rating && <Button small variant="primary" onClick={() => onAct({ booking, Act: RateBooking })}>Rate it</Button>}
+          {canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: CancelBooking })}>Cancel</Button>}
+        </div>
       </div>
     </li>
   );
@@ -66,13 +72,50 @@ function CancelBooking({ booking, onClose, onDone }) {
   );
 }
 
+function MoveVisit({ booking, onClose, onDone }) {
+  const [time, setTime] = useState(null);
+  const move = useAction(async () => {
+    await api.patch(`/bookings/${booking._id}/time`, { scheduledFor: time.toISOString() });
+    toast.success('Your visit has a new time');
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title={`Move ${booking.serviceName}`} onClose={onClose}>
+      <div className="grid gap-4">
+        <p>It is booked for {dayAndTime(booking.scheduledFor)}.{booking.captain && ` ${booking.captain.name} may not be free then, so we will ask everyone again.`}</p>
+        <VisitSlots onChange={setTime} />
+        {move.error && <Notice tone="error">{move.error}</Notice>}
+        <Button variant="primary" busy={move.busy} disabled={!time} onClick={move.run}>{time ? `Move it to ${dayAndTime(time)}` : 'Choose a time'}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function RateBooking({ booking, onClose, onDone }) {
+  const [stars, setStars] = useState(0);
+  const rate = useAction(async () => {
+    await api.post(`/bookings/${booking._id}/rating`, { stars });
+    toast.success('Thank you');
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title={`How was ${booking.captain.name}?`} onClose={onClose}>
+      <StarPicker value={stars} onChange={setStars} />
+      {rate.error && <Notice tone="error" className="mt-3">{rate.error}</Notice>}
+      <Button variant="primary" className="mt-5" busy={rate.busy} disabled={!stars} onClick={rate.run}>Send rating</Button>
+    </Dialog>
+  );
+}
+
 export default function Orders() {
   useTitle('Orders and bookings');
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'bookings' ? 'bookings' : 'orders';
   const orders = useApi('/orders/myorders');
   const bookings = useApi('/bookings');
-  const [cancelling, setCancelling] = useState(null);
+  const [acting, setActing] = useState(null); // { booking, Act }, where Act is the dialog to show
   const { data, error, reload } = tab === 'orders' ? orders : bookings;
 
   return (
@@ -86,9 +129,9 @@ export default function Orders() {
         : <Empty title="No bookings yet" action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/stay-hub">Find a stay</Button><Button to="/ride-hub">Book a ride</Button></div>}>Stays, rides and home visits will be listed here.</Empty>)}
       <ul key={tab} className="turn-over roll grid gap-4">
         {data && tab === 'orders' && data.map((order) => <OrderRow key={order._id} order={order} />)}
-        {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onCancel={setCancelling} />)}
+        {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onAct={setActing} />)}
       </ul>
-      {cancelling && <CancelBooking booking={cancelling} onClose={() => setCancelling(null)} onDone={bookings.reload} />}
+      {acting && <acting.Act booking={acting.booking} onClose={() => setActing(null)} onDone={bookings.reload} />}
     </div>
   );
 }

@@ -5,7 +5,8 @@ import api, { messageFrom } from '../api/apiClient';
 import RideMap from '../components/RideMap';
 import SignInGate from '../components/SignInGate';
 import { Button, Field, Notice, Status } from '../components/ui';
-import { inr } from '../lib/format';
+import { Link } from '../components/Link';
+import { dayAndTime, inr } from '../lib/format';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import { PLACES } from '../lib/places';
 import useAuthStore from '../store/useAuthStore';
@@ -34,6 +35,10 @@ function PlacePicker({ label, letter, value, onChange, exclude, active, onFocus 
   );
 }
 
+/** What a time field on this device understands. */
+const localTime = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const STARTED = ['Arriving', 'In-Progress'];
+
 function CurrentRide({ ride, onChange }) {
   const cancel = useAction(async () => {
     await api.post(`/bookings/${ride._id}/cancel`);
@@ -46,7 +51,7 @@ function CurrentRide({ ride, onChange }) {
       <h2 className="mt-1 text-2xl">{ride.serviceName} to {ride.dropLocation.address}</h2>
       <p className="mt-1 text-soft">From {ride.pickupLocation.address}, {ride.distanceKm} km</p>
       <p className="mt-3">{NOTES[ride.status]}</p>
-      {ride.captain && <p className="mt-2">Your captain is <strong>{ride.captain.name}</strong>{ride.captain.phone && <>, <a className="link" href={`tel:${ride.captain.phone}`}>{ride.captain.phone}</a></>}.</p>}
+      {ride.captain && <p className="mt-2">Your captain is <strong>{ride.captain.name}</strong>{ride.captain.numRatings > 0 && `, rated ${ride.captain.rating.toFixed(1)}`}{ride.captain.phone && <>, <a className="link" href={`tel:${ride.captain.phone}`}>{ride.captain.phone}</a></>}.</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
         {['Pending', 'Confirmed'].includes(ride.status) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
@@ -66,7 +71,10 @@ export default function RideHub() {
   const { pickup, drop } = trip;
 
   const bookings = useApi(user ? '/bookings' : null);
-  const ride = user ? bookings.data?.find((b) => b.bookingType === 'Ride' && RUNNING.includes(b.status)) : null;
+  const ride = user ? bookings.data?.find((b) => b.bookingType === 'Ride' && RUNNING.includes(b.status) && (!b.later || STARTED.includes(b.status))) : null;
+  const upcoming = bookings.data?.filter((b) => b.later && ['Pending', 'Confirmed'].includes(b.status)) || [];
+  const [when, setWhen] = useState(''); // Empty means now.
+  const [range] = useState(() => [localTime(Date.now() + 45 * 60_000), localTime(Date.now() + 7 * 86_400_000)]);
   useInterval(bookings.reload, ride ? 8000 : null);
 
   const key = pickup && drop ? JSON.stringify({ pickup, drop }) : '';
@@ -97,8 +105,9 @@ export default function RideHub() {
   };
 
   const book = useAction(async () => {
-    await api.post('/bookings/ride', { service: chosen._id, pickup, drop });
-    toast.success('Ride requested');
+    await api.post('/bookings/ride', { service: chosen._id, pickup, drop, scheduledFor: when ? new Date(when).toISOString() : undefined });
+    toast.success(when ? `Booked for ${dayAndTime(when)}` : 'Ride requested');
+    setWhen('');
     bookings.reload();
   });
 
@@ -139,12 +148,28 @@ export default function RideHub() {
                 </fieldset>
               )}
               {chosen && key && fresh && !quote.error && (
+                <>
+                <div>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="When">
+                    <button type="button" className="chip" aria-pressed={!when} onClick={() => setWhen('')}>Now</button>
+                    <button type="button" className="chip" aria-pressed={Boolean(when)} onClick={() => setWhen(when || localTime(Date.now() + 86_400_000).replace(/\d\d$/, '00'))}>Later</button>
+                  </div>
+                  {when && <Field className="mt-3" label="Pick me up at" type="datetime-local" required min={range[0]} max={range[1]} value={when} onChange={(event) => setWhen(event.target.value)} />}
+                </div>
                 <SignInGate action="book a ride">
                   <Button variant="primary" busy={book.busy} onClick={book.run}>Book {chosen.name} for {inr(chosen.fare)}</Button>
                 </SignInGate>
+                </>
               )}
               {book.error && <Notice tone="error">{book.error}</Notice>}
             </>
+          )}
+          {upcoming.length > 0 && (
+            <section className="block-card p-5">
+              <h2 className="mb-1 text-2xl">Booked for later</h2>
+              <ul className="divide-y">{upcoming.map((b) => <li key={b._id} className="py-2.5"><strong>{dayAndTime(b.scheduledFor)}</strong><span className="block text-soft">{b.serviceName} to {b.dropLocation.address}{b.captain ? `, with ${b.captain.name}` : ''}</span></li>)}</ul>
+              <Link to="/orders?tab=bookings" className="link">Change or cancel</Link>
+            </section>
           )}
         </div>
 

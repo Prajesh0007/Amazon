@@ -1,7 +1,9 @@
 import { useSearchParams } from 'react-router-dom';
+import BuyAgain from '../components/BuyAgain';
 import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
+import Offers from '../components/Offers';
 import { inr } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 
@@ -43,8 +45,10 @@ export default function FoodHub() {
     <div data-hue="Food">
       <HubHero id="Food" title="Dinner is on its way" text="Burgers, biryani, dosa and more. The square on each dish shows whether it is vegetarian." />
       <Sheet>
+        <Offers serviceType="Food" />
         <Kitchens />
-        <Catalogue serviceType="Food" search="Search dishes" toggles={[['veg', 'Vegetarian only']]} />
+        <Catalogue serviceType="Food" search="Search dishes" toggles={[['veg', 'Vegetarian only'], ['quick', 'Cooks in 15 minutes']]} />
+        <BuyAgain serviceType="Food" />
         <CartBar />
       </Sheet>
     </div>

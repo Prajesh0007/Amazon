@@ -89,7 +89,9 @@ test('a seller sees their part of an order, and the street address only when the
   assert.equal((await seller.patch(`/api/orders/${mixed._id}/status`, { status: 'Packed' })).status, 404);
   assert.equal(orders.find((o) => o._id === solo._id).shipTo.address, '12 Hill Road');
   assert.equal((await seller.patch(`/api/orders/${solo._id}/status`, { status: 'Packed' })).status, 200);
-  assert.deepEqual((await seller.get('/api/seller/summary')).body, { listings: 1, soldOut: 0, units: 3, revenue: 1350, orders: 2 });
+  const { daily, ...summary } = (await seller.get('/api/seller/summary')).body;
+  assert.deepEqual(summary, { listings: 1, soldOut: 0, units: 3, revenue: 1350, orders: 2 });
+  assert.equal(daily.at(-1).sales, 1350);
 });
 
 test('suspending someone locks them out at once', async () => {

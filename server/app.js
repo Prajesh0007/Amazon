@@ -6,6 +6,7 @@ const { connectDB, isConnected } = require('./config/db');
 const llm = require('./services/ollamaService');
 const { headers, corsPolicy, generalLimiter, requireDb } = require('./middleware/security');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
+const { liveOffers } = require('./services/offers');
 
 const app = express();
 
@@ -43,6 +44,9 @@ app.use('/api/cart', requireDb, require('./routes/cart'));
 app.use('/api/applications', requireDb, require('./routes/applications'));
 app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
+app.use('/api/notices', requireDb, require('./routes/notices'));
+app.use('/api/refills', requireDb, require('./routes/refills'));
+app.get('/api/offers', requireDb, async (req, res) => res.json(await liveOffers()));
 app.use('/api/admin', requireDb, require('./routes/admin'));
 
 app.get('/', (req, res) => res.json({ message: 'The API is running. Start the website from the client folder.' }));

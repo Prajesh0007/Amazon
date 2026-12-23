@@ -1,34 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigation } from 'react-router-dom';
 import { Link, useGo } from './Link';
 import { ChevronDown, Heart, Moon, ShoppingCart, Sun, UserRound } from 'lucide-react';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import useCartStore, { countItems } from '../store/useCartStore';
+import { useMenu } from '../lib/hooks';
 import SearchSuggestions from './SearchSuggestions';
+import Updates from './Updates';
 
 const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Captain desk', '/captain-dashboard'], user: ['Sell or take jobs', '/partner'] };
 
 function AccountMenu({ user }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
+  const { box, open, setOpen } = useMenu();
   const navigate = useGo();
-  const { pathname } = useLocation();
-  const [openedAt, setOpenedAt] = useState(pathname);
-  if (open && openedAt !== pathname) setOpen(false);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (event) => {
-      if (event.type === 'keydown' ? event.key === 'Escape' : !box.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
 
   const signOut = async () => {
     await useAuthStore.getState().signOut();
@@ -42,10 +26,7 @@ function AccountMenu({ user }) {
         className="flex h-11 items-center gap-1.5 rounded-[10px] px-2.5 font-semibold hover:bg-haze"
         aria-expanded={open}
         aria-controls="account-menu"
-        onClick={() => {
-          setOpenedAt(pathname);
-          setOpen(!open);
-        }}
+        onClick={() => setOpen(!open)}
       >
         <UserRound size={21} aria-hidden="true" />
         <span className="hidden max-w-32 truncate sm:inline">{user.name.split(' ')[0]}</span>
@@ -103,7 +84,7 @@ export default function Navbar() {
             {count > 0 && <span key={count} className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-[6px] bg-taxi px-1 text-sm font-bold leading-none text-[#12263a]">{count > 99 ? '99+' : count}</span>}
           </Link>
           {user ? (
-            <AccountMenu user={user} />
+            <><Updates /><AccountMenu user={user} /></>
           ) : (
             ready && !demo && <Link to="/login" state={{ from: location.pathname }} className="btn btn-primary btn-small ml-1 sm:ml-1.5">Sign in</Link>
           )}

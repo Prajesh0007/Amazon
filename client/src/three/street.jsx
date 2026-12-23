@@ -100,12 +100,12 @@ export function Sea({ at, size }) {
  * Ground for a close-up: pavement up to a kerb, then road. It fades out towards the edge, so
  * the outlet stands on the page instead of on a tray.
  */
-export function Forecourt({ kerb = 1.18, reach = 3.1 }) {
-  const meshes = useMemo(() => [
+export function Forecourt({ kerb = 1.18, reach = 3.1, ground }) {
+  const meshes = useMemo(() => (ground ? [[ground, -reach * 1.2, reach * 1.5, 0, ground === 'water' ? '#4f8f98' : '#ffffff']] : [
     ['pavers', -reach * 1.2, kerb - 0.05, 0, '#d9d4ca'],
     ['concrete', kerb - 0.05, kerb, 0, '#c4c1ba'],
     ['asphalt', kerb, reach * 1.5, -0.035, '#ffffff'],
-  ].map(([name, z0, z1, y, tint]) => {
+  ]).map(([name, z0, z1, y, tint]) => {
     const geometry = new PlaneGeometry(reach * 2.6, z1 - z0, 52, name === 'concrete' ? 1 : 36).rotateX(-Math.PI / 2).translate(0, y, (z0 + z1) / 2);
     const { position, uv } = geometry.attributes;
     const { r, g, b } = new Color(tint);
@@ -118,9 +118,9 @@ export function Forecourt({ kerb = 1.18, reach = 3.1 }) {
       uv.setXY(i, x / TILE[name][0], z / TILE[name][1]);
     }
     geometry.setAttribute('color', new Float32BufferAttribute(colors, 4));
-    const { map, bumpMap, bumpScale, roughness } = materialFor(name);
-    return [name, geometry, new MeshStandardMaterial({ map, bumpMap, bumpScale, roughness, vertexColors: true, transparent: true, depthWrite: false })];
-  }), [kerb, reach]);
+    const { map, bumpMap, bumpScale = 1, roughness, normalMap = null, normalScale = { x: 1, y: 1 } } = materialFor(name);
+    return [name, geometry, new MeshStandardMaterial({ map, bumpMap, bumpScale, roughness, normalMap, normalScale, vertexColors: true, transparent: true, depthWrite: false })];
+  }), [kerb, reach, ground]);
   return meshes.map(([name, geometry, material], i) => <mesh key={name} geometry={geometry} material={material} receiveShadow renderOrder={-3 + i * 0.1} />);
 }
 

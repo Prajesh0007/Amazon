@@ -9,6 +9,9 @@ import { inr, isoDay, nightsBetween, photoAt, plural } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 import { carryPhoto } from '../lib/photo';
 
+/** The building at the top follows the kind of stay. */
+const BUILDING = { Cabins: 'Cabin', Villas: 'Villa', Resorts: 'Villa', Houseboats: 'Houseboat' };
+
 function StayCard({ stay, nights, query }) {
   return (
     <article className="block-card block-lift tilt relative grid h-full overflow-hidden sm:grid-cols-[15rem_1fr]">
@@ -51,7 +54,7 @@ export default function StayHub() {
     setParams(updated, { replace: true, preventScrollReset: true });
   };
 
-  const filters = { serviceType: 'Stay', guests, limit: 48, category, keyword: params.get('find'), ac: params.get('ac') ? 1 : '', sort: params.get('sort') };
+  const filters = { serviceType: 'Stay', guests, from, to, limit: 48, category, keyword: params.get('find'), ac: params.get('ac') ? 1 : '', sort: params.get('sort') };
   const { data, loading, error, reload } = useApi('/products', Object.fromEntries(Object.entries(filters).filter(([, value]) => value)));
   const facets = useApi('/products/facets', { serviceType: 'Stay' });
   const query = new URLSearchParams({ from, to, guests }).toString();
@@ -59,7 +62,7 @@ export default function StayHub() {
 
   return (
     <div data-hue="Stay">
-      <HubHero id="Stay" title="Somewhere to sleep" text="Villas, cabins, houseboats and city rooms. Set your dates once and every price shows the full cost of your trip.">
+      <HubHero id={BUILDING[category] || 'Stay'} title="Somewhere to sleep" text="Villas, cabins, houseboats and city rooms. Set your dates once and every price shows the full cost of your trip.">
         <form
           className="block-card grid gap-3 p-4 sm:grid-cols-2"
           onSubmit={(event) => {
@@ -87,7 +90,7 @@ export default function StayHub() {
           </div>
           {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
           {!data && !error && <div className="grid gap-5 lg:grid-cols-2">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-64" />)}</div>}
-          {data?.products.length === 0 && <Empty title="No stay fits that search" action={<Button variant="primary" onClick={() => { setDraft({ ...draft, find: '', guests: '2' }); setParams({}, { replace: true, preventScrollReset: true }); }}>Show every stay</Button>}>Try fewer guests or a different place.</Empty>}
+          {data?.products.length === 0 && <Empty title="No stay fits that search" action={<Button variant="primary" onClick={() => { setDraft({ ...draft, find: '', guests: '2' }); setParams({}, { replace: true, preventScrollReset: true }); }}>Show every stay</Button>}>Everything there may be full on those nights. Try other dates, fewer guests or a different place.</Empty>}
           {data && <div className={`roll grid gap-5 lg:grid-cols-2 ${loading ? 'opacity-50' : ''}`}>{data.products.map((stay) => <div key={stay._id}><StayCard stay={stay} nights={nights} query={query} /></div>)}</div>}
         </section>
       </Sheet>

@@ -6,7 +6,9 @@ import { MathUtils, Vector3 } from 'three';
 import { Night } from './Model';
 import { makeSky, setNight } from './materials';
 import { Outlet } from './outlets';
+import { Walker } from './people';
 import { FrontDoor, Parcel } from './props';
+import { Route } from './route';
 import { Forecourt, LightPool, MovingRoad } from './street';
 import { Town } from './Town';
 import { Vehicle, sizeOf } from './vehicles';
@@ -103,11 +105,19 @@ const SCENES = {
   hub: { from: [2.7, 1.75, 6.6], look: [0, 0.8, 0.1], span: [3.25, 2.5], sway: 0.26, drift: 0.08, orbit: 0.85, light: 3.4, fov: 26 },
   vehicle: { from: [2.6, 1.25, 4.4], look: [0, 0.17, 0], span: [1.35, 0.72], sway: 0.4, drift: 0.12, orbit: 1.1, light: 1.5, fov: 18 },
   parcel: { from: [2.2, 1.7, 4.4], look: [0, 0.32, 0], span: [2.1, 1.5], sway: 0.35, drift: 0.12, orbit: 0.9, light: 2.8, fov: 26 },
+  route: { from: [0.5, 2.3, 8], look: [0, 0.62, 0], span: [6.7, 2.25], sway: 0.16, drift: 0.02, orbit: 0.2, light: 5, fov: 24 },
   door: { from: [1.6, 1.2, 6.4], look: [0, 1.38, 0], span: [3, 3.15], sway: 0.24, drift: 0.07, orbit: 0.4, light: 3.2, fov: 26 },
 };
 
 /** How tall each outlet is, so that it stands in the middle of the picture. */
-const HEIGHTS = { Shopping: 2.02, Food: 1.5, Grocery: 1.32, Pharmacy: 1.98, Stay: 3.15, Ride: 1.45, HomeService: 1.9 };
+const HEIGHTS = { Shopping: 2.02, Food: 1.5, Grocery: 1.32, Pharmacy: 1.98, Stay: 3.15, Ride: 1.45, HomeService: 1.9, Villa: 1.5, Cabin: 1.62, Houseboat: 1.05 };
+/** What each place stands on, when that is not a pavement. */
+const GROUND = { Cabin: 'grass', Houseboat: 'water' };
+/** Passers-by keep clear of what stands on the pavement: [look, distance from the front, pace, start]. */
+const PASSERS = {
+  Shopping: [[1, 1.02, 0.17, 0.4], [3, 1.1, 0.15, 4.4]], Food: [[1, 1.1, 0.16, 5]], Grocery: [[0, 1.08, 0.17, 4.6]],
+  Pharmacy: [[2, 1.06, 0.15, 1], [3, 1.12, 0.18, 5]], Stay: [[1, 1.1, 0.15, 5.4]], Ride: [[4, 1.1, 0.16, 5]],
+};
 /** Every vehicle fills the same space, so a motorcycle is not a speck next to an SUV. */
 const scaleOf = (kind) => 1 / Math.max(0.72, sizeOf(kind)[0]);
 const framing = (scene, id) => {
@@ -125,9 +135,10 @@ function Subject({ scene, id, onOpen, still, large }) {
   if (scene === 'vehicle') {
     return <><MovingRoad speed={still ? 0 : 1.7} /><group key={id} dispose={null}><DriveIn still={still}><Vehicle kind={id} speed={still ? 0 : 16} scale={scaleOf(id)} /></DriveIn></group></>;
   }
+  if (scene === 'route') return <Route status={id} still={still} />;
   if (scene === 'door') return <group dispose={null}><Forecourt kerb={1.9} reach={2.7} /><FrontDoor /></group>;
   if (scene === 'parcel') return <group dispose={null}><Forecourt kerb={9} reach={1.7} /><SetDown still={still}><Parcel open={id === 'open'} rotation={[0, 0.25, 0]} /></SetDown></group>;
-  return <group dispose={null}><Forecourt /><Outlet id={id} /><LightPool at={[0, 0.012, 0.95]} size={[2.8, 1.5]} strength={0.5} /></group>;
+  return <group key={id} dispose={null}><Forecourt ground={GROUND[id]} /><Outlet id={id} people />{PASSERS[id]?.map(([look, z, pace, start]) => <Walker key={look} look={look} z={z} pace={pace} start={start} />)}<LightPool at={[0, 0.012, 0.95]} size={[2.8, 1.5]} strength={0.5} /></group>;
 }
 
 /** A shop's opening picture stays in place while the page slides over it. Once it is covered, drawing stops. */

@@ -5,8 +5,14 @@ import api from '../api/apiClient';
 export const MAX_QTY = 20;
 
 // Only what the cart needs to draw itself. Prices shown at checkout come from the server.
-const snapshot = ({ _id, name, price, images, serviceType, stock, isVeg }) => ({ _id, name, price, images: images?.slice(0, 1), serviceType, stock, isVeg });
+const snapshot = ({ _id, name, price, images, serviceType, stock, isVeg, choices }) => ({ _id, name, price, images: images?.slice(0, 1), serviceType, stock, isVeg, choices });
+// The same shirt in two sizes is two lines.
+const same = (id, choice = '') => (item) => item.product._id === id && (item.choice || '') === choice;
+const keyOf = (item) => `${item.product._id}|${item.choice || ''}`;
 const limit = (product, qty) => Math.max(0, Math.min(qty, MAX_QTY, product.stock ?? MAX_QTY));
+
+/** What the server needs to know about each line. */
+export const toLines = (items) => items.map(({ product, qty, choice }) => ({ product: product._id, qty, choice }));
 
 let timer;
 
@@ -21,7 +27,7 @@ const useCartStore = create(
         timer = setTimeout(async () => {
           const { items } = get();
           try {
-            await api.post('/cart', { items: items.map(({ product, qty }) => ({ product: product._id, qty })) });
+            await api.post('/cart', { items: toLines(items) });
             if (get().items === items) set({ unsaved: false });
           } catch {
             // Still marked as unsaved, so the next visit sends it again.
@@ -32,27 +38,31 @@ const useCartStore = create(
       return {
         items: [],
         owner: null, // The account this cart belongs to, or null for a visitor.
+        code: '', // An offer chosen on a shop page, used at checkout.
+        setCode: (code) => set({ code }),
         unsaved: false, // True until the account has the latest change.
 
-        setQty: (product, qty) => {
+        setQty: (product, qty, choice = '') => {
           const next = limit(product, qty);
-          const others = get().items.filter((item) => item.product._id !== product._id);
-          const index = get().items.findIndex((item) => item.product._id === product._id);
-          const items = next === 0 ? others : index === -1 ? [...others, { product: snapshot(product), qty: next }] : get().items.map((item, i) => (i === index ? { product: snapshot({ ...item.product, ...product }), qty: next } : item));
+          const isLine = same(product._id, choice);
+          const others = get().items.filter((item) => !isLine(item));
+          const index = get().items.findIndex(isLine);
+          const items = next === 0 ? others : index === -1 ? [...others, { product: snapshot(product), qty: next, choice }] : get().items.map((item, i) => (i === index ? { product: snapshot({ ...item.product, ...product }), qty: next, choice } : item));
           set({ items });
           save();
         },
-        add: (product, qty = 1) => {
-          const current = get().items.find((item) => item.product._id === product._id)?.qty || 0;
-          get().setQty(product, current + qty);
+        add: (product, qty = 1, choice = '') => {
+          const current = get().items.find(same(product._id, choice))?.qty || 0;
+          get().setQty(product, current + qty, choice);
         },
-        remove: (id) => {
-          set({ items: get().items.filter((item) => item.product._id !== id) });
+        remove: (id, choice = '') => {
+          const isLine = same(id, choice);
+          set({ items: get().items.filter((item) => !isLine(item)) });
           save();
         },
         clear: () => {
           clearTimeout(timer);
-          set({ items: [], unsaved: false });
+          set({ items: [], unsaved: false, code: '' });
         },
 
         /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
@@ -65,10 +75,10 @@ const useCartStore = create(
             const { data } = await api.get('/cart');
             if (returning && get().unsaved) return undefined; // Changed while waiting, and already on its way.
             const local = returning ? [] : get().items;
-            const merged = new Map(data.items.map((item) => [item.product._id, { product: snapshot(item.product), qty: item.qty }]));
+            const merged = new Map(data.items.map((item) => [keyOf(item), { product: snapshot(item.product), qty: item.qty, choice: item.choice }]));
             local.forEach((item) => {
-              const saved = merged.get(item.product._id);
-              merged.set(item.product._id, { ...item, qty: Math.max(item.qty, saved?.qty || 0) });
+              const saved = merged.get(keyOf(item));
+              merged.set(keyOf(item), { ...item, qty: Math.max(item.qty, saved?.qty || 0) });
             });
             set({ items: [...merged.values()], owner: userId });
             if (local.length) save();
@@ -80,11 +90,11 @@ const useCartStore = create(
         /** Runs after sign-out, so the next person on this device does not see the cart. */
         detach: () => {
           clearTimeout(timer);
-          set({ items: [], owner: null, unsaved: false });
+          set({ items: [], owner: null, unsaved: false, code: '' });
         },
       };
     },
-    { name: 'cart', version: 2, partialize: ({ items, owner, unsaved }) => ({ items, owner, unsaved }), migrate: () => ({ items: [], owner: null }) },
+    { name: 'cart', version: 2, partialize: ({ items, owner, unsaved, code }) => ({ items, owner, unsaved, code }), migrate: () => ({ items: [], owner: null }) },
   ),
 );
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { MapPin, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
-import { Figures } from '../components/charts';
+import { DailySales, Figures } from '../components/charts';
 import RideMap from '../components/RideMap';
 import { Button, Empty, Loading, Notice, PageHead, Status } from '../components/ui';
 import { dayAndTime, inr } from '../lib/format';
@@ -25,6 +25,8 @@ function CurrentJob({ job, onChange }) {
       <div className="p-5">
         <Status value={job.status} />
         <h3 className="mt-1 text-2xl">{job.serviceName} for {job.customer}</h3>
+        {job.scheduledFor && ride && <p className="font-semibold">Pick up at {dayAndTime(job.scheduledFor)}</p>}
+        {job.problem && <p className="mt-1">“{job.problem}”</p>}
         {ride ? <p className="text-soft">{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}, {job.address}</p>}
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
           {job.phone && <a className="link inline-flex items-center gap-1.5" href={`tel:${job.phone}`}><Phone size={17} aria-hidden="true" /> {job.phone}</a>}
@@ -78,7 +80,8 @@ export default function CaptainDashboard() {
         {onDuty ? 'You are on duty. New jobs appear here by themselves.' : 'You are off duty and will not see new jobs.'}
       </PageHead>
       {duty.error && <Notice tone="error" className="mb-5">{duty.error}</Notice>}
-      <Figures items={[{ name: 'Earned today', value: summary.data.earningsToday, money: true }, { name: 'Earned in total', value: summary.data.earnings, money: true }, { name: 'Jobs finished', value: summary.data.completedJobs }, { name: 'Your share of each fare', value: 80, note: 'percent' }]} />
+      <Figures items={[{ name: 'Earned today', value: summary.data.earningsToday, money: true }, { name: 'Earned in total', value: summary.data.earnings, money: true }, { name: 'Jobs finished', value: summary.data.completedJobs }, { name: 'Your rating', value: summary.data.rating, decimals: 1, note: summary.data.numRatings ? `from ${summary.data.numRatings}` : 'No ratings yet' }]} />
+      <div className="mt-6"><DailySales days={summary.data.daily} title="Your earnings in the last 7 days" series={[['earned', 'Earned']]} /></div>
 
       {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-3xl">Your jobs</h2><ul className="arrives grid items-start gap-5 lg:grid-cols-2">{mine.map((job) => <CurrentJob key={job._id} job={job} onChange={refresh} />)}</ul></section>}
 
@@ -91,7 +94,7 @@ export default function CaptainDashboard() {
             <li key={job._id} data-hue={job.bookingType} className="block-card flex flex-wrap items-end justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 basis-56">
                 <h3 className="text-xl">{job.serviceName}</h3>
-                {job.bookingType === 'Ride' ? <p className="text-soft">{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
+                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
                 <p className="mt-1 font-semibold text-2xl tabular-nums">{inr(job.payout)}</p>
               </div>
               <Button busy={taking === job._id} disabled={Boolean(taking)} onClick={() => accept(job)}>Accept<span className="sr-only"> {job.serviceName}</span></Button>

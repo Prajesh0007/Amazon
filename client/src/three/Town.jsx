@@ -5,6 +5,7 @@ import { SERVICES } from '../lib/services';
 import { Contact, Model } from './Model';
 import { once } from './materials';
 import { Outlet } from './outlets';
+import { Walker } from './people';
 import { LampPost, LightPool, Sea, Tree } from './street';
 import { Vehicle } from './vehicles';
 
@@ -244,6 +245,7 @@ export function Town({ onOpen, large }) {
       {SERVICES.map((service) => <Plot key={service.id} service={service} onOpen={onOpen} large={large} />)}
       {TREES.map(([x, z], i) => <Tree key={`${x},${z}`} at={[x, 0.01, z]} k={0.88 + (i % 4) * 0.09} turn={i * 1.7} />)}
       {LAMPS.map(([x, z, turn]) => <LampPost key={`${x},${z}`} at={[x, 0, z]} turn={turn} />)}
+      {[[0, -0.62, 4.6, 0], [2, -0.5, 4.2, 9], [1, 2.72, 5, 3], [4, 2.86, 4.4, 12]].map(([look, z, reach, start]) => <Walker key={look} look={look} z={z} reach={reach} start={start} />)}
       <Traffic kind="Taxi" start={3} />
       <Traffic kind="Auto" start={18} pace={0.8} />
       <Traffic kind="Mini" start={29} />

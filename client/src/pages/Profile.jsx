@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useGo } from '../components/Link';
 import toast from 'react-hot-toast';
+import api from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
 import { Button, Field, Notice, PageHead } from '../components/ui';
-import { day } from '../lib/format';
-import { useAction, useTitle } from '../lib/hooks';
+import { day, dayAndTime } from '../lib/format';
+import { useAction, useApi, useTitle } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 
 const ROLE_WORDS = { user: 'Customer', seller: 'Seller', captain: 'Captain', admin: 'Admin' };
@@ -64,6 +65,55 @@ function Password() {
   );
 }
 
+function AddressBook({ addresses }) {
+  const [adding, setAdding] = useState(null);
+  const { addAddress, removeAddress } = useAuthStore.getState();
+  const save = useAction(async () => {
+    await addAddress(adding);
+    setAdding(null);
+    toast.success('Address added');
+  });
+  const remove = useAction(removeAddress);
+  return (
+    <section className="block-card grid content-start gap-3 p-5 sm:p-6">
+      <h2 className="text-2xl">Other addresses</h2>
+      {!addresses.length && !adding && <p className="text-soft">Keep your office or family here, and choose between them at checkout.</p>}
+      <ul className="divide-y">{addresses.map((entry) => <li key={entry._id} className="flex items-start justify-between gap-4 py-2.5"><span className="min-w-0 wrap-anywhere"><strong>{entry.label}</strong><span className="block text-soft">{entry.address}, {entry.city} {entry.postalCode}</span></span><Button small busy={remove.busy} onClick={() => remove.run(entry._id)}>Remove<span className="sr-only"> {entry.label}</span></Button></li>)}</ul>
+      {adding ? (
+        <form className="grid gap-4" onSubmit={onSubmit(save)}>
+          <Field label="Name for it" placeholder="Office" required minLength={2} maxLength={30} value={adding.label} error={save.fields.label} onChange={(event) => setAdding({ ...adding, label: event.target.value })} />
+          <AddressFields value={adding} onChange={setAdding} errors={save.fields} />
+          {save.error && !Object.keys(save.fields).length && <Notice tone="error">{save.error}</Notice>}
+          <div className="flex gap-3"><Button type="submit" variant="primary" busy={save.busy}>Add address</Button><Button onClick={() => setAdding(null)}>Cancel</Button></div>
+        </form>
+      ) : addresses.length < 5 && <Button className="justify-self-start" onClick={() => setAdding({ label: '' })}>Add an address</Button>}
+    </section>
+  );
+}
+
+/** "Chrome on Windows" from the long text a browser sends. */
+const deviceName = (agent = '') => {
+  const app = [['Edg/', 'Edge'], ['OPR/', 'Opera'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([mark]) => agent.includes(mark))?.[1] || 'A browser';
+  const on = [['Android', 'Android'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['Windows', 'Windows'], ['Mac OS', 'Mac'], ['Linux', 'Linux']].find(([mark]) => agent.includes(mark))?.[1];
+  return on ? `${app} on ${on}` : app;
+};
+
+function Devices({ children }) {
+  const { data, reload } = useApi('/auth/sessions');
+  const end = useAction(async (id) => {
+    await api.delete(`/auth/sessions/${id}`);
+    toast('That device will be signed out within 15 minutes');
+    reload();
+  });
+  return (
+    <section className="block-card p-5 sm:p-6">
+      <h2 className="mb-1 text-2xl">Where you are signed in</h2>
+      <ul className="mb-4 divide-y">{data?.map((device) => <li key={device.id} className="flex items-center justify-between gap-4 py-2.5"><span><strong>{deviceName(device.userAgent)}</strong><span className="block text-soft">{device.here ? 'This device' : `Last used ${dayAndTime(device.lastSeen)}`}</span></span>{!device.here && <Button small busy={end.busy} onClick={() => end.run(device.id)}>Sign out</Button>}</li>)}</ul>
+      {children}
+    </section>
+  );
+}
+
 export default function Profile() {
   useTitle('Profile and password');
   const user = useAuthStore((state) => state.user);
@@ -78,14 +128,14 @@ export default function Profile() {
       <div className="arrives grid items-start gap-6 md:grid-cols-2">
         <Details user={user} />
         <Address user={user} />
+        <AddressBook addresses={user.addresses || []} />
         <Password />
         <div className="grid content-start gap-6">
-          <section className="block-card p-5 sm:p-6">
-            <h2 className="mb-1 text-2xl">Other devices</h2>
-            <p className="mb-4 text-soft">Sign out of every browser, including this one. Useful if you lost a phone or used a shared computer.</p>
+          <Devices>
+            <p className="mb-4 text-soft">Lost a phone or used a shared computer? Sign out of every browser, including this one.</p>
             {leave.error && <Notice tone="error" className="mb-3">{leave.error}</Notice>}
             <Button busy={leave.busy} onClick={leave.run}>Sign out everywhere</Button>
-          </section>
+          </Devices>
           {user.role === 'user' && (
             <section className="block-card p-5 sm:p-6">
               <h2 className="mb-1 text-2xl">Work with us</h2>

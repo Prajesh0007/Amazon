@@ -41,6 +41,8 @@ const useAuthStore = create((set) => {
       const { data } = await api.patch('/auth/me', changes);
       set({ user: data.user });
     },
+    addAddress: async (address) => set({ user: (await api.post('/auth/addresses', address)).data.user }),
+    removeAddress: async (id) => set({ user: (await api.delete(`/auth/addresses/${id}`)).data.user }),
     signOut: async () => {
       await api.post('/auth/logout', null, { skipRefresh: true }).catch(() => {});
       forget();

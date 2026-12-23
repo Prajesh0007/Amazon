@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from './Link';
-import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truck, X } from 'lucide-react';
+import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truck, Undo2, X } from 'lucide-react';
 import { inr } from '../lib/format';
 import Scene from '../three/Scene';
 
@@ -71,6 +71,24 @@ export function PageHead({ title, children, action, scene }) {
   );
 }
 
+const STAR_WORDS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
+
+export const StarPicker = ({ value, onChange }) => (
+  <fieldset>
+    <legend className="mb-1 font-semibold">Your rating</legend>
+    <div className="flex items-center">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <label key={star} className="relative cursor-pointer rounded-[8px] p-1.5 has-focus-visible:outline-3 has-focus-visible:outline-hue">
+          <input type="radio" name="rating" value={star} checked={value === star} onChange={() => onChange(star)} className="sr-only" />
+          <Star size={28} className={star <= value ? 'fill-taxi text-[#a98a45]' : 'text-soft'} aria-hidden="true" />
+          <span className="sr-only">{star} of 5, {STAR_WORDS[star]}</span>
+        </label>
+      ))}
+      <span className="ml-2 text-soft" aria-hidden="true">{STAR_WORDS[value]}</span>
+    </div>
+  </fieldset>
+);
+
 export function Stars({ rating, count, className = '' }) {
   if (!count) return <span className={`text-soft ${className}`}>No reviews yet</span>;
   return (
@@ -106,7 +124,7 @@ export function Stepper({ value, max, onChange, label }) {
 const STATUS = {
   Placed: [Clock, 'text-hue'], Pending: [Clock, 'text-hue'], Packed: [Check, 'text-hue'], Confirmed: [Check, 'text-hue'],
   'Out for delivery': [Truck, 'text-hue'], Arriving: [Truck, 'text-hue'], 'In-Progress': [Truck, 'text-hue'],
-  Delivered: [Check, 'text-leaf'], Completed: [Check, 'text-leaf'], Cancelled: [Ban, 'text-brick'],
+  Delivered: [Check, 'text-leaf'], Completed: [Check, 'text-leaf'], Cancelled: [Ban, 'text-brick'], Returned: [Undo2, 'text-soft'],
 };
 const STATUS_WORDS = { Pending: 'Finding someone', 'In-Progress': 'In progress', Arriving: 'On the way' };
 

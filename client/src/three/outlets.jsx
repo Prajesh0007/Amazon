@@ -1,6 +1,8 @@
 import { PlaneGeometry } from 'three';
 import { Model, Sign } from './Model';
 import { once } from './materials';
+import { Person } from './people';
+import { cabin, houseboat, villa } from './stays';
 import { Car, Van } from './vehicles';
 
 /*
@@ -20,7 +22,7 @@ const pick = (b, list) => list[Math.floor(b.random() * list.length)];
 
 /* ---------- Parts every building uses ---------- */
 
-function glazing(b, { x0, x1, y0, y1, z, cols, rows = 1, frame = STEEL, door = [], t = 0.018 }) {
+export function glazing(b, { x0, x1, y0, y1, z, cols, rows = 1, frame = STEEL, door = [], t = 0.018 }) {
   const [w, h] = [x1 - x0, y1 - y0];
   const [cx, cy, bay] = [(x0 + x1) / 2, (y0 + y1) / 2, w / cols];
   b.box('glass', [w, h, 0.006], [cx, cy, z]);
@@ -36,7 +38,7 @@ function glazing(b, { x0, x1, y0, y1, z, cols, rows = 1, frame = STEEL, door = [
 }
 
 /** Three outer walls with a lined room inside. The front is left open for the shop window. */
-function shell(b, { w, h, d, z = 0, wall, color, floor = '#cbbfa9', lining = '#efebe2', y = 0, t = 0.05 }) {
+export function shell(b, { w, h, d, z = 0, wall, color, floor = '#cbbfa9', lining = '#efebe2', y = 0, t = 0.05 }) {
   b.box(wall, [w, h, t], [0, y + h / 2, z - d / 2 + t / 2], color);
   b.box('inside', [w - t * 2, h, 0.01], [0, y + h / 2, z - d / 2 + t + 0.005], lining);
   b.box('inside', [w - t * 2, 0.012, d - t], [0, y + 0.006, z + t / 2], floor);
@@ -47,7 +49,7 @@ function shell(b, { w, h, d, z = 0, wall, color, floor = '#cbbfa9', lining = '#e
   });
 }
 
-function roof(b, { w, d, y, z = 0, wall = 'plaster', color = '#e4e0d8', rise = 0.11, cap = '#8f9497' }) {
+export function roof(b, { w, d, y, z = 0, wall = 'plaster', color = '#e4e0d8', rise = 0.11, cap = '#8f9497' }) {
   const t = 0.045;
   b.box('concrete', [w - 0.02, 0.05, d - 0.02], [0, y + 0.025, z], '#aeaca6');
   [-1, 1].forEach((side) => {
@@ -59,7 +61,7 @@ function roof(b, { w, d, y, z = 0, wall = 'plaster', color = '#e4e0d8', rise = 0
 }
 
 /** Rooftop cooling unit with its fan. */
-function chiller(b, at, turn = 0) {
+export function chiller(b, at, turn = 0) {
   b.group(at, turn, () => {
     b.box('satin', [0.24, 0.17, 0.12], [0, 0.105, 0], '#dcdedc', { r: 0.008 });
     b.cyl('frame', 0.066, 0.006, [-0.035, 0.105, 0.062], '#1d2225', { turn: [Math.PI / 2, 0, 0], n: 24 });
@@ -90,19 +92,20 @@ function shelves(b, { w, h, d = 0.1, levels = 4, goods, size = [0.035, 0.075], f
   for (let level = 0; level < levels; level += 1) {
     const y = level * gap + 0.02;
     b.box('inside', [w, 0.007, d], [0, y, 0], frame);
+    let [left, width, height, color] = [0];
     for (let x = -w / 2 + 0.004; x < w / 2 - size[0] * 0.5;) {
-      const width = size[0] * (0.75 + b.random() * 0.6);
-      const height = Math.min(gap * 0.82, size[1] * (0.65 + b.random() * 0.6));
-      const color = pick(b, goods);
-      if (b.random() < full && x + width < w / 2) b.box('inside', [width * 0.9, height, d * 0.72], [x + width / 2, y + height / 2 + 0.004, 0.006], color);
+      // A few of the same thing stand side by side, as on a real shelf.
+      if (!left) [left, width, height, color] = [3 + Math.floor(b.random() * 4), size[0] * (0.75 + b.random() * 0.6), Math.min(gap * 0.82, size[1] * (0.65 + b.random() * 0.6)), pick(b, goods)];
+      left -= 1;
+      if (b.random() < full && x + width < w / 2) b.box('inside', [width * 0.8, height, d * 0.72], [x + width / 2, y + height / 2 + 0.004, 0.006], color);
       x += width;
     }
   }
 }
 
-const lights = (b, xs, y, zs, [w, d] = [0.32, 0.03]) => xs.forEach((x) => zs.forEach((z) => b.box('lamp', [w, 0.008, d], [x, y, z], '#fffaf0')));
+export const lights = (b, xs, y, zs, [w, d] = [0.32, 0.03]) => xs.forEach((x) => zs.forEach((z) => b.box('lamp', [w, 0.008, d], [x, y, z], '#fffaf0')));
 
-const planter = (b, at, [w, h, d], { pot = '#5c5f61', plant = 0.13, turn = 0 } = {}) => b.group(at, turn, () => {
+export const planter = (b, at, [w, h, d], { pot = '#5c5f61', plant = 0.13, turn = 0 } = {}) => b.group(at, turn, () => {
   b.box('concrete', [w, h, d], [0, h / 2, 0], pot, { r: 0.008 });
   b.box('hedge', [w * 0.94, plant, d * 0.92], [0, h + plant / 2 - 0.01, 0], '#ffffff', { r: 0.035 });
 });
@@ -175,7 +178,7 @@ function mall(b) {
 
 /* ---------- Food: a brick restaurant with a terrace ---------- */
 
-function parasol(b, x, z, color) {
+export function parasol(b, x, z, color) {
   b.cyl('frame', 0.008, 0.62, [x, 0.31, z], '#e8e4da', { n: 10 });
   b.cyl('concrete', 0.055, 0.025, [x, 0.012, z], '#77797a', { n: 20 });
   b.cyl('fabric', 0.32, 0.12, [x, 0.6, z], color, { top: 0.008, n: 8, open: true });
@@ -413,7 +416,7 @@ function pharmacy(b) {
 
 /* ---------- Stays: a five-storey hotel ---------- */
 
-function palm(b, [x, y, z], height = 0.8) {
+export function palm(b, [x, y, z], height = 0.8) {
   const lean = 0.05;
   b.tube('bark', [[x, y, z], [x + lean * 0.3, y + height * 0.5, z], [x + lean, y + height, z]], 0.022, '#8c7355', { n: 10, sides: 8 });
   for (let i = 0; i < 13; i += 1) {
@@ -668,6 +671,9 @@ const OUTLETS = {
       { id: 'hotel-canopy', w: 0.72, h: 0.062, at: [0, 0.7, 0.942], parts: [{ text: 'HOTEL BAYLINE', size: 0.82, ink: '#7a5c2a', font: 'serif', spacing: 0.1 }] },
     ],
   },
+  Villa: { make: villa },
+  Cabin: { make: cabin },
+  Houseboat: { make: houseboat },
   Ride: {
     make: cabStation,
     extras: () => <><Car kind="Taxi" position={[-0.68, 0.02, 0.36]} rotation={[0, -Math.PI / 2, 0]} scale={0.8} /><Car kind="Electric" position={[0, 0.02, 0.36]} rotation={[0, -Math.PI / 2, 0]} scale={0.8} /></>,
@@ -683,13 +689,28 @@ const OUTLETS = {
   },
 };
 
-export const Outlet = ({ id }) => {
-  const { make, signs, extras } = OUTLETS[id];
+/** Who is there: [look, x, y, z, turn, sitting]. Only shown close up. */
+const PEOPLE = {
+  Shopping: [[0, -0.55, 0.012, 0.3, 2.6], [2, 0.62, 0.012, 0.18, -0.7], [6, 0.1, 0.872, 0.1, 0.4], [4, 0.86, 0, 0.86, -2.7]],
+  Food: [[3, -0.12, 0.13, 0.86, Math.PI / 2, true], [6, 0.24, 0.13, 0.86, -Math.PI / 2, true], [7, -0.3, 0, -0.2, 0.2], [0, 0.84, 0.13, 0.86, -Math.PI / 2, true]],
+  Grocery: [[4, -0.24, 0, 0.9, 2.9], [6, 0.1, 0, 0.1, 0]],
+  Pharmacy: [[6, 0.35, 0, -0.1, 0], [1, -0.5, 0, 0.9, 2.7]],
+  Stay: [[7, -0.25, 0, 0.86, 0.2], [0, 0.62, 0, 1.0, -1.9]],
+  Ride: [[3, 0.42, 0.02, 0.62, -0.5], [2, -1.02, 0.02, 0.6, 0.9]],
+  HomeService: [[5, 0.34, 0, 0.92, -0.9], [0, 0.72, 0, 0.98, -1.4]],
+  Villa: [[4, 0.2, 0.05, 0.62, -0.6]],
+  Cabin: [[0, 0.42, 0.1, 0.42, -0.4]],
+  Houseboat: [[1, 1.0, 0.134, 0.02, Math.PI / 2]],
+};
+
+export const Outlet = ({ id, people }) => {
+  const { make, signs = [], extras } = OUTLETS[id];
   return (
     <>
       <Model id={id} make={make} />
       {signs.map((sign) => <Sign key={sign.id} {...sign} />)}
       {extras?.()}
+      {people && PEOPLE[id].map(([look, x, y, z, turn, sit]) => <Person key={`${x},${z}`} look={look} sit={sit} position={[x, sit ? y - 0.11 : y, z]} rotation={[0, turn, 0]} />)}
     </>
   );
 };

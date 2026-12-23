@@ -221,3 +221,9 @@ dialog.sheet::backdrop { background: rgb(18 27 33 / 0.5); }
 }
 .map-pin > span { transform: rotate(45deg); }
 .map-pin.drop { background: #e3a497; }
+
+/* A receipt is the order, without the shop around it. */
+@media print {
+  header.keep-header, .keep-sites, .keep-chat, footer, .no-print { display: none !important; }
+  .tinted, .stage, .block-card { background: none; }
+}

@@ -55,8 +55,8 @@ const person = async (role = 'user', extra = {}) => {
   return { id: String(user._id), email, ip, token: login.body.accessToken, cookie: login.headers['set-cookie'][0].split(';')[0], get: send('get'), post: send('post'), put: send('put'), patch: send('patch'), del: send('delete') };
 };
 
-/** An item from the sample catalogue, never one that a test seller listed or hid. */
-const product = (serviceType, where = {}) => Product.findOne({ serviceType, isActive: true, 'seller.id': null, stock: { $gt: 0 }, ...where }).lean();
+/** An item from the sample catalogue without sizes, never one that a test seller listed or hid. */
+const product = (serviceType, where = {}) => Product.findOne({ serviceType, isActive: true, 'seller.id': null, choices: null, stock: { $gt: 0 }, ...where }).lean();
 
 const ADDRESS = { address: '12 Hill Road', city: 'Mumbai', postalCode: '400050', country: 'India' };
 const orderBody = (items, extra = {}) => ({ items, shippingAddress: ADDRESS, paymentMethod: 'Cash on delivery', idempotencyKey: crypto.randomUUID(), ...extra });

@@ -1,5 +1,6 @@
 import { Link, useGo } from '../components/Link';
 import BuyAgain from '../components/BuyAgain';
+import Offers from '../components/Offers';
 import ProductRow from '../components/ProductRow';
 import RecentlyViewed from '../components/RecentlyViewed';
 import SpotlightCard from '../components/reactbits/SpotlightCard';
@@ -87,6 +88,7 @@ export default function Home() {
         <Scene scene="town" className="h-[19rem] sm:h-[30rem] lg:h-[min(44rem,70vh)]" fallback={<ShopDoors />} />
       </section>
 
+      <Offers />
       <ProductRow title="Popular in the shopping centre" params={{ serviceType: 'Shopping', bestSeller: 1, limit: 8 }} more={['See all shopping', '/shopping-hub']} />
       <BuyAgain />
       <ProductRow title="Hot from the kitchen" text="Two kitchens, cooked when you order." params={{ serviceType: 'Food', bestSeller: 1, limit: 8 }} more={['See the menu', '/food-hub']} />

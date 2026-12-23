@@ -233,6 +233,21 @@ const HUB_BUSINESS = {
 
 const DELIVERY = { Shopping: '1 to 2 days', Grocery: '12 mins', Pharmacy: '30 mins', Stay: 'Instant confirmation', HomeService: 'Next available slot' };
 
+const SIZES = { name: 'Size', values: ['S', 'M', 'L', 'XL'] };
+const CHOICES = {
+  'Running shoes': [{ name: 'Size', values: ['UK 6', 'UK 7', 'UK 8', 'UK 9', 'UK 10'] }],
+  'Heavyweight cotton T-shirt': [SIZES, { name: 'Colour', values: ['White', 'Black', 'Navy', 'Sand'] }],
+  'Leather biker jacket': [SIZES],
+  '20 litre commuter backpack': [{ name: 'Colour', values: ['Navy', 'Olive', 'Charcoal'] }],
+  'Non-slip yoga mat': [{ name: 'Colour', values: ['Teal', 'Plum', 'Graphite'] }],
+};
+
+const OFFERS = [
+  { code: 'FRESH10', text: '10% off groceries over ₹300, up to ₹150', percent: 10, maxOff: 150, minSpend: 300, serviceType: 'Grocery' },
+  { code: 'DINNER20', text: '20% off dinner over ₹400, up to ₹120', percent: 20, maxOff: 120, minSpend: 400, serviceType: 'Food' },
+  { code: 'HARBOUR15', text: '15% off shopping over ₹2,000, up to ₹750', percent: 15, maxOff: 750, minSpend: 2000, serviceType: 'Shopping' },
+].map((offer) => ({ ...offer, _id: makeId(`offer:${offer.code}`) }));
+
 const toProduct = (row) => {
   const { details, serviceType } = row;
   const business = serviceType === 'Food' ? row.brand : HUB_BUSINESS[serviceType];
@@ -255,6 +270,7 @@ const toProduct = (row) => {
     isActive: true,
     timeToDeliver: DELIVERY[serviceType],
     specifications: {},
+    ...(CHOICES[row.name] && { choices: CHOICES[row.name] }),
   };
 
   if (serviceType === 'Food') {
@@ -289,4 +305,4 @@ const PRODUCTS = [
   ...parseRows(HOME, 'HomeService'),
 ].map(toProduct);
 
-module.exports = { PRODUCTS, BUSINESSES, PHOTOS, makeId, photo };
+module.exports = { PRODUCTS, BUSINESSES, OFFERS, PHOTOS, makeId, photo };

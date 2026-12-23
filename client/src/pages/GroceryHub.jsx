@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { Truck } from 'lucide-react';
+import BuyAgain from '../components/BuyAgain';
 import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
+import Offers from '../components/Offers';
 import { Button, Photo } from '../components/ui';
-import { inr, photoAt } from '../lib/format';
+import { inr, photoAt, slotText } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 import useCartStore from '../store/useCartStore';
 
@@ -51,12 +54,18 @@ function Baskets() {
 
 export default function GroceryHub() {
   useTitle('Grocery');
+  const slots = useApi('/orders/slots');
+  const free = slots.data?.find(({ left }) => left > 0);
   return (
     <div data-hue="Grocery">
-      <HubHero id="Grocery" title="The market is open" text="Fruit, vegetables, dairy and staples. Fill the basket to ₹1,000 and delivery is free." />
+      <HubHero id="Grocery" title="The market is open" text="Fruit, vegetables, dairy and staples. Fill the basket to ₹1,000 and delivery is free.">
+        {free && <p className="inline-flex items-center gap-2.5 font-semibold"><Truck size={21} strokeWidth={1.75} className="text-hue" aria-hidden="true" /> Next free delivery: {slotText(free.start)}</p>}
+      </HubHero>
       <Sheet>
+        <Offers serviceType="Grocery" />
         <Baskets />
         <Catalogue serviceType="Grocery" search="Search the market" compact />
+        <BuyAgain serviceType="Grocery" />
         <CartBar />
       </Sheet>
     </div>

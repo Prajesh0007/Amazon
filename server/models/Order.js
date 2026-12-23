@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const ORDER_STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled'];
+const ORDER_STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled', 'Returned'];
 // Which status may follow which. Anything else is refused.
 const ORDER_FLOW = {
   Placed: ['Packed', 'Cancelled'],
@@ -8,6 +8,7 @@ const ORDER_FLOW = {
   'Out for delivery': ['Delivered'],
   Delivered: [],
   Cancelled: [],
+  Returned: [], // Reached only by accepting a return request.
 };
 
 const orderSchema = new mongoose.Schema({
@@ -18,6 +19,7 @@ const orderSchema = new mongoose.Schema({
     name: { type: String, required: true },
     qty: { type: Number, required: true, min: 1 },
     image: { type: String },
+    choice: { type: String, default: '' },
     price: { type: Number, required: true, min: 0 },
     serviceType: { type: String },
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
@@ -34,6 +36,11 @@ const orderSchema = new mongoose.Schema({
   taxPrice: { type: Number, required: true, min: 0 },
   shippingPrice: { type: Number, required: true, min: 0 },
   tipPrice: { type: Number, default: 0, min: 0 },
+  discount: { type: Number, default: 0, min: 0 },
+  offer: { type: String },
+  note: { type: String, maxlength: 200 },
+  slot: { type: Date }, // The start of a two-hour delivery time. Empty means as soon as possible.
+  returnRequest: { reason: String, at: Date, status: { type: String, enum: ['asked', 'accepted', 'declined'] } },
   totalPrice: { type: Number, required: true, min: 0 },
   status: { type: String, enum: ORDER_STATUSES, default: 'Placed' },
   statusHistory: [{ _id: false, status: String, at: { type: Date, default: Date.now } }],
@@ -46,6 +53,9 @@ const orderSchema = new mongoose.Schema({
 
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ user: 1, idempotencyKey: 1 }, { unique: true });
+// A code works once per person, even if two orders arrive together. Cancelling frees it.
+orderSchema.index({ user: 1, offer: 1 }, { unique: true, partialFilterExpression: { offer: { $type: 'string' } } });
+orderSchema.index({ slot: 1 }, { sparse: true });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ 'orderItems.seller': 1, createdAt: -1 });
 
