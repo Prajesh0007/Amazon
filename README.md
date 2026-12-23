@@ -112,7 +112,8 @@ Set `TEST_MONGO_URI` to use another address.
 After an update that changes the database, run `npm run seed` with the same connection string.
 `server/.env.example` lists the optional settings.
 
-`/api/health` shows whether the database is connected.
+`/api/health` shows whether the database is `connected`, `offline` (it does not answer) or `missing` (no address is set for
+this deployment).
 
 ## Not included
 

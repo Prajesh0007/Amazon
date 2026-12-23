@@ -5,8 +5,17 @@ process.env.JWT_SECRET = 'x'.repeat(40);
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const request = require('supertest');
 const app = require('../app');
+
+test('the database address is found with or without a prefix, and never guessed in production', () => {
+  const found = (vars) => execFileSync(process.execPath, ['-p', "require('./config/env').mongoUri"], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, NODE_ENV: 'production', MONGO_URI: '', MONGODB_URI: '', ...vars } }).toString().trim();
+  assert.equal(found({ STORAGE_MONGODB_URI: 'mongodb://prefixed/' }), 'mongodb://prefixed/');
+  assert.equal(found({ STORAGE_MONGODB_URI: 'mongodb://prefixed/', MONGODB_URI: 'mongodb://plain/' }), 'mongodb://plain/');
+  assert.equal(found({}), '');
+});
 
 test('browsing works from the sample catalogue and says so', async () => {
   const health = await request(app).get('/api/health');

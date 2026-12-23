@@ -32,7 +32,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', database: isConnected() ? 'connected' : 'offline', catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable() });
+  res.json({ status: 'ok', database: isConnected() ? 'connected' : env.mongoUri ? 'offline' : 'missing', catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable() });
 });
 
 app.use('/api/products', require('./routes/products'));
