@@ -1,6 +1,7 @@
 const express = require('express');
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
+const ShoppingList = require('../models/ShoppingList');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const AppError = require('../utils/AppError');
@@ -31,23 +32,21 @@ router.post(
 
 /** Lists people name themselves, such as "Every Sunday". */
 const readLists = async (user) => {
-  await user.populate('lists.items.product');
-  return user.toObject().lists.map(({ _id, name, items: rows }) => ({ _id, name, items: rows.filter((row) => row.product?.isActive).map((row) => ({ ...row, product: priced(row.product) })) }));
+  const lists = await ShoppingList.find({ user: user._id }).sort({ _id: 1 }).populate('items.product').lean();
+  return lists.map(({ _id, name, items: rows }) => ({ _id, name, items: rows.filter((row) => row.product?.isActive).map((row) => ({ ...row, product: priced(row.product) })) }));
 };
 
 router.get('/lists', async (req, res) => res.json(await readLists(req.user)));
 
 router.post('/lists', validate({ body: z.object({ name: text(2, 40, 'The name'), items: items.min(1, 'Put something in your cart first.') }) }), async (req, res) => {
-  if (req.user.lists.length >= 10) throw new AppError(409, 'You can keep up to 10 lists. Remove one first.');
+  if ((await ShoppingList.countDocuments({ user: req.user._id })) >= 10) throw new AppError(409, 'You can keep up to 10 lists. Remove one first.');
   const known = new Set((await Product.find({ _id: { $in: req.valid.body.items.map((item) => item.product) }, isActive: true }).distinct('_id')).map(String));
-  req.user.lists.push({ name: req.valid.body.name, items: req.valid.body.items.filter((item) => known.has(item.product)) });
-  await req.user.save();
+  await ShoppingList.create({ user: req.user._id, name: req.valid.body.name, items: req.valid.body.items.filter((item) => known.has(item.product)) });
   res.status(201).json(await readLists(req.user));
 });
 
 router.delete('/lists/:id', validate({ params: idParam }), async (req, res) => {
-  req.user.lists.pull(req.valid.params.id);
-  await req.user.save();
+  await ShoppingList.deleteOne({ _id: req.valid.params.id, user: req.user._id });
   res.json(await readLists(req.user));
 });
 

@@ -3,6 +3,7 @@ const Product = require('../models/Product');
 const Review = require('../models/Review');
 const Question = require('../models/Question');
 const Order = require('../models/Order');
+const StockAlert = require('../models/StockAlert');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
 const { isConnected } = require('../config/db');
@@ -104,7 +105,7 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
 });
 
 router.post('/', requireDb, protect, admin, validate({ body: productBody }), async (req, res) => {
-  const product = await Product.create({ ...req.valid.body, seller: { name: req.user.name, id: req.user._id } });
+  const product = await Product.create({ ...req.valid.body, seller: req.user._id });
   res.status(201).json(product);
 });
 
@@ -130,8 +131,9 @@ router.get('/:id/together', validate({ params: idParam }), async (req, res) => {
 
 /** "Tell me when it is back." */
 router.post('/:id/waiting', requireDb, protect, writeLimiter, validate({ params: idParam }), async (req, res) => {
-  const asked = await Product.updateOne({ _id: req.valid.params.id, isActive: true, stock: 0 }, { $addToSet: { waiting: req.user._id } });
-  if (!asked.matchedCount) throw new AppError(409, 'This item is in stock now.');
+  const alert = { product: req.valid.params.id, user: req.user._id };
+  if (!(await Product.exists({ _id: alert.product, isActive: true, stock: 0 }))) throw new AppError(409, 'This item is in stock now.');
+  await StockAlert.updateOne(alert, {}, { upsert: true });
   res.status(204).end();
 });
 
@@ -140,13 +142,13 @@ router.get('/:id/reviews', validate({ params: idParam }), async (req, res) => {
   if (!isConnected()) return res.json({ reviews: [], breakdown, total: 0 });
   const product = Product.base.Types.ObjectId.createFromHexString(req.valid.params.id);
   const [reviews, counts] = await Promise.all([
-    Review.find({ product }).sort({ createdAt: -1 }).limit(30).select('name rating comment isVerified createdAt').lean(),
+    Review.find({ product }).sort({ createdAt: -1 }).limit(30).select('user rating comment isVerified createdAt').populate('user', 'name -_id').lean(),
     Review.aggregate([{ $match: { product } }, { $group: { _id: '$rating', count: { $sum: 1 } } }]),
   ]);
   counts.forEach(({ _id, count }) => {
     breakdown[_id] = count;
   });
-  return res.json({ reviews, breakdown, total: Object.values(breakdown).reduce((a, b) => a + b, 0) });
+  return res.json({ reviews: reviews.map(({ user, ...review }) => ({ ...review, name: user?.name || 'Deleted account' })), breakdown, total: Object.values(breakdown).reduce((a, b) => a + b, 0) });
 });
 
 router.post(
@@ -159,10 +161,10 @@ router.post(
     const { id } = req.valid.params;
     const product = await Product.findOne({ _id: id, isActive: true });
     if (!product) throw new AppError(404, 'This product is no longer available.');
-    if (String(product.seller?.id) === String(req.user._id)) throw new AppError(403, 'You cannot review your own product.');
+    if (String(product.seller) === String(req.user._id)) throw new AppError(403, 'You cannot review your own product.');
 
     const isVerified = Boolean(await Order.exists({ user: req.user._id, status: 'Delivered', 'orderItems.product': id }));
-    await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, name: req.user.name, isVerified } }, { upsert: true });
+    await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, isVerified } }, { upsert: true });
 
     const [stats] = await Review.aggregate([{ $match: { product: product._id } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);
     await Product.updateOne({ _id: id }, { $set: { rating: Math.round(stats.average * 10) / 10, numReviews: stats.count } });
@@ -190,7 +192,7 @@ router.put(
   async (req, res) => {
     const { id, questionId } = req.valid.params;
     const product = await Product.findById(id).lean();
-    const owns = product && String(product.seller?.id) === String(req.user._id);
+    const owns = product && String(product.seller) === String(req.user._id);
     if (!owns && req.user.role !== 'admin') throw new AppError(403, 'Only the seller can answer questions about this product.');
     const question = await Question.findOneAndUpdate(
       { _id: questionId, product: id },

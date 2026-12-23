@@ -6,7 +6,7 @@ const Product = require('../models/Product');
 const Session = require('../models/Session');
 const Order = require('../models/Order');
 const Booking = require('../models/Booking');
-const Review = require('../models/Review');
+const SavedItem = require('../models/SavedItem');
 const crypto = require('crypto');
 const env = require('../config/env');
 const { priced } = require('../services/pricing');
@@ -102,7 +102,10 @@ router.patch(
     }),
   }),
   async (req, res) => {
-    Object.assign(req.user, req.valid.body);
+    const { address, ...rest } = req.valid.body;
+    Object.assign(req.user, rest);
+    if (address && req.user.usualAddress) Object.assign(req.user.usualAddress, address);
+    else if (address) req.user.addresses.push({ ...address, label: 'Usual', isDefault: true });
     await req.user.save();
     res.json({ user: req.user.toPublic() });
   },
@@ -132,7 +135,7 @@ router.post('/logout-all', protect, async (req, res) => {
 });
 
 router.post('/addresses', protect, validate({ body: addressSchema.extend({ label: text(2, 30, 'The name') }) }), async (req, res) => {
-  if (req.user.addresses.length >= 5) throw new AppError(409, 'You can keep up to 5 addresses. Remove one first.');
+  if (req.user.addresses.filter((entry) => !entry.isDefault).length >= 5) throw new AppError(409, 'You can keep up to 5 addresses. Remove one first.');
   req.user.addresses.push(req.valid.body);
   await req.user.save();
   res.status(201).json({ user: req.user.toPublic() });
@@ -148,8 +151,8 @@ router.delete('/addresses/:id', protect, validate({ params: idParam }), async (r
 router.get('/export', protect, async (req, res) => {
   const user = req.user._id;
   const mine = (name, hide = '') => mongoose.model(name).find({ user }).select(`-user -__v ${hide}`).lean();
-  const [orders, bookings, reviews, questions, reminders, medicines, prescriptions, help] = await Promise.all([mine('Order', '-idempotencyKey'), mine('Booking', '-captain -captainAt'), mine('Review'), mine('Question'), mine('Refill'), mine('Dose'), mine('Prescription'), mine('Ticket')]);
-  res.attachment('my-town-data.json').json({ account: req.user.toPublic(), orders, bookings, reviews, questions, reminders, medicines, prescriptions, help });
+  const [orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points] = await Promise.all([mine('Order', '-idempotencyKey'), mine('Booking', '-captain -captainAt'), mine('Review'), mine('Question'), mine('Refill'), mine('Dose'), mine('Prescription'), mine('Ticket'), mine('SavedItem'), mine('ShoppingList'), mine('PointsEntry')]);
+  res.attachment('my-town-data.json').json({ account: req.user.toPublic(), orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points });
 });
 
 /** Deletes what is personal. Past orders stay for the shops' books, without a name on them. */
@@ -157,17 +160,16 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   const user = await User.findById(req.user._id).select('+password');
   if (!(await user.comparePassword(req.valid.body.password))) throw new AppError(400, 'That password is not right.');
   if (user.role === 'admin') throw new AppError(409, 'An admin account cannot be deleted here. Ask another admin to change your role first.');
-  const listings = await Product.find({ 'seller.id': user._id }).distinct('_id');
+  const listings = await Product.find({ seller: user._id }).distinct('_id');
   const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } };
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
-  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
-  await Review.updateMany({ user: user._id }, { $set: { name: 'Deleted account' } });
+  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1 } });
   await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, pickupLocation: 1, dropLocation: 1 } });
-  await Product.updateMany({ 'seller.id': user._id }, { $set: { isActive: false } });
-  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, address: undefined, addresses: [], wishlist: [], lists: [], points: 0 });
+  await Product.updateMany({ seller: user._id }, { $set: { isActive: false } });
+  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, addresses: [], points: 0 });
   user.tokenVersion += 1;
   await user.save();
   await tokens.endAllSessions(user._id);
@@ -189,8 +191,8 @@ router.delete('/sessions/:family', protect, validate({ params: z.object({ family
 });
 
 const readWishlist = async (user) => {
-  await user.populate('wishlist.product');
-  return user.wishlist.filter((item) => item.product?.isActive).map((item) => ({ product: priced(item.product.toObject()), list: item.list, price: item.price }));
+  const saved = await SavedItem.find({ user: user._id }).sort({ _id: 1 }).populate('product').lean();
+  return saved.filter((item) => item.product?.isActive).map((item) => ({ product: priced(item.product), list: item.list, price: item.price }));
 };
 
 router.get('/wishlist', protect, async (req, res) => res.json({ items: await readWishlist(req.user) }));
@@ -203,9 +205,13 @@ router.put(
   async (req, res) => {
     const unique = [...new Map(req.valid.body.items.map((item) => [item.product, item])).values()];
     const prices = new Map((await Product.find({ _id: { $in: unique.map((item) => item.product) } }).select('price').lean()).map((p) => [String(p._id), p.price]));
-    const before = new Map(req.user.wishlist.map((item) => [String(item.product), item.price]));
-    req.user.wishlist = unique.filter((item) => prices.has(item.product)).map((item) => ({ ...item, price: before.get(item.product) ?? prices.get(item.product) }));
-    await req.user.save();
+    const real = unique.filter((item) => prices.has(item.product));
+    const user = req.user._id;
+    // The price is only written the first time, so a later drop can be shown.
+    await SavedItem.bulkWrite([
+      { deleteMany: { filter: { user, product: { $nin: real.map((item) => item.product) } } } },
+      ...real.map(({ product, list }) => ({ updateOne: { filter: { user, product }, update: { $set: { list }, $setOnInsert: { price: prices.get(product) } }, upsert: true } })),
+    ]);
     res.json({ items: await readWishlist(req.user) });
   },
 );

@@ -54,7 +54,7 @@ test('sellers manage their own listings only', async () => {
   assert.equal(created.status, 201);
   assert.equal(created.body.rating, 0, 'a seller cannot invent a rating');
   assert.equal(created.body.isBestSeller, false);
-  assert.equal(created.body.seller.id, a.id);
+  assert.equal(created.body.seller, a.id);
 
   const url = `/api/seller/products/${created.body._id}`;
   assert.equal((await b.put(url, { price: 1 })).status, 404);

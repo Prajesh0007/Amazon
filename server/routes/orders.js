@@ -8,6 +8,7 @@ const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
 const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, MAX_TIP } = require('../services/pricing');
+const { changePoints, record } = require('../services/points');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
@@ -58,7 +59,7 @@ const priceLines = async (requested) => {
     if (product.stock < quantities.get(id)) {
       throw new AppError(409, product.stock ? `Only ${product.stock} of ${product.name} left. Lower the quantity to continue.` : `${product.name} is sold out. Remove it to continue.`, { product: id, choice });
     }
-    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller?.id, minutes: minutesIn(product.timeToDeliver), needsPrescription: product.needsPrescription };
+    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller, minutes: minutesIn(product.timeToDeliver), needsPrescription: product.needsPrescription };
   });
 };
 
@@ -182,6 +183,7 @@ router.post(
       if (made) return res.json(sameOrder(made, req.valid.body));
       throw new AppError(409, 'You have already used that code.');
     }
+    if (totals.pointsUsed) await record(req.user._id, -totals.pointsUsed, 'spent', { order: order._id });
     await Cart.updateOne({ user: req.user._id }, { $set: { items: [] } });
     await Refill.updateMany({ user: req.user._id, product: { $in: lines.map((line) => line.product) } }, [{ $set: { nextOn: { $add: ['$$NOW', { $multiply: ['$everyDays', 86_400_000] }] } } }], { updatePipeline: true });
     const sellers = new Set(lines.filter((line) => line.seller).map((line) => String(line.seller)));
@@ -234,7 +236,7 @@ const setStatus = async (order, status, by) => {
   if (status === 'Cancelled' || status === 'Returned') await putBack(updated.orderItems);
   // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.
   const points = status === 'Delivered' ? updated.pointsEarned : ['Cancelled', 'Returned'].includes(status) ? updated.pointsUsed - updated.pointsEarned : 0;
-  if (points) await User.updateOne({ _id: order.user }, [{ $set: { points: { $max: [0, { $add: [{ $ifNull: ['$points', 0] }, points] }] } } }], { updatePipeline: true });
+  await changePoints(order.user, points, status === 'Delivered' ? 'earned' : 'returned', { order: order._id });
   if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };

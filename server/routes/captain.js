@@ -1,16 +1,20 @@
 const express = require('express');
 const Booking = require('../models/Booking');
-const User = require('../models/User');
+const Captain = require('../models/Captain');
 const AppError = require('../utils/AppError');
 const { validate, z, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
+const { changePoints } = require('../services/points');
 const { notify } = require('../services/notices');
 const { pointsEarned } = require('../services/pricing');
 const { writeLimiter } = require('../middleware/security');
 
 const router = express.Router();
-router.use(protect, requireRole('captain'));
+router.use(protect, requireRole('captain'), async (req, res, next) => {
+  req.captain = (await Captain.findOne({ user: req.user._id }).lean()) || { onDuty: false, rating: 0, numRatings: 0 };
+  next();
+});
 
 const CAPTAIN_SHARE = 0.8;
 const ACTIVE = ['Confirmed', 'Arriving', 'In-Progress'];
@@ -63,7 +67,7 @@ router.get('/summary', async (req, res) => {
       },
     },
   ]);
-  res.json({ onDuty: req.user.onDuty, rating: req.user.rating, numRatings: req.user.numRatings, daily: lastDays({ earned: week }), completedJobs: totals?.jobs || 0, earnings: payout(totals?.gross || 0), earningsToday: payout(totals?.today || 0) });
+  res.json({ onDuty: req.captain.onDuty, rating: req.captain.rating, numRatings: req.captain.numRatings, daily: lastDays({ earned: week }), completedJobs: totals?.jobs || 0, earnings: payout(totals?.gross || 0), earningsToday: payout(totals?.today || 0) });
 });
 
 router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async (req, res) => {
@@ -71,14 +75,14 @@ router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async
   // Something accepted for a later day does not keep anyone on duty until then.
   const busy = { captain: req.user._id, $or: [{ bookingType: 'Ride', later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] };
   if (!onDuty && (await Booking.exists(busy))) throw new AppError(409, 'Finish your current job before going off duty.');
-  await User.updateOne({ _id: req.user._id }, { $set: { onDuty } });
+  await Captain.updateOne({ user: req.user._id }, { $set: { onDuty } }, { upsert: true });
   res.json({ onDuty });
 });
 
 router.get('/jobs', async (req, res) => {
   const [mine, open] = await Promise.all([
     Booking.find({ captain: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: 1 }).populate('user', 'name phone').lean(),
-    req.user.onDuty
+    req.captain.onDuty
       ? Booking.find(openJobs(req)).sort({ createdAt: 1 }).limit(20).lean()
       : [],
   ]);
@@ -86,7 +90,7 @@ router.get('/jobs', async (req, res) => {
 });
 
 router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
-  if (!req.user.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
+  if (!req.captain.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
   if (await Booking.exists({ captain: req.user._id, bookingType: 'Ride', $or: [{ later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] })) throw new AppError(409, 'Finish your current ride before taking another job.');
   // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
   const booking = await Booking.findOneAndUpdate(
@@ -120,7 +124,7 @@ router.post('/jobs/:id/advance', writeLimiter, validate({ params: idParam, body:
   if (!updated) throw new AppError(409, 'This job just changed. Refresh and try again.');
   const NEWS = { Arriving: 'is on the way', 'In-Progress': 'has started', Completed: 'is finished. How was it?' };
   await notify(updated.user._id, `${updated.serviceName} ${NEWS[status]}${status === 'Completed' ? '' : '.'}`, '/orders?tab=bookings');
-  if (status === 'Completed') await User.updateOne({ _id: updated.user._id }, { $inc: { points: pointsEarned(updated.totalPrice) } });
+  if (status === 'Completed') await changePoints(updated.user._id, pointsEarned(updated.totalPrice), 'earned', { booking: updated._id });
   res.json(accepted(updated));
 });
 
