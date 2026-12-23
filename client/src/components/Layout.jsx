@@ -1,92 +1,54 @@
-import { Outlet, Link } from 'react-router-dom';
+import { Suspense } from 'react';
+import { Link, Outlet, useLocation } from 'react-router-dom';
+import { SERVICES } from '../lib/services';
+import useAppStore, { isDemo } from '../store/useAppStore';
 import Navbar from './Navbar';
-import { Github, Twitter, Instagram, Facebook, ArrowUp } from 'lucide-react';
-import { motion } from 'framer-motion';
+import PageBoundary from './PageBoundary';
+import ServiceHubHeader from './ServiceHubHeader';
+import ShopBotChat from './ShopBotChat';
+import { Loading } from './ui';
 
-const Footer = () => {
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+const FooterList = ({ title, links }) => (
+  <div>
+    <h2 className="mb-2 text-lg">{title}</h2>
+    <ul className="grid gap-1.5">
+      {links.map(([name, to]) => <li key={to}><Link to={to} className="text-soft hover:text-ink hover:underline">{name}</Link></li>)}
+    </ul>
+  </div>
+);
 
+export default function Layout() {
+  const demo = useAppStore(isDemo);
+  const { pathname } = useLocation();
   return (
-    <footer className="bg-[var(--primary)] text-white mt-auto">
-      <button 
-        onClick={scrollToTop}
-        className="w-full bg-[#37475a] hover:bg-[#485769] py-3 text-sm font-medium transition-colors flex items-center justify-center gap-2"
-      >
-        <ArrowUp size={16} /> Back to top
-      </button>
-
-      <div className="max-w-7xl mx-auto px-6 py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-        <div>
-          <h4 className="font-bold text-lg mb-4">Get to Know Us</h4>
-          <ul className="space-y-2 text-gray-300 text-sm">
-            <li><a href="#" className="hover:underline">About Us</a></li>
-            <li><a href="#" className="hover:underline">Careers</a></li>
-            <li><a href="#" className="hover:underline">Press Releases</a></li>
-            <li><a href="#" className="hover:underline">Amazon Science</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4 className="font-bold text-lg mb-4">Connect with Us</h4>
-          <div className="flex gap-4 text-gray-300">
-            <Facebook className="hover:text-[var(--secondary)] cursor-pointer transition-colors" />
-            <Twitter className="hover:text-[var(--secondary)] cursor-pointer transition-colors" />
-            <Instagram className="hover:text-[var(--secondary)] cursor-pointer transition-colors" />
-            <Github className="hover:text-[var(--secondary)] cursor-pointer transition-colors" />
-          </div>
-        </div>
-        <div>
-          <h4 className="font-bold text-lg mb-4">Make Money with Us</h4>
-          <ul className="space-y-2 text-gray-300 text-sm">
-            <li><Link to="/seller" className="hover:underline">Sell on Amazon</Link></li>
-            <li><a href="#" className="hover:underline">Protect and Build Your Brand</a></li>
-            <li><a href="#" className="hover:underline">Amazon Global Selling</a></li>
-            <li><a href="#" className="hover:underline">Become an Affiliate</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4 className="font-bold text-lg mb-4">Let Us Help You</h4>
-          <ul className="space-y-2 text-gray-300 text-sm">
-            <li><a href="#" className="hover:underline">Returns Centre</a></li>
-            <li><a href="#" className="hover:underline">100% Purchase Protection</a></li>
-            <li><a href="#" className="hover:underline">Amazon App Download</a></li>
-            <li><a href="#" className="hover:underline">Help</a></li>
-          </ul>
-        </div>
-      </div>
-
-      <div className="border-t border-white/10 py-8 flex flex-col items-center gap-4 text-sm text-gray-400">
-        <div className="font-bold text-xl tracking-tighter text-white">
-          AMAZON<span className="text-[var(--secondary)]">CLONE</span>
-        </div>
-        <p>© 2026, Amazon Clone. Built with React & AI.</p>
-        <div className="flex gap-6 mt-2">
-          <a href="#" className="hover:underline">Conditions of Use</a>
-          <a href="#" className="hover:underline">Privacy Notice</a>
-          <a href="#" className="hover:underline">Ad-Choice</a>
-        </div>
-      </div>
-    </footer>
-  );
-};
-
-const Layout = () => {
-  return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-dvh flex-col">
+      <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-24 focus:translate-y-0">Skip to the page</a>
+      {demo && (
+        <p role="status" className="bg-ink px-4 py-2 text-center text-haze">
+          You are looking at sample items. Accounts, orders and bookings are switched off because the database is not connected.
+        </p>
+      )}
       <Navbar />
-      <main className="flex-grow">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <Outlet />
-        </motion.div>
+      <ServiceHubHeader />
+      <main id="main" tabIndex={-1} className="flex-1 outline-none">
+        <PageBoundary key={pathname}>
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
+        </PageBoundary>
       </main>
-      <Footer />
+      <footer className="mt-16 border-t-[1.5px] bg-paper">
+        <div className="wrap grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+          <div>
+            <p className="font-display text-2xl font-bold">Amazon Clone</p>
+            <p className="mt-2 max-w-sm text-soft">A student demo project. It is not connected to Amazon, nothing here is really for sale, and no payment is ever taken.</p>
+          </div>
+          <FooterList title="Visit" links={SERVICES.map(({ name, path }) => [name, path])} />
+          <FooterList title="You" links={[['Orders and bookings', '/orders'], ['Saved items', '/wishlist'], ['Your activity', '/consumer-hub'], ['Profile', '/profile']]} />
+          <FooterList title="Work with us" links={[['Sell or take jobs', '/partner'], ['Seller desk', '/seller'], ['Captain desk', '/captain-dashboard']]} />
+        </div>
+      </footer>
+      <ShopBotChat />
     </div>
   );
-};
-
-export default Layout;
+}

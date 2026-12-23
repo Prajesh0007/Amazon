@@ -1,32 +1,35 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const AppError = require('../utils/AppError');
+const { verifyAccessToken } = require('../utils/tokens');
 
+/**
+ * Checks the access token and loads the person from the database, so a changed role,
+ * a suspended account or a new password takes effect on the very next request.
+ */
 const protect = async (req, res, next) => {
-  let token;
+  const header = req.get('authorization') || '';
+  if (!header.startsWith('Bearer ')) throw new AppError(401, 'Sign in to continue.');
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    try {
-      token = req.headers.authorization.split(' ')[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      req.user = await User.findById(decoded.id).select('-password');
-      next();
-    } catch (error) {
-      console.error(error);
-      res.status(401).json({ message: 'Not authorized, token failed' });
-    }
+  let claims;
+  try {
+    claims = verifyAccessToken(header.slice(7));
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(401, 'Your session has ended. Sign in again.');
   }
 
-  if (!token) {
-    res.status(401).json({ message: 'Not authorized, no token' });
+  const user = await User.findById(claims.sub);
+  if (!user || user.status !== 'active' || (user.tokenVersion || 0) !== claims.tv) {
+    throw new AppError(401, 'Your session has ended. Sign in again.');
   }
+  req.user = user;
+  next();
 };
 
-const admin = (req, res, next) => {
-  if (req.user && req.user.role === 'admin') {
-    next();
-  } else {
-    res.status(401).json({ message: 'Not authorized as an admin' });
-  }
+/** 401 means "we do not know who you are"; 403 means "we do, and this is not for your role". */
+const requireRole = (...roles) => (req, res, next) => {
+  if (roles.includes(req.user?.role)) return next();
+  return next(new AppError(403, 'Your account does not have access to this.'));
 };
 
-module.exports = { protect, admin };
+module.exports = { protect, requireRole, admin: requireRole('admin') };

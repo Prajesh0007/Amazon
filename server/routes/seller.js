@@ -1,74 +1,70 @@
 const express = require('express');
-const router = express.Router();
 const Product = require('../models/Product');
-const User = require('../models/User');
-const { protect } = require('../middleware/authMiddleware');
+const Order = require('../models/Order');
+const AppError = require('../utils/AppError');
+const { validate, idParam } = require('../middleware/validate');
+const { protect, requireRole } = require('../middleware/authMiddleware');
+const { writeLimiter } = require('../middleware/security');
+const { productBody } = require('./products');
 
-// @desc    Upgrade user to seller
-// @route   PUT /api/seller/register
-// @access  Private
-router.put('/register', protect, async (req, res) => {
-  const user = await User.findById(req.user._id);
-  if (user) {
-    if (user.role === 'seller') {
-      return res.status(400).json({ message: 'User is already a seller' });
-    }
-    user.role = 'seller';
-    await user.save();
-    res.json({
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      token: req.headers.authorization.split(' ')[1], // pass the token back or regenerate
-    });
-  } else {
-    res.status(404).json({ message: 'User not found' });
-  }
+const router = express.Router();
+router.use(protect, requireRole('seller'));
+
+const mine = (req) => ({ 'seller.id': req.user._id, isActive: true });
+
+router.get('/summary', async (req, res) => {
+  const [listings, soldOut, [sales]] = await Promise.all([
+    Product.countDocuments(mine(req)),
+    Product.countDocuments({ ...mine(req), stock: 0 }),
+    Order.aggregate([
+      { $match: { 'orderItems.seller': req.user._id, status: { $ne: 'Cancelled' } } },
+      { $unwind: '$orderItems' },
+      { $match: { 'orderItems.seller': req.user._id } },
+      { $group: { _id: null, units: { $sum: '$orderItems.qty' }, revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, orders: { $addToSet: '$_id' } } },
+    ]),
+  ]);
+  res.json({ listings, soldOut, units: sales?.units || 0, revenue: sales?.revenue || 0, orders: sales?.orders.length || 0 });
 });
 
-// Middleware to restrict to sellers
-const seller = (req, res, next) => {
-  if (req.user && (req.user.role === 'seller' || req.user.role === 'admin')) {
-    next();
-  } else {
-    res.status(401).json({ message: 'Not authorized as a seller' });
-  }
-};
+router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).sort({ createdAt: -1 }).limit(200).lean()));
 
-// @desc    Get seller's products
-// @route   GET /api/seller/products
-// @access  Private/Seller
-router.get('/products', protect, seller, async (req, res) => {
-  const products = await Product.find({ 'seller.id': req.user._id });
-  res.json(products);
+router.post('/products', writeLimiter, validate({ body: productBody }), async (req, res) => {
+  const product = await Product.create({ ...req.valid.body, manufacturer: req.valid.body.brand || req.user.name, seller: { name: req.user.name, id: req.user._id } });
+  res.status(201).json(product);
 });
 
-// @desc    Create a product
-// @route   POST /api/seller/products
-// @access  Private/Seller
-router.post('/products', protect, seller, async (req, res) => {
-  const { name, price, description, images, category, subCategory, brand, stock, manufacturer } = req.body;
+// The seller id is part of the filter, so another seller's product simply is not found.
+router.put('/products/:id', validate({ params: idParam, body: productBody.partial() }), async (req, res) => {
+  const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: req.valid.body }, { returnDocument: 'after', runValidators: true });
+  if (!product) throw new AppError(404, 'We could not find that listing.');
+  res.json(product);
+});
 
-  const product = new Product({
-    name: name || 'New Seller Item',
-    price: price || 0,
-    seller: {
-      name: req.user.name,
-      id: req.user._id
-    },
-    images: images && images.length > 0 ? images : ['https://via.placeholder.com/400'],
-    brand: brand || 'Generic Brand',
-    category: category || 'General',
-    subCategory: subCategory || '',
-    stock: stock || 0,
-    numReviews: 0,
-    description: description || 'New product description.',
-    manufacturer: manufacturer || 'Generic Manufacturer'
-  });
+router.delete('/products/:id', validate({ params: idParam }), async (req, res) => {
+  const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: { isActive: false } });
+  if (!product) throw new AppError(404, 'We could not find that listing.');
+  res.status(204).end();
+});
 
-  const createdProduct = await product.save();
-  res.status(201).json(createdProduct);
+router.get('/orders', async (req, res) => {
+  const orders = await Order.find({ 'orderItems.seller': req.user._id }).sort({ createdAt: -1 }).limit(50).lean();
+  res.json(
+    orders.map((order) => {
+      const items = order.orderItems.filter((line) => String(line.seller) === String(req.user._id));
+      const canUpdate = items.length === order.orderItems.length;
+      return {
+        _id: order._id,
+        status: order.status,
+        createdAt: order.createdAt,
+        items,
+        itemsTotal: items.reduce((sum, line) => sum + line.price * line.qty, 0),
+        canUpdate,
+        // Only the seller who ships the whole order needs the street address.
+        shipTo: canUpdate ? order.shippingAddress : { city: order.shippingAddress.city, postalCode: order.shippingAddress.postalCode },
+        next: canUpdate ? Order.ORDER_FLOW[order.status].filter((status) => status !== 'Cancelled') : [],
+      };
+    }),
+  );
 });
 
 module.exports = router;

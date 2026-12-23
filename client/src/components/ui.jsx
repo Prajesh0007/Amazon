@@ -1,0 +1,195 @@
+import { useEffect, useId, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truck, X } from 'lucide-react';
+import { inr } from '../lib/format';
+
+/** One button. With `to` it is a link that looks the same. */
+export function Button({ to, variant = 'plain', small, busy, disabled, className = '', children, ...rest }) {
+  const classes = `btn btn-${variant} ${small ? 'btn-small' : ''} ${className}`;
+  if (to) return <Link to={to} className={classes} {...rest}>{children}</Link>;
+  return (
+    <button type="button" className={classes} {...rest} disabled={Boolean(busy || disabled)} aria-busy={busy || undefined}>
+      {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+      {children}
+    </button>
+  );
+}
+
+/** A labelled field. Pass a child to use something other than a text input. */
+export function Field({ label, hint, error, children, className = '', ...input }) {
+  const id = useId();
+  const describedBy = error || hint ? `${id}-note` : undefined;
+  const control = { id, 'aria-invalid': error ? 'true' : undefined, 'aria-describedby': describedBy };
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1 block font-semibold">{label}</label>
+      {children ? children(control) : <input className="input" {...control} {...input} />}
+      {(error || hint) && (
+        <p id={`${id}-note`} className={`mt-1 text-base ${error ? 'font-semibold text-brick' : 'text-soft'}`}>{error || hint}</p>
+      )}
+    </div>
+  );
+}
+
+export const Notice = ({ tone = 'info', children, className = '' }) => (
+  <div role={tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2.5 rounded-[10px] border-[1.5px] bg-paper px-4 py-3 ${tone === 'error' ? 'border-brick' : 'border-line'} ${className}`}>
+    {tone === 'error' ? <AlertTriangle size={20} className="mt-0.5 flex-none text-brick" aria-hidden="true" /> : <Clock size={20} className="mt-0.5 flex-none text-hue" aria-hidden="true" />}
+    <div className="min-w-0">{children}</div>
+  </div>
+);
+
+export const Skeleton = ({ className = '' }) => <div className={`animate-pulse rounded-[14px] bg-line/60 ${className}`} aria-hidden="true" />;
+
+export const Loading = ({ label = 'Loading' }) => (
+  <div role="status" className="grid min-h-60 place-items-center text-soft">
+    <span className="flex items-center gap-2"><LoaderCircle className="animate-spin" size={22} aria-hidden="true" /> {label}</span>
+  </div>
+);
+
+export const Empty = ({ title, children, action, picture }) => (
+  <div className="block-card grid grid-cols-1 justify-items-start gap-3 p-6 sm:p-10">
+    {picture}
+    <h2 className="text-2xl">{title}</h2>
+    {children && <p className="prose-width text-soft">{children}</p>}
+    {action}
+  </div>
+);
+
+export const PageHead = ({ title, children, action }) => (
+  <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="min-w-0 max-w-full">
+      <h1 className="wrap-anywhere text-4xl sm:text-5xl">{title}</h1>
+      {children && <p className="prose-width mt-2 wrap-anywhere text-lg text-soft">{children}</p>}
+    </div>
+    {action}
+  </header>
+);
+
+export function Stars({ rating, count, className = '' }) {
+  if (!count) return <span className={`text-soft ${className}`}>No reviews yet</span>;
+  return (
+    <span className={`inline-flex items-center gap-1 ${className}`}>
+      <Star size={16} className="fill-taxi text-[#c48a00]" aria-hidden="true" />
+      <span className="font-semibold">{rating.toFixed(1)}</span>
+      <span className="text-soft">({count})<span className="sr-only"> reviews, out of 5</span></span>
+    </span>
+  );
+}
+
+/** The green or brown square printed on food packs in India. */
+export const VegMark = ({ veg }) => (
+  <span className="inline-grid size-4 flex-none place-items-center rounded-[3px] border-2" style={{ borderColor: veg ? '#1c7a34' : '#9a3412', background: '#fff' }} role="img" aria-label={veg ? 'Vegetarian' : 'Not vegetarian'}>
+    <span className="size-1.5 rounded-full" style={{ background: veg ? '#1c7a34' : '#9a3412' }} />
+  </span>
+);
+
+export function Stepper({ value, max, onChange, label }) {
+  return (
+    <div className="inline-flex h-11 items-stretch overflow-hidden rounded-[12px] border-[1.5px] border-hue bg-paper font-display text-lg font-semibold">
+      <button type="button" className="grid w-11 place-items-center text-hue hover:bg-hue hover:text-paper" onClick={() => onChange(value - 1)} aria-label={value === 1 ? `Remove ${label}` : `One less ${label}`}>
+        <Minus size={18} aria-hidden="true" />
+      </button>
+      <output className="grid min-w-9 place-items-center tabular-nums" aria-label={`${value} of ${label}`}>{value}</output>
+      <button type="button" className="grid w-11 place-items-center text-hue enabled:hover:bg-hue enabled:hover:text-paper disabled:opacity-40" onClick={() => onChange(value + 1)} disabled={value >= max} aria-label={`One more ${label}`}>
+        <Plus size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+const STATUS = {
+  Placed: [Clock, 'text-hue'], Pending: [Clock, 'text-hue'], Packed: [Check, 'text-hue'], Confirmed: [Check, 'text-hue'],
+  'Out for delivery': [Truck, 'text-hue'], Arriving: [Truck, 'text-hue'], 'In-Progress': [Truck, 'text-hue'],
+  Delivered: [Check, 'text-leaf'], Completed: [Check, 'text-leaf'], Cancelled: [Ban, 'text-brick'],
+};
+const STATUS_WORDS = { Pending: 'Finding someone', 'In-Progress': 'In progress', Arriving: 'On the way' };
+
+/** Icon and words together, so the state never depends on colour alone. */
+export function Status({ value }) {
+  const [Icon, color] = STATUS[value] || STATUS.Placed;
+  return (
+    <span className="inline-flex items-center gap-1.5 font-semibold">
+      <Icon size={18} strokeWidth={2.6} className={color} aria-hidden="true" /> {STATUS_WORDS[value] || value}
+    </span>
+  );
+}
+
+export const Total = ({ rows, total }) => (
+  <dl className="grid gap-1.5">
+    {rows.filter(Boolean).map(([name, value]) => (
+      <div key={name} className="flex justify-between gap-4 text-soft">
+        <dt>{name}</dt>
+        <dd className="tabular-nums">{typeof value === 'number' ? inr(value) : value}</dd>
+      </div>
+    ))}
+    <div className="mt-1 flex justify-between gap-4 border-t-[1.5px] pt-2.5 font-display text-xl font-bold">
+      <dt>Total</dt>
+      <dd className="tabular-nums">{inr(total)}</dd>
+    </div>
+  </dl>
+);
+
+export function Dialog({ title, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog.open) dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet block-card"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => event.target === ref.current && onClose()}
+    >
+      <div className="p-5 sm:p-7">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <h2 className="text-2xl">{title}</h2>
+          <button type="button" onClick={onClose} className="-m-2 grid size-11 place-items-center rounded-[10px] text-soft hover:text-ink" aria-label="Close">
+            <X size={22} aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function Pager({ page, pages, onPage }) {
+  if (pages <= 1) return null;
+  return (
+    <nav className="mt-8 flex items-center gap-4" aria-label="Pages">
+      <Button small disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+      <span className="tabular-nums text-soft">Page {page} of {pages}</span>
+      <Button small disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+    </nav>
+  );
+}
+
+export const Tabs = ({ tabs, value, onChange, label }) => (
+  <div className="scroll-row mb-6" role="group" aria-label={label}>
+    {tabs.map(([id, name, count]) => (
+      <button key={id} type="button" className="chip" aria-pressed={value === id} onClick={() => onChange(id)}>
+        {name}{count > 0 && <span className="tabular-nums opacity-80">{count}</span>}
+      </button>
+    ))}
+  </div>
+);
+
+/** A photo that keeps its space while loading and does not show a broken icon if it fails. */
+export const Photo = ({ src, alt = '', className = '', eager }) => (
+  <img
+    src={src}
+    alt={alt}
+    loading={eager ? 'eager' : 'lazy'}
+    decoding="async"
+    className={`bg-haze object-cover ${className}`}
+    onError={(event) => {
+      event.currentTarget.style.visibility = 'hidden';
+    }}
+  />
+);

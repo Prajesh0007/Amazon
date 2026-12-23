@@ -1,193 +1,173 @@
 const express = require('express');
-const router = express.Router();
 const Product = require('../models/Product');
-const Business = require('../models/Business');
-const { protect, admin } = require('../middleware/authMiddleware');
-
-// @desc    Fetch all products
-// @route   GET /api/products
-router.get('/', async (req, res) => {
-  const pageSize = 12;
-  const page = Number(req.query.page) || 1;
-
-  const { keyword, category, brand, minPrice, maxPrice, sort, serviceType } = req.query;
-
-  const query = {};
-
-  if (serviceType && serviceType !== 'All') {
-    query.serviceType = serviceType;
-  }
-
-  if (keyword) {
-    query.name = { $regex: keyword, $options: 'i' };
-  }
-  
-  if (category && category !== 'All') {
-    query.category = { $regex: `^${category}$`, $options: 'i' };
-  }
-  
-  if (brand) {
-    query.brand = brand;
-  }
-  
-  if (minPrice || maxPrice) {
-    query.price = {};
-    if (minPrice) query.price.$gte = Number(minPrice);
-    if (maxPrice) query.price.$lte = Number(maxPrice);
-  }
-
-  // Sorting logic
-  let sortOrder = { createdAt: -1 }; 
-  if (sort === 'price-low') sortOrder = { price: 1 };
-  if (sort === 'price-high') sortOrder = { price: -1 };
-  if (sort === 'rating') sortOrder = { rating: -1 };
-
-  const count = await Product.countDocuments(query);
-  const products = await Product.find(query)
-    .sort(sortOrder)
-    .limit(pageSize)
-    .skip(pageSize * (page - 1));
-
-  res.json({ products, page, pages: Math.ceil(count / pageSize), total: count });
-});
-
-// @desc    Fetch all businesses by type
-// @route   GET /api/products/businesses
-router.get('/businesses', async (req, res) => {
-  const { businessType } = req.query;
-  const query = businessType ? { businessType } : {};
-  const businesses = await Business.find(query).sort({ rating: -1 });
-  res.json(businesses);
-});
-
-// @desc    Fetch products by business ID
-// @route   GET /api/products/business/:id/products
-router.get('/business/:id/products', async (req, res) => {
-  const products = await Product.find({ business: req.params.id }).sort({ createdAt: -1 });
-  res.json(products);
-});
-
-// @desc    Fetch single product
-// @route   GET /api/products/:id
-router.get('/:id', async (req, res) => {
-  const product = await Product.findById(req.params.id);
-
-  if (product) {
-    res.json(product);
-  } else {
-    res.status(404).json({ message: 'Product not found' });
-  }
-});
-
-// @desc    Create a product (Admin)
-// @route   POST /api/products
-router.post('/', protect, admin, async (req, res) => {
-  const { name, price, description, images, category, subCategory, brand, stock } = req.body;
-
-  const product = new Product({
-    name: name || 'Sample Name',
-    price: price || 0,
-    seller: {
-      name: req.user.name,
-      id: req.user._id
-    },
-    images: images || ['/images/sample.jpg'],
-    brand: brand || 'Sample Brand',
-    category: category || 'Sample Category',
-    subCategory: subCategory || 'Sample SubCategory',
-    stock: stock || 0,
-    numReviews: 0,
-    description: description || 'Sample Description',
-  });
-
-  const createdProduct = await product.save();
-  res.status(201).json(createdProduct);
-});
-
-// @desc    Update a product (Admin)
-// @route   PUT /api/products/:id
-router.put('/:id', protect, admin, async (req, res) => {
-  const { name, price, description, images, category, subCategory, brand, stock } = req.body;
-
-  const product = await Product.findById(req.params.id);
-
-  if (product) {
-    product.name = name || product.name;
-    product.price = price || product.price;
-    product.description = description || product.description;
-    product.images = images || product.images;
-    product.brand = brand || product.brand;
-    product.category = category || product.category;
-    product.subCategory = subCategory || product.subCategory;
-    product.stock = stock || product.stock;
-
-    const updatedProduct = await product.save();
-    res.json(updatedProduct);
-  } else {
-    res.status(404).json({ message: 'Product not found' });
-  }
-});
-
 const Review = require('../models/Review');
 const Question = require('../models/Question');
+const Order = require('../models/Order');
+const AppError = require('../utils/AppError');
+const catalogue = require('../services/catalogue');
+const { isConnected } = require('../config/db');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
+const { protect, admin } = require('../middleware/authMiddleware');
+const { requireDb, writeLimiter } = require('../middleware/security');
 
-// ... existing routes ...
+const router = express.Router();
 
-// @desc    Get reviews for a product
-// @route   GET /api/products/:id/reviews
-router.get('/:id/reviews', async (req, res) => {
-  const reviews = await Review.find({ product: req.params.id }).sort({ createdAt: -1 });
-  res.json(reviews);
+// Empty and "All" both mean "do not filter by this".
+const optional = (schema) => z.preprocess((value) => (value === '' || value === 'All' ? undefined : value), schema.optional());
+const flag = optional(z.enum(['0', '1', 'true', 'false']).transform((value) => value === '1' || value === 'true'));
+const money = optional(z.coerce.number().min(0).max(10_000_000));
+const serviceType = optional(z.enum(Product.SERVICE_TYPES));
+
+const listQuery = z.object({
+  serviceType,
+  keyword: optional(z.string().trim().max(80)),
+  category: optional(z.string().trim().max(60)),
+  brand: optional(z.string().trim().max(60)),
+  minPrice: money,
+  maxPrice: money,
+  minRating: optional(z.coerce.number().min(0).max(5)),
+  guests: optional(z.coerce.number().int().min(1).max(30)),
+  veg: flag,
+  ac: flag,
+  bestSeller: flag,
+  sort: optional(z.enum(['newest', 'price-low', 'price-high', 'rating'])),
+  page: optional(z.coerce.number().int().min(1).max(1000)),
+  limit: optional(z.coerce.number().int().min(1).max(48)),
 });
 
-// @desc    Create a review
-// @route   POST /api/products/:id/reviews
-router.post('/:id/reviews', protect, async (req, res) => {
-  const { rating, comment } = req.body;
-  const product = await Product.findById(req.params.id);
+const imageUrl = z.url({ protocol: /^https$/, error: 'Use an image address that starts with https://' }).max(500);
 
-  if (product) {
-    const review = new Review({
-      product: req.params.id,
-      user: req.user._id,
-      name: req.user.name,
-      rating: Number(rating),
-      comment
-    });
+const productBody = z.object({
+  name: text(3, 160, 'The name'),
+  description: text(10, 4000, 'The description'),
+  price: z.coerce.number({ error: 'Enter a price.' }).min(1, 'The price must be at least ₹1.').max(10_000_000),
+  category: text(2, 60, 'The category'),
+  brand: z.string().trim().max(60).optional(),
+  images: z.array(imageUrl).min(1, 'Add at least one image address.').max(6),
+  stock: z.coerce.number({ error: 'Enter how many you have.' }).int('Stock must be a whole number.').min(0).max(100_000),
+  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy']).optional(), // The model fills in Shopping for a new item.
+  isVeg: z.boolean().optional(),
+  timeToDeliver: z.string().trim().max(40).optional(),
+});
 
-    await review.save();
-    
-    // Update product rating
-    const reviews = await Review.find({ product: req.params.id });
-    product.numReviews = reviews.length;
-    product.rating = reviews.reduce((acc, item) => item.rating + acc, 0) / reviews.length;
-    
-    await product.save();
-    res.status(201).json({ message: 'Review added' });
-  } else {
-    res.status(404).json({ message: 'Product not found' });
+router.get('/', validate({ query: listQuery }), async (req, res) => res.json(await catalogue.listProducts(req.valid.query)));
+
+router.get('/facets', validate({ query: z.object({ serviceType }) }), async (req, res) => res.json(await catalogue.facets(req.valid.query.serviceType)));
+
+router.get('/businesses', validate({ query: z.object({ businessType: optional(z.string().max(30)) }) }), async (req, res) =>
+  res.json(await catalogue.listBusinesses(req.valid.query.businessType)),
+);
+
+router.get('/business/:id/products', validate({ params: idParam }), requireDb, async (req, res) => {
+  res.json(await Product.find({ business: req.valid.params.id, isActive: true }).sort({ createdAt: -1 }).limit(48).lean());
+});
+
+/** Two products side by side, using only facts from the catalogue. */
+router.get('/compare', validate({ query: z.object({ a: objectId, b: objectId }) }), async (req, res) => {
+  const [a, b] = await Promise.all([catalogue.findProduct(req.valid.query.a), catalogue.findProduct(req.valid.query.b)]);
+  if (!a || !b) throw new AppError(404, 'One of those products is no longer available.');
+  const rupees = (value) => `₹${value.toLocaleString('en-IN')}`;
+  const rows = [
+    { feature: 'Price', a: rupees(a.price), b: rupees(b.price), better: a.price === b.price ? null : a.price < b.price ? 'a' : 'b' },
+    {
+      feature: 'Rating',
+      a: a.numReviews ? `${a.rating} from ${a.numReviews}` : 'No reviews yet',
+      b: b.numReviews ? `${b.rating} from ${b.numReviews}` : 'No reviews yet',
+      better: !a.numReviews || !b.numReviews || a.rating === b.rating ? null : a.rating > b.rating ? 'a' : 'b',
+    },
+    { feature: 'Delivery', a: a.timeToDeliver, b: b.timeToDeliver, better: null },
+  ];
+  const specsA = a.specifications || {};
+  const specsB = b.specifications || {};
+  for (const key of new Set([...Object.keys(specsA), ...Object.keys(specsB)])) {
+    rows.push({ feature: key, a: specsA[key] || 'Not listed', b: specsB[key] || 'Not listed', better: null });
   }
+  res.json({ a, b, rows });
 });
 
-// @desc    Get questions for a product
-// @route   GET /api/products/:id/questions
-router.get('/:id/questions', async (req, res) => {
-  const questions = await Question.find({ product: req.params.id }).sort({ createdAt: -1 });
-  res.json(questions);
+router.get('/:id', validate({ params: idParam }), async (req, res) => {
+  const product = await catalogue.findProduct(req.valid.params.id);
+  if (!product) throw new AppError(404, 'This product is no longer available.');
+  res.json(product);
 });
 
-// @desc    Create a question
-// @route   POST /api/products/:id/questions
-router.post('/:id/questions', protect, async (req, res) => {
-  const { question } = req.body;
-  const q = new Question({
-    product: req.params.id,
-    user: req.user._id,
-    question
+router.post('/', requireDb, protect, admin, validate({ body: productBody }), async (req, res) => {
+  const product = await Product.create({ ...req.valid.body, seller: { name: req.user.name, id: req.user._id } });
+  res.status(201).json(product);
+});
+
+router.put('/:id', requireDb, protect, admin, validate({ params: idParam, body: productBody.partial() }), async (req, res) => {
+  const product = await Product.findByIdAndUpdate(req.valid.params.id, { $set: req.valid.body }, { returnDocument: 'after', runValidators: true });
+  if (!product) throw new AppError(404, 'This product does not exist.');
+  res.json(product);
+});
+
+router.get('/:id/reviews', validate({ params: idParam }), async (req, res) => {
+  const breakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  if (!isConnected()) return res.json({ reviews: [], breakdown, total: 0 });
+  const product = Product.base.Types.ObjectId.createFromHexString(req.valid.params.id);
+  const [reviews, counts] = await Promise.all([
+    Review.find({ product }).sort({ createdAt: -1 }).limit(30).select('name rating comment isVerified createdAt').lean(),
+    Review.aggregate([{ $match: { product } }, { $group: { _id: '$rating', count: { $sum: 1 } } }]),
+  ]);
+  counts.forEach(({ _id, count }) => {
+    breakdown[_id] = count;
   });
-
-  await q.save();
-  res.status(201).json(q);
+  return res.json({ reviews, breakdown, total: Object.values(breakdown).reduce((a, b) => a + b, 0) });
 });
+
+router.post(
+  '/:id/reviews',
+  requireDb,
+  protect,
+  writeLimiter,
+  validate({ params: idParam, body: z.object({ rating: z.coerce.number().int().min(1, 'Choose from 1 to 5 stars.').max(5), comment: text(5, 2000, 'Your review') }) }),
+  async (req, res) => {
+    const { id } = req.valid.params;
+    const product = await Product.findOne({ _id: id, isActive: true });
+    if (!product) throw new AppError(404, 'This product is no longer available.');
+    if (String(product.seller?.id) === String(req.user._id)) throw new AppError(403, 'You cannot review your own product.');
+
+    const isVerified = Boolean(await Order.exists({ user: req.user._id, status: 'Delivered', 'orderItems.product': id }));
+    await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, name: req.user.name, isVerified } }, { upsert: true });
+
+    const [stats] = await Review.aggregate([{ $match: { product: product._id } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);
+    await Product.updateOne({ _id: id }, { $set: { rating: Math.round(stats.average * 10) / 10, numReviews: stats.count } });
+    res.status(201).json({ message: 'Review saved.' });
+  },
+);
+
+router.get('/:id/questions', validate({ params: idParam }), async (req, res) => {
+  if (!isConnected()) return res.json([]);
+  return res.json(await Question.find({ product: req.valid.params.id }).sort({ createdAt: -1 }).limit(50).select('-user').lean());
+});
+
+router.post('/:id/questions', requireDb, protect, writeLimiter, validate({ params: idParam, body: z.object({ question: text(5, 500, 'Your question') }) }), async (req, res) => {
+  const { id } = req.valid.params;
+  if (!(await Product.exists({ _id: id, isActive: true }))) throw new AppError(404, 'This product is no longer available.');
+  const { _id, question, createdAt } = await Question.create({ product: id, user: req.user._id, question: req.valid.body.question });
+  res.status(201).json({ _id, question, createdAt, isAnswered: false });
+});
+
+router.put(
+  '/:id/questions/:questionId',
+  requireDb,
+  protect,
+  validate({ params: z.object({ id: objectId, questionId: objectId }), body: z.object({ answer: text(2, 1000, 'Your answer') }) }),
+  async (req, res) => {
+    const { id, questionId } = req.valid.params;
+    const product = await Product.findById(id).lean();
+    const owns = product && String(product.seller?.id) === String(req.user._id);
+    if (!owns && req.user.role !== 'admin') throw new AppError(403, 'Only the seller can answer questions about this product.');
+    const question = await Question.findOneAndUpdate(
+      { _id: questionId, product: id },
+      { $set: { answer: req.valid.body.answer, answeredBy: req.user.name, isAnswered: true } },
+      { returnDocument: 'after' },
+    ).select('-user');
+    if (!question) throw new AppError(404, 'That question does not exist.');
+    res.json(question);
+  },
+);
 
 module.exports = router;
+module.exports.productBody = productBody;

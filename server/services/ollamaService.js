@@ -1,50 +1,35 @@
-const axios = require('axios');
+const env = require('../config/env');
+const AppError = require('../utils/AppError');
 
-const OLLAMA_URL = process.env.OLLAMA_BASE_URL || "http://localhost:11434/api/generate";
+/** The language model is optional. It is used only when OLLAMA_BASE_URL is set. */
+const isAvailable = () => Boolean(env.ollamaUrl);
 
-async function askQwen(prompt, systemPrompt = "", stream = false) {
+async function ask(prompt, system, { json = false } = {}) {
+  if (!isAvailable()) throw new AppError(503, 'AI writing is not set up on this server.');
+  let response;
   try {
-    const response = await axios({
-      method: "post",
-      url: OLLAMA_URL,
-      headers: { "Content-Type": "application/json" },
-      data: {
-        model: "qwen2.5",
-        system: systemPrompt,
-        prompt: prompt,
-        stream: stream,
-        options: {
-          temperature: 0.7,
-          top_p: 0.9,
-          num_predict: 1024
-        }
-      },
-      responseType: stream ? 'stream' : 'json'
+    response = await fetch(env.ollamaUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: env.ollamaModel, system, prompt, stream: false, ...(json && { format: 'json' }), options: { temperature: 0.4, num_predict: 700 } }),
+      signal: AbortSignal.timeout(25_000),
     });
-
-    if (stream) return response.data;
-
-    return response.data.response;
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    return (await response.json()).response;
   } catch (error) {
-    console.error("Ollama Error:", error.message);
-    throw new Error("AI Service Unavailable");
+    console.error('[ai] request failed:', error.message);
+    throw new AppError(503, 'The AI service is not answering. Try again in a moment.');
   }
 }
 
-// For JSON-structured responses:
-async function askQwenJSON(prompt, systemPrompt) {
-  const raw = await askQwen(
-    prompt + "\n\nRespond ONLY with valid JSON. No explanation, no markdown backticks.",
-    systemPrompt
-  );
+/** Asks for JSON and checks its shape, because a model's answer is untrusted input like any other. */
+async function askJSON(prompt, system, schema) {
+  const raw = await ask(`${prompt}\n\nReply with JSON only.`, system, { json: true });
   try {
-    // Basic cleaning in case the model adds noise
-    const cleaned = raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
-    return JSON.parse(cleaned);
-  } catch (error) {
-    console.error("JSON Parse Error:", error.message, "Raw:", raw);
-    throw new Error("AI response was not valid JSON");
+    return schema.parse(JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)));
+  } catch {
+    throw new AppError(502, 'The AI service sent an answer we could not use. Try again.');
   }
 }
 
-module.exports = { askQwen, askQwenJSON };
+module.exports = { isAvailable, ask, askJSON };

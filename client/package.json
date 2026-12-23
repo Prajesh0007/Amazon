@@ -10,6 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/baloo-2": "^5.3.1",
+    "@fontsource/mukta": "^5.3.1",
+    "@react-three/fiber": "^9.8.2",
     "axios": "^1.14.0",
     "clsx": "^2.1.1",
     "framer-motion": "^12.38.0",
@@ -21,6 +24,7 @@
     "react-leaflet": "^5.0.0",
     "react-router-dom": "^7.13.2",
     "tailwind-merge": "^3.5.0",
+    "three": "^0.188.0",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
@@ -30,10 +34,14 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "eslint": "^9.39.4",
+    "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.4.0",
     "tailwindcss": "^4.2.2",
     "vite": "^8.0.1"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }

@@ -1,136 +1,93 @@
-import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Package, Truck, ChevronRight, CheckCircle2, Clock, MapPin, Box, ArrowRight } from 'lucide-react';
-import useAuthStore from '../store/useAuthStore';
-import axios from 'axios';
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import api from '../api/apiClient';
+import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
+import { day, dayAndTime, inr, photoAt, plural } from '../lib/format';
+import { useAction, useApi, useTitle } from '../lib/hooks';
 
-const Orders = () => {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const { user } = useAuthStore();
-
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const apiUrl = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
-        const { data } = await axios.get(`${apiUrl}/orders/myorders`, {
-          headers: { Authorization: `Bearer ${user.token}` }
-        });
-        setOrders(data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (user) fetchOrders();
-  }, [user]);
-
-  if (loading) {
-    return <div className="max-w-4xl mx-auto py-20 text-center animate-pulse font-bold text-gray-500">Loading your orders...</div>;
-  }
-
-  if (orders.length === 0) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-24 h-24 bg-gray-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-6">
-          <Package size={40} className="text-gray-400" />
-        </div>
-        <h2 className="text-3xl font-extrabold tracking-tight mb-2">No Orders Yet</h2>
-        <p className="text-gray-500 mb-8 max-w-sm">
-          You haven't placed any orders yet. Start shopping to fill this space!
-        </p>
-        <Link to="/" className="amazon-button px-10 py-3 text-lg">
-          Start Shopping
-        </Link>
+const OrderRow = ({ order }) => (
+  <li className="block-card block-lift relative p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Status value={order.status} />
+      <p className="text-soft">{day(order.createdAt)}</p>
+    </div>
+    <div className="mt-3 flex items-center gap-4">
+      <div className={`flex flex-none -space-x-4 ${order.orderItems.length > 2 ? 'max-sm:pr-4' : ''}`}>{order.orderItems.slice(0, 4).map((line, i) => <Photo key={line.product} src={photoAt(line.image, 140)} className={`size-14 flex-none rounded-[10px] border-2 border-paper sm:size-16 ${i > 1 ? 'hidden sm:block' : ''}`} />)}</div>
+      <div className="min-w-0 flex-1">
+        <h2 className="truncate text-xl"><Link to={`/orders/${order._id}`} className="after:absolute after:inset-0">{order.orderItems[0].name}</Link></h2>
+        <p className="text-soft">{order.orderItems.length > 1 ? `and ${plural(order.orderItems.length - 1, 'other item')}` : plural(order.orderItems[0].qty, 'piece')}</p>
       </div>
-    );
-  }
+      <p className="font-display text-xl font-bold tabular-nums">{inr(order.totalPrice)}</p>
+    </div>
+  </li>
+);
+
+const facts = (b) => {
+  if (b.bookingType === 'Stay') return `${day(b.dates.checkIn)} to ${day(b.dates.checkOut)}, ${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}`;
+  if (b.bookingType === 'Ride') return `${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
+  return `${dayAndTime(b.scheduledFor)}, ${b.address}`;
+};
+const canCancel = (b) => ['Pending', 'Confirmed'].includes(b.status) && (b.bookingType !== 'Stay' || new Date(b.dates.checkIn) > new Date());
+const HUE = { Stay: 'Stay', Ride: 'Ride', HomeService: 'HomeService' };
+
+function BookingRow({ booking, onCancel }) {
+  return (
+    <li data-hue={HUE[booking.bookingType]} className="block-card flex flex-wrap gap-4 p-4 sm:p-5">
+      <Photo src={photoAt(booking.image, 240)} className="size-20 flex-none rounded-[10px] sm:size-24" />
+      <div className="min-w-0 flex-1 basis-56">
+        <Status value={booking.status} />
+        <h2 className="mt-0.5 text-xl">{booking.serviceName}</h2>
+        <p className="text-soft">{facts(booking)}</p>
+        {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
+      </div>
+      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:flex-col sm:items-end">
+        <p className="font-display text-xl font-bold tabular-nums">{inr(booking.totalPrice)}</p>
+        {canCancel(booking) && <Button small onClick={() => onCancel(booking)}>Cancel</Button>}
+      </div>
+    </li>
+  );
+}
+
+function CancelBooking({ booking, onClose, onDone }) {
+  const cancel = useAction(async () => {
+    await api.post(`/bookings/${booking._id}/cancel`);
+    toast('Booking cancelled');
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title={`Cancel ${booking.serviceName}?`} onClose={onClose}>
+      <p>{facts(booking)}. There is no charge.</p>
+      {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
+      <div className="mt-5 flex flex-wrap gap-3"><Button variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel booking</Button><Button onClick={onClose}>Keep it</Button></div>
+    </Dialog>
+  );
+}
+
+export default function Orders() {
+  useTitle('Orders and bookings');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'bookings' ? 'bookings' : 'orders';
+  const orders = useApi('/orders/myorders');
+  const bookings = useApi('/bookings');
+  const [cancelling, setCancelling] = useState(null);
+  const { data, error, reload } = tab === 'orders' ? orders : bookings;
 
   return (
-    <div className="bg-gray-50 dark:bg-gray-950 min-h-screen py-12">
-      <div className="max-w-5xl mx-auto px-6">
-        <h1 className="text-3xl font-extrabold tracking-tight mb-8">Your Orders</h1>
-
-        <div className="space-y-6">
-          {orders.map((order, idx) => (
-            <motion.div
-              key={order._id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.1 }}
-              className="bg-white dark:bg-gray-900 rounded-3xl overflow-hidden shadow-xl border border-gray-100 dark:border-gray-800 group"
-            >
-              {/* Top Header */}
-              <div className="bg-gray-50 dark:bg-gray-800/50 p-6 flex flex-col md:flex-row justify-between gap-4 border-b border-gray-100 dark:border-gray-800">
-                <div className="flex flex-wrap gap-8 text-[10px] font-extrabold uppercase tracking-widest text-gray-400">
-                  <div className="space-y-1">
-                    <p>Order Placed</p>
-                    <p className="text-gray-900 dark:text-white">{new Date(order.createdAt).toLocaleDateString()}</p>
-                  </div>
-                  <div className="space-y-1">
-                    <p>Total</p>
-                    <p className="text-gray-900 dark:text-white">₹{order.totalPrice.toLocaleString('en-IN')}</p>
-                  </div>
-                  <div className="space-y-1">
-                    <p>Ship To</p>
-                    <div className="flex items-center gap-1 group/addr cursor-pointer">
-                      <p className="text-blue-500">{user.name}</p>
-                      <ChevronRight size={12} />
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-1 text-right">
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Order # {order._id.slice(-10)}</p>
-                  <Link to={`/order/${order._id}`} className="text-xs font-bold text-blue-500 hover:underline">View Order Details</Link>
-                </div>
-              </div>
-
-              {/* Order Content */}
-              <div className="p-6">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className={`flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${
-                    order.isDelivered ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                  }`}>
-                    {order.isDelivered ? <CheckCircle2 size={12} /> : <Clock size={12} />}
-                    {order.isDelivered ? 'Delivered' : 'Arriving Soon'}
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  {order.orderItems.map((item, i) => (
-                    <div key={i} className="flex gap-6 items-center">
-                      <div className="w-20 h-20 bg-gray-50 dark:bg-white/5 rounded-xl p-2 flex-shrink-0">
-                         <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
-                      </div>
-                      <div className="flex-1 space-y-2">
-                        <Link to={`/product/${item.product}`} className="font-bold text-sm hover:text-[var(--accent)] line-clamp-2 transition-colors">
-                          {item.name}
-                        </Link>
-                        <div className="flex items-center gap-4">
-                          <button className="amazon-button py-1.5 px-4 text-xs">Buy it again</button>
-                          <button className="bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 py-1.5 px-4 text-xs font-bold rounded-lg transition-colors">Track package</button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Footer Actions */}
-              <div className="px-6 py-4 bg-gray-50 dark:bg-gray-800/20 border-t border-gray-100 dark:border-gray-800 flex justify-end">
-                <button className="text-xs font-bold text-gray-500 flex items-center gap-1 hover:text-[var(--accent)] transition-colors">
-                  Need help? Contact Support <ChevronRight size={14} />
-                </button>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
+    <div className="wrap max-w-5xl py-8">
+      <PageHead title="Orders and bookings" />
+      <Tabs label="Show" value={tab} onChange={(value) => setParams(value === 'orders' ? {} : { tab: value }, { replace: true })} tabs={[['orders', 'Orders', orders.data?.length], ['bookings', 'Bookings', bookings.data?.length]]} />
+      {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
+      {!data && !error && <Loading />}
+      {data?.length === 0 && (tab === 'orders'
+        ? <Empty title="No orders yet" action={<Button variant="primary" to="/shopping-hub">Go shopping</Button>}>Anything you buy, eat or restock will be listed here.</Empty>
+        : <Empty title="No bookings yet" action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/stay-hub">Find a stay</Button><Button to="/ride-hub">Book a ride</Button></div>}>Stays, rides and home visits will be listed here.</Empty>)}
+      <ul className="grid gap-4">
+        {data && tab === 'orders' && data.map((order) => <OrderRow key={order._id} order={order} />)}
+        {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onCancel={setCancelling} />)}
+      </ul>
+      {cancelling && <CancelBooking booking={cancelling} onClose={() => setCancelling(null)} onDone={bookings.reload} />}
     </div>
   );
-};
-
-export default Orders;
+}

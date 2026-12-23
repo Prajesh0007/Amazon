@@ -1,163 +1,54 @@
 import { create } from 'zustand';
-import axios from 'axios';
+import { persist } from 'zustand/middleware';
+import api from '../api/apiClient';
 
-const useProductStore = create((set, get) => ({
-  // Fallback to relative /api for Vercel production environments
-  apiUrl: import.meta.env.VITE_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000/api' : '/api'),
-  products: [],
-  businesses: [],
-  product: null,
-  loading: false,
-  error: null,
-  page: 1,
-  total: 0,
-  activeService: 'Shopping',
+const snapshot = ({ _id, name, price, images, serviceType, category, stock, isVeg, rating, numReviews, place }) => ({
+  _id, name, price, images: images?.slice(0, 1), serviceType, category, stock, isVeg, rating, numReviews, place,
+});
 
-  fetchBusinesses: async (params = {}) => {
-    set({ loading: true, error: null });
-    const { businessType = '' } = params;
-    try {
-      const { apiUrl } = get();
-      const { data } = await axios.get(`${apiUrl}/products/businesses?businessType=${businessType}`);
-      set({ businesses: data, loading: false });
-    } catch (error) {
-      set({ error: 'Error fetching businesses', loading: false });
-    }
-  },
+/** Saved items and recently viewed items. Lists of products come straight from the API instead. */
+const useProductStore = create(
+  persist(
+    (set, get) => {
+      const save = () => {
+        if (get().owner) api.put('/auth/wishlist', { items: get().saved.map(({ product, list }) => ({ product: product._id, list })) }).catch(() => {});
+      };
+      return {
+        saved: [], // [{ product, list }]
+        viewed: [],
+        owner: null,
 
-  fetchProducts: async (params = {}) => {
-    set({ loading: true, error: null });
-    const { keyword = '', pageNumber = 1, category = 'All', minPrice = '', maxPrice = '', sort = '', serviceType = 'All' } = params;
-    console.log('--- Fetching Products ---', { serviceType, keyword, category });
-    
-    try {
-      const { apiUrl } = get();
-      const url = `${apiUrl}/products?keyword=${keyword}&page=${pageNumber}&category=${category}&minPrice=${minPrice}&maxPrice=${maxPrice}&sort=${sort}&serviceType=${serviceType}`;
-      console.log('Target URL:', url);
-      const { data } = await axios.get(url);
-      
-      const productArr = Array.isArray(data.products) ? data.products : [];
-      console.log('Items Received:', productArr.length);
-      
-      set({ 
-        products: pageNumber === 1 ? productArr : [...get().products, ...productArr],
-        pages: data.pages || 1, 
-        page: data.page || 1, 
-        total: data.total || 0,
-        activeService: serviceType,
-        loading: false 
-      });
-    } catch (error) {
-      console.error('CRITICAL FETCH ERROR:', error);
-      set({ 
-        error: error.response?.data?.message || 'Error fetching products', 
-        loading: false 
-      });
-    }
-  },
+        toggleSaved: (product) => {
+          const exists = get().saved.some((item) => item.product._id === product._id);
+          set({ saved: exists ? get().saved.filter((item) => item.product._id !== product._id) : [{ product: snapshot(product), list: 'General' }, ...get().saved] });
+          save();
+          return !exists;
+        },
+        moveSaved: (id, list) => {
+          set({ saved: get().saved.map((item) => (item.product._id === id ? { ...item, list } : item)) });
+          save();
+        },
+        addViewed: (product) => set({ viewed: [snapshot(product), ...get().viewed.filter((p) => p._id !== product._id)].slice(0, 12) }),
+        clearViewed: () => set({ viewed: [] }),
 
-  fetchMoreProducts: async (params = {}) => {
-    const { keyword = '', pageNumber = 1, category = 'All', minPrice = '', maxPrice = '', sort = '', serviceType = 'All' } = params;
-    try {
-      const { apiUrl } = get();
-      const url = `${apiUrl}/products?keyword=${keyword}&page=${pageNumber}&category=${category}&minPrice=${minPrice}&maxPrice=${maxPrice}&sort=${sort}&serviceType=${serviceType}`;
-      const { data } = await axios.get(url);
-      
-      set((state) => ({ 
-        products: [...state.products, ...data.products], 
-        pages: data.pages, 
-        page: data.page, 
-        loading: false 
-      }));
-    } catch (error) {
-      set({ 
-        error: error.response?.data?.message || 'Error fetching more products', 
-        loading: false 
-      });
-    }
-  },
-
-  fetchProductById: async (id) => {
-    set({ loading: true, error: null });
-    try {
-      const { apiUrl } = get();
-      const { data } = await axios.get(`${apiUrl}/products/${id}`);
-      set({ product: data, loading: false });
-      
-      // Fetch reviews and questions in parallel
-      get().fetchProductReviews(id);
-      get().fetchProductQuestions(id);
-    } catch (error) {
-      set({ 
-        error: error.response?.data?.message || 'Error fetching product', 
-        loading: false 
-      });
-    }
-  },
-
-  fetchProductReviews: async (id) => {
-    try {
-      const { apiUrl } = get();
-      const { data } = await axios.get(`${apiUrl}/products/${id}/reviews`);
-      set({ reviews: data });
-    } catch (error) {
-      console.error('Error fetching reviews:', error);
-    }
-  },
-
-  fetchProductQuestions: async (id) => {
-    try {
-      const { apiUrl } = get();
-      const { data } = await axios.get(`${apiUrl}/products/${id}/questions`);
-      set({ questions: data });
-    } catch (error) {
-      console.error('Error fetching questions:', error);
-    }
-  },
-
-  createReview: async (id, reviewData, token) => {
-     try {
-       const { apiUrl } = get();
-       await axios.post(`${apiUrl}/products/${id}/reviews`, reviewData, {
-         headers: { Authorization: `Bearer ${token}` }
-       });
-       get().fetchProductReviews(id);
-       return true;
-     } catch (error) {
-       return false;
-     }
-  },
-
-  createQuestion: async (id, questionData, token) => {
-    try {
-      const { apiUrl } = get();
-      await axios.post(`${apiUrl}/products/${id}/questions`, questionData, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      get().fetchProductQuestions(id);
-      return true;
-    } catch (error) {
-      return false;
-    }
-  },
-
-  aiSearch: async (query) => {
-    set({ loading: true, error: null });
-    try {
-      const { apiUrl } = get();
-      const { data } = await axios.post(`${apiUrl}/ai/search`, { query });
-      set({ 
-        products: data.products, 
-        loading: false 
-      });
-      return data.params;
-    } catch (error) {
-      set({ 
-        error: 'AI Search failed', 
-        loading: false 
-      });
-    }
-  },
-}));
+        attach: async (userId) => {
+          const returning = get().owner === userId;
+          if (get().owner && !returning) get().detach(); // Never someone else's list.
+          const local = returning ? [] : get().saved;
+          try {
+            const { data } = await api.get('/auth/wishlist');
+            const merged = new Map([...local, ...data.items].map((item) => [item.product._id, { product: snapshot(item.product), list: item.list }]));
+            set({ saved: [...merged.values()], owner: userId });
+            if (local.length) save();
+          } catch {
+            // A visitor's list stays as it is and is merged on the next visit.
+          }
+        },
+        detach: () => set({ saved: [], viewed: [], owner: null }),
+      };
+    },
+    { name: 'saved', version: 2, partialize: ({ saved, viewed, owner }) => ({ saved, viewed, owner }), migrate: () => ({ saved: [], viewed: [], owner: null }) },
+  ),
+);
 
 export default useProductStore;

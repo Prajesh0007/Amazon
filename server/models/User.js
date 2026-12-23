@@ -1,22 +1,47 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
+const ROLES = ['user', 'seller', 'captain', 'admin'];
+
 const userSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  email: { type: String, required: true, unique: true },
-  password: { type: String, required: true },
-  role: { type: String, enum: ['user', 'seller', 'admin'], default: 'user' },
-  avatar: { type: String, default: '' },
-  refreshToken: { type: String },
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  password: { type: String, required: true, select: false },
+  role: { type: String, enum: ROLES, default: 'user', index: true },
+  status: { type: String, enum: ['active', 'suspended'], default: 'active' },
+  // Raising this number signs the person out everywhere.
+  tokenVersion: { type: Number, default: 0 },
+  onDuty: { type: Boolean, default: false },
+  phone: { type: String, trim: true, maxlength: 20 },
+  address: { address: String, city: String, postalCode: String, country: { type: String, default: 'India' } },
+  wishlist: [{
+    _id: false,
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    list: { type: String, default: 'General', maxlength: 40 },
+  }],
 }, { timestamps: true });
 
-userSchema.pre('save', async function() {
-  if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password, 10);
+userSchema.pre('save', async function hashPassword() {
+  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 12);
 });
 
-userSchema.methods.comparePassword = async function(candidatePassword) {
-  return await bcrypt.compare(candidatePassword, this.password);
+userSchema.methods.comparePassword = function comparePassword(candidate) {
+  return bcrypt.compare(candidate, this.password);
+};
+
+/** The only shape of a user that leaves the server. */
+userSchema.methods.toPublic = function toPublic() {
+  return {
+    _id: this._id,
+    name: this.name,
+    email: this.email,
+    role: this.role,
+    phone: this.phone || '',
+    address: this.address?.address ? this.address : null,
+    onDuty: this.onDuty,
+    createdAt: this.createdAt,
+  };
 };
 
 module.exports = mongoose.model('User', userSchema);
+module.exports.ROLES = ROLES;

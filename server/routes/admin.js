@@ -1,0 +1,117 @@
+const express = require('express');
+const User = require('../models/User');
+const Order = require('../models/Order');
+const Booking = require('../models/Booking');
+const Product = require('../models/Product');
+const RoleApplication = require('../models/RoleApplication');
+const AuditLog = require('../models/AuditLog');
+const AppError = require('../utils/AppError');
+const { endAllSessions } = require('../utils/tokens');
+const { validate, z, idParam } = require('../middleware/validate');
+const { protect, admin } = require('../middleware/authMiddleware');
+
+const router = express.Router();
+router.use(protect, admin);
+
+const audit = (req, action, target, detail) => AuditLog.create({ actor: req.user._id, actorName: req.user.name, action, target: String(target), detail });
+
+/** A captain who loses access cannot finish their jobs: unstarted ones are offered again, started ones end without charge. */
+const releaseJobs = async (captain) => {
+  await Booking.updateMany({ captain, status: { $in: ['Confirmed', 'Arriving'] } }, { $set: { status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } });
+  await Booking.updateMany({ captain, status: 'In-Progress' }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
+};
+
+const DAYS = 7;
+const inIndia = (field) => ({ $dateToString: { date: field, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } });
+
+router.get('/stats', async (req, res) => {
+  const since = new Date(Date.now() - DAYS * 86_400_000);
+  const live = { status: { $ne: 'Cancelled' } };
+  const [orders, bookings, users, pendingApplications, lowStock, dailyOrders, dailyBookings, byService] = await Promise.all([
+    Order.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
+    Booking.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
+    User.countDocuments({ status: 'active' }),
+    RoleApplication.countDocuments({ status: 'pending' }),
+    Product.find({ isActive: true, serviceType: { $in: ['Shopping', 'Food', 'Grocery', 'Pharmacy'] }, stock: { $lt: 10 } }).sort({ stock: 1 }).limit(6).select('name stock serviceType').lean(),
+    Order.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: inIndia('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
+    Booking.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: inIndia('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
+    Order.aggregate([
+      { $match: live },
+      { $unwind: '$orderItems' },
+      { $group: { _id: '$orderItems.serviceType', revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
+      { $sort: { revenue: -1 } },
+    ]),
+  ]);
+
+  const daily = Array.from({ length: DAYS }, (_, i) => {
+    const date = new Date(Date.now() + 5.5 * 3_600_000 - (DAYS - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+    const revenueOn = (rows) => rows.find((row) => row._id === date)?.revenue || 0;
+    return { date, orders: revenueOn(dailyOrders), bookings: revenueOn(dailyBookings) };
+  });
+
+  res.json({
+    revenue: (orders[0]?.revenue || 0) + (bookings[0]?.revenue || 0),
+    orders: orders[0]?.count || 0,
+    bookings: bookings[0]?.count || 0,
+    users,
+    pendingApplications,
+    lowStock,
+    daily,
+    byService: byService.map((row) => ({ name: row._id, revenue: row.revenue })),
+  });
+});
+
+router.get('/users', validate({ query: z.object({ q: z.string().trim().max(80).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {
+  const { q, page } = req.valid.query;
+  const match = q && { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+  const filter = match ? { $or: [{ name: match }, { email: match }] } : {};
+  const [total, users] = await Promise.all([
+    User.countDocuments(filter),
+    User.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('name email role status createdAt').lean(),
+  ]);
+  res.json({ users, page, pages: Math.max(1, Math.ceil(total / 20)), total });
+});
+
+router.patch(
+  '/users/:id',
+  validate({ params: idParam, body: z.object({ role: z.enum(User.ROLES).optional(), status: z.enum(['active', 'suspended']).optional() }).refine((v) => v.role || v.status, 'Choose what to change.') }),
+  async (req, res) => {
+    const { id } = req.valid.params;
+    // Also guarantees that at least one admin always remains.
+    if (id === String(req.user._id)) throw new AppError(400, 'You cannot change your own role or suspend yourself.');
+    const user = await User.findById(id);
+    if (!user) throw new AppError(404, 'We could not find that person.');
+    const before = `${user.role}, ${user.status}`;
+    const wasCaptain = user.role === 'captain';
+    Object.assign(user, req.valid.body);
+    if (user.role !== 'captain') user.onDuty = false;
+    user.tokenVersion += 1; // The change applies at once, on every device.
+    await user.save();
+    if (user.status === 'suspended') await endAllSessions(user._id);
+    if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
+    await audit(req, 'user.update', user.email, `${before} to ${user.role}, ${user.status}`);
+    res.json({ _id: user._id, name: user.name, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt });
+  },
+);
+
+router.get('/applications', async (req, res) => {
+  res.json(await RoleApplication.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(50).populate('user', 'name email').lean());
+});
+
+router.post('/applications/:id/decision', validate({ params: idParam, body: z.object({ approve: z.boolean() }) }), async (req, res) => {
+  const { approve } = req.valid.body;
+  const application = await RoleApplication.findOneAndUpdate(
+    { _id: req.valid.params.id, status: 'pending' },
+    { $set: { status: approve ? 'approved' : 'rejected', decidedBy: req.user._id, decidedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
+  if (!application) throw new AppError(409, 'This application has already been decided.');
+  // Only an ordinary account is promoted, so an approval can never lower an admin's access.
+  if (approve) await User.updateOne({ _id: application.user, role: 'user' }, { $set: { role: application.role } });
+  await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
+  res.json(application);
+});
+
+router.get('/audit', async (req, res) => res.json(await AuditLog.find().sort({ createdAt: -1 }).limit(30).select('-actor').lean()));
+
+module.exports = router;

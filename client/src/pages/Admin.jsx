@@ -1,190 +1,183 @@
-import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { LayoutDashboard, Users, ShoppingBag, DollarSign, Package, TrendingUp, ArrowUpRight, ArrowDownRight, Clock } from 'lucide-react';
-import useProductStore from '../store/useProductStore';
-// import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import api, { messageFrom } from '../api/apiClient';
+import { BarList, DailySales, Figures } from '../components/charts';
+import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Status, Tabs } from '../components/ui';
+import { day, dayAndTime, inr, plural, shortId } from '../lib/format';
+import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
+import { serviceById } from '../lib/services';
+import useAuthStore from '../store/useAuthStore';
 
-const Admin = () => {
-  const { products, fetchProducts } = useProductStore();
-  const [stats, setStats] = useState({
-    totalSales: 1245000,
-    totalOrders: 145,
-    activeUsers: 890,
-    inventoryValue: 0
-  });
+const ROLES = { user: 'Customer', seller: 'Seller', captain: 'Captain', admin: 'Admin' };
+const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled'];
+const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [] };
+const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>;
 
-  useEffect(() => {
-    fetchProducts('', 1);
-  }, [fetchProducts]);
-
-  useEffect(() => {
-    const value = products.reduce((acc, p) => acc + (p.price * p.stock), 0);
-    setStats(prev => ({ ...prev, inventoryValue: value }));
-  }, [products]);
-
-  const data = [
-    { name: 'Mon', sales: 4000, orders: 24 },
-    { name: 'Tue', sales: 3000, orders: 18 },
-    { name: 'Wed', sales: 5000, orders: 32 },
-    { name: 'Thu', sales: 2780, orders: 15 },
-    { name: 'Fri', sales: 1890, orders: 10 },
-    { name: 'Sat', sales: 6390, orders: 48 },
-    { name: 'Sun', sales: 4490, orders: 35 },
-  ];
-
-  const StatCard = ({ icon, label, value, color, trend }) => (
-    <motion.div 
-      initial={{ y: 20, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-gray-800 shadow-sm space-y-4"
-    >
-      <div className="flex items-center justify-between">
-        <div className={`p-3 rounded-2xl ${color} bg-opacity-10 dark:bg-opacity-20`}>
-          <div className={`${color.replace('bg-', 'text-')}`}>{icon}</div>
-        </div>
-        {trend && (
-          <div className={`flex items-center text-xs font-bold ${trend > 0 ? 'text-green-500' : 'text-red-500'}`}>
-            {trend > 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-            {Math.abs(trend)}%
-          </div>
-        )}
-      </div>
-      <div>
-        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">{label}</p>
-        <h3 className="text-2xl font-black mt-1">
-          {typeof value === 'number' && label.includes('Value') ? `₹${value.toLocaleString()}` : value}
-        </h3>
-      </div>
-    </motion.div>
-  );
-
+function Overview({ stats }) {
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-12 pb-24">
-      <div className="max-w-7xl mx-auto space-y-12">
-        {/* Header */}
-        <div className="flex items-end justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[var(--secondary)]">
-              <LayoutDashboard size={18} />
-              <span className="text-xs font-black uppercase tracking-[0.2em]">Platform Metrics</span>
-            </div>
-            <h1 className="text-5xl font-black tracking-tighter">ADMIN COMMAND CENTER</h1>
-          </div>
-          <div className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm">
-             <Clock size={16} className="text-gray-400" />
-             <span className="text-xs font-bold text-gray-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
-          </div>
-        </div>
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <StatCard icon={<DollarSign />} label="Total Sales" value={`₹${stats.totalSales.toLocaleString()}`} color="bg-green-500" trend={12} />
-          <StatCard icon={<ShoppingBag />} label="Total Orders" value={stats.totalOrders} color="bg-blue-500" trend={8} />
-          <StatCard icon={<Users />} label="Active Users" value={stats.activeUsers} color="bg-purple-500" trend={-2} />
-          <StatCard icon={<Package />} label="Inventory Value" value={stats.inventoryValue} color="bg-orange-500" />
-        </div>
-
-        {/* Charts Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 bg-white dark:bg-gray-900 p-8 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-xl space-y-8">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-black tracking-tight flex items-center gap-2">
-                <TrendingUp size={24} className="text-green-500" /> SALES VELOCITY
-              </h3>
-              <div className="flex gap-2">
-                {['7D', '1M', '1Y'].map(t => (
-                  <button key={t} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-colors ${t === '7D' ? 'bg-[var(--secondary)] text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="h-[300px] w-full flex items-center justify-center bg-gray-50 dark:bg-gray-800 rounded-3xl border border-dashed border-gray-200 dark:border-gray-700">
-               {/* <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data}>
-                  <defs>
-                    <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f3a847" stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor="#f3a847" stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700 }} />
-                  <YAxis hide />
-                  <Tooltip 
-                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
-                    itemStyle={{ fontWeight: 800, fontSize: '12px' }}
-                  />
-                  <Area type="monotone" dataKey="sales" stroke="#f3a847" strokeWidth={4} fillOpacity={1} fill="url(#colorSales)" />
-                </AreaChart>
-              </ResponsiveContainer> */}
-              <div className="text-center space-y-2">
-                <TrendingUp size={48} className="text-gray-300 mx-auto" />
-                <p className="text-xs font-black uppercase tracking-widest text-gray-400">Analytics Visualization Ready</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-[#131921] h-full p-8 rounded-[2.5rem] text-white space-y-8 flex flex-col justify-between overflow-hidden relative group">
-            <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 blur-3xl rounded-full -mr-32 -mt-32" />
-            <div className="relative z-10 space-y-2">
-              <h3 className="text-2xl font-black leading-tight tracking-tight">AI INVENTORY<br/>INSIGHTS</h3>
-              <p className="text-gray-400 text-sm font-medium">Mega-Seed dataset of {products.length} products is now optimized for search.</p>
-            </div>
-            
-            <div className="relative z-10 space-y-4">
-              {[
-                { label: 'Demand Surge', value: 'Computing (Laptop)', color: 'text-orange-400' },
-                { label: 'Top Performer', value: 'Sony WH-1000XM5', color: 'text-blue-400' },
-                { label: 'Ollama Status', value: 'Ready/Online', color: 'text-green-400' }
-              ].map((item, i) => (
-                <div key={i} className="space-y-1">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">{item.label}</p>
-                  <p className={`text-sm font-bold ${item.color}`}>{item.value}</p>
-                </div>
-              ))}
-            </div>
-
-            <button className="relative z-10 w-full py-4 bg-white/10 hover:bg-white/20 backdrop-blur-md rounded-2xl text-xs font-black uppercase tracking-widest border border-white/10 transition-colors">
-              Request Full Report
-            </button>
-          </div>
-        </div>
-
-        {/* Inventory List (Brief) */}
-        <div className="bg-white dark:bg-gray-900 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-xl overflow-hidden">
-          <div className="p-8 border-b border-gray-50 dark:border-gray-800 flex items-center justify-between">
-            <h3 className="text-xl font-black">LATEST INVENTORY ADDS</h3>
-            <span className="text-xs font-bold text-gray-400">{products.length} Items Total</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-gray-50 dark:border-gray-800">
-                  <th className="px-8 py-4 text-[10px] font-black uppercase tracking-widest text-gray-400">Product</th>
-                  <th className="px-8 py-4 text-[10px] font-black uppercase tracking-widest text-gray-400">Category</th>
-                  <th className="px-8 py-4 text-[10px] font-black uppercase tracking-widest text-gray-400">Price</th>
-                  <th className="px-8 py-4 text-[10px] font-black uppercase tracking-widest text-gray-400">Stock</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
-                {products.slice(0, 5).map((p, i) => (
-                  <tr key={i} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                    <td className="px-8 py-4 text-sm font-bold">{p.name}</td>
-                    <td className="px-8 py-4">
-                      <span className="px-3 py-1 bg-gray-100 dark:bg-gray-800 rounded-lg text-[10px] font-black uppercase tracking-widest">{p.category}</span>
-                    </td>
-                    <td className="px-8 py-4 text-sm font-bold">₹{p.price.toLocaleString()}</td>
-                    <td className="px-8 py-4 text-sm font-bold text-orange-500">{p.stock}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+    <div className="grid gap-6">
+      <Figures items={[{ name: 'Sales', value: stats.revenue, money: true }, { name: 'Orders', value: stats.orders }, { name: 'Bookings', value: stats.bookings }, { name: 'Active accounts', value: stats.users }]} />
+      <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
+        <DailySales days={stats.daily} />
+        <BarList title="Goods sold by shop" rows={stats.byService.map((row) => ({ name: serviceById(row.name)?.name || row.name, value: row.revenue }))} empty="Nothing sold yet." />
       </div>
+      <section className="block-card p-5">
+        <h2 className="mb-2 text-2xl">Running low</h2>
+        {stats.lowStock.length === 0 && <p className="text-soft">Every item has at least 10 in stock.</p>}
+        <ul className="divide-y-[1.5px]">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
+      </section>
     </div>
   );
-};
+}
 
-export default Admin;
+function Orders({ onChange }) {
+  const [filter, setFilter] = useState({ status: '', page: 1 });
+  const list = useApi('/orders', { page: filter.page, ...(filter.status && { status: filter.status }) });
+  const [busy, setBusy] = useState(null);
+  const move = async (order, status) => {
+    setBusy(order._id);
+    try {
+      await api.patch(`/orders/${order._id}/status`, { status });
+      toast.success(`Order ${shortId(order._id)}: ${status.toLowerCase()}`);
+    } catch (error) {
+      toast.error(messageFrom(error));
+    }
+    setBusy(null);
+    list.reload();
+    onChange();
+  };
+  return (
+    <>
+      <div className="scroll-row mb-4" role="group" aria-label="Status">{['', ...STATUSES].map((status) => <button key={status} type="button" className="chip" aria-pressed={filter.status === status} onClick={() => setFilter({ status, page: 1 })}>{status || 'Every status'}</button>)}</div>
+      {list.error && <Problem api={list} />}
+      {!list.data && !list.error && <Loading />}
+      {list.data?.orders.length === 0 && <Empty title="No orders here">Choose another status to see more.</Empty>}
+      <ul className="grid gap-3">
+        {list.data?.orders.map((order) => (
+          <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
+            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p></div>
+            <Status value={order.status} />
+            <p className="font-display text-lg font-bold tabular-nums">{inr(order.totalPrice)}</p>
+            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => move(order, status)}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
+          </li>
+        ))}
+      </ul>
+      {list.data && <Pager page={list.data.page} pages={list.data.pages} onPage={(page) => setFilter({ ...filter, page })} />}
+    </>
+  );
+}
+
+function ChangePerson({ change, onClose, onDone }) {
+  const { person, body, text } = change;
+  const save = useAction(async () => {
+    await api.patch(`/admin/users/${person._id}`, body);
+    toast.success('Account updated');
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title="Change this account?" onClose={onClose}>
+      <p>{text} They are signed out on every device so the change applies at once.</p>
+      {save.error && <Notice tone="error" className="mt-3">{save.error}</Notice>}
+      <div className="mt-5 flex flex-wrap gap-3"><Button variant={body.status === 'suspended' ? 'danger' : 'primary'} busy={save.busy} onClick={save.run}>Change account</Button><Button onClick={onClose}>Go back</Button></div>
+    </Dialog>
+  );
+}
+
+function People() {
+  const me = useAuthStore((state) => state.user._id);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const q = useDebounced(search.trim());
+  const list = useApi('/admin/users', { page, ...(q && { q }) });
+  const [change, setChange] = useState(null);
+  return (
+    <>
+      <Field className="mb-4 max-w-md" label="Find by name or email" type="search" maxLength={80} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+      {list.error && <Problem api={list} />}
+      {!list.data && !list.error && <Loading />}
+      {list.data && (
+        <>
+          <p className="mb-2 text-soft" role="status">{plural(list.data.total, 'account')}</p>
+          <ul className="block-card divide-y-[1.5px]">
+            {list.data.users.map((person) => (
+              <li key={person._id} className="flex flex-wrap items-center gap-x-5 gap-y-3 p-4">
+                <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{person.name}{person._id === me && ' (you)'}{person.status === 'suspended' && <span className="text-brick"> Suspended</span>}</p><p className="truncate text-soft">{person.email}, joined {day(person.createdAt)}</p></div>
+                <select className="input !w-auto" aria-label={`Role of ${person.name}`} value={person.role} disabled={person._id === me} onChange={(event) => setChange({ person, body: { role: event.target.value }, text: `${person.name} will become: ${ROLES[event.target.value].toLowerCase()}.` })}>
+                  {Object.entries(ROLES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                <Button small disabled={person._id === me} onClick={() => setChange(person.status === 'suspended' ? { person, body: { status: 'active' }, text: `${person.name} will be able to sign in again.` } : { person, body: { status: 'suspended' }, text: `${person.name} will not be able to sign in until you restore the account.` })}>{person.status === 'suspended' ? 'Restore' : 'Suspend'}<span className="sr-only"> {person.name}</span></Button>
+              </li>
+            ))}
+          </ul>
+          <Pager page={list.data.page} pages={list.data.pages} onPage={setPage} />
+        </>
+      )}
+      {change && <ChangePerson change={change} onClose={() => setChange(null)} onDone={list.reload} />}
+    </>
+  );
+}
+
+function Applications({ onChange }) {
+  const list = useApi('/admin/applications');
+  const [busy, setBusy] = useState(null);
+  const decide = async (application, approve) => {
+    setBusy(application._id);
+    try {
+      await api.post(`/admin/applications/${application._id}/decision`, { approve });
+      toast.success(approve ? `${application.businessName} approved` : `${application.businessName} declined`);
+    } catch (error) {
+      toast.error(messageFrom(error));
+    }
+    setBusy(null);
+    list.reload();
+    onChange();
+  };
+  if (list.error) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  if (!list.data.length) return <Empty title="No applications waiting">New sellers and captains apply from their account menu.</Empty>;
+  return (
+    <ul className="grid gap-4 md:grid-cols-2">
+      {list.data.map((application) => (
+        <li key={application._id} className="block-card p-5 [overflow-wrap:anywhere]">
+          <h2 className="text-2xl">{application.businessName}</h2>
+          <p className="text-soft">{application.user?.name}, {application.user?.email}</p>
+          <p className="mt-2">Wants to be a <strong>{application.role}</strong>. Applied {day(application.createdAt)}.</p>
+          {application.note && <p className="mt-2">{application.note}</p>}
+          <div className="mt-4 flex gap-3"><Button small variant="primary" disabled={busy === application._id} onClick={() => decide(application, true)}>Approve</Button><Button small disabled={busy === application._id} onClick={() => decide(application, false)}>Decline</Button></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const ACTIONS = { 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+
+function History() {
+  const list = useApi('/admin/audit');
+  if (list.error) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  if (!list.data.length) return <Empty title="Nothing recorded yet">Role changes, suspensions and decisions are written down here and cannot be edited.</Empty>;
+  return (
+    <ul className="block-card divide-y-[1.5px]">
+      {list.data.map((entry) => <li key={entry._id} className="flex flex-wrap justify-between gap-x-6 p-4"><span><strong>{entry.actorName}</strong> {ACTIONS[entry.action] || entry.action} {entry.action.startsWith('user') ? entry.target : ''} <span className="block text-soft">{entry.detail}</span></span><span className="text-soft">{dayAndTime(entry.createdAt)}</span></li>)}
+    </ul>
+  );
+}
+
+export default function Admin() {
+  useTitle('Admin desk');
+  const [tab, setTab] = useState('overview');
+  const stats = useApi('/admin/stats');
+  return (
+    <div className="wrap py-8">
+      <PageHead title="Admin desk" />
+      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['people', 'People'], ['history', 'History']]} />
+      {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
+      {tab === 'orders' && <Orders onChange={stats.reload} />}
+      {tab === 'applications' && <Applications onChange={stats.reload} />}
+      {tab === 'people' && <People />}
+      {tab === 'history' && <History />}
+    </div>
+  );
+}
