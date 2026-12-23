@@ -1,10 +1,10 @@
 const express = require('express');
-const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Cart = require('../models/Cart');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
+const atomically = require('../utils/atomically');
 const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
@@ -65,7 +65,13 @@ const priceLines = async (requested) => {
   });
 };
 
-const putBack = (lines) => Promise.all(lines.map((line) => Product.updateOne({ _id: line.product }, { $inc: { stock: line.qty } }).then(() => tellWaiting(line.product))));
+/** Undoes what an order took: the stock, and the packs it used of a prescription. */
+const putBack = async (lines, session) => {
+  for (const line of lines) {
+    await Product.updateOne({ _id: line.product }, { $inc: { stock: line.qty } }, { session });
+    if (line.prescription) await Prescription.updateOne({ _id: line.prescription, 'medicines.product': line.product }, { $inc: { 'medicines.$.left': line.qty } }, { session });
+  }
+};
 
 /** Takes stock item by item. Each step only succeeds if enough is left, so two buyers cannot take the same last one. */
 const takeStock = async (lines, session) => {
@@ -93,12 +99,14 @@ const sameOrder = (order, { items: requested, tip: wanted }) => {
 
 const etaOf = (lines, slot) => (slot ? new Date(+slot + 2 * 3_600_000) : new Date(Date.now() + Math.max(...lines.map((line) => line.minutes)) * 60_000));
 
-/** The name of an item that needs a prescription this person does not have, if there is one. */
+const covers = (user, line) => ({ user, status: 'approved', until: { $gt: new Date() }, medicines: { $elemMatch: { product: line.product, left: { $gte: line.qty } } } });
+
+/** The name of an item this person has no prescription for, or not for that many packs. */
 const prescriptionMissing = async (lines, user) => {
-  const strict = lines.filter((line) => line.needsPrescription);
-  if (!strict.length) return undefined;
-  const covered = (await Prescription.distinct('medicines', { user, status: 'approved', until: { $gt: new Date() } })).map(String);
-  return strict.find((line) => !covered.includes(String(line.product)))?.name;
+  for (const line of lines.filter(({ needsPrescription }) => needsPrescription)) {
+    if (!(await Prescription.exists(covers(user, line)))) return line.name;
+  }
+  return undefined;
 };
 
 router.post('/quote', validate({ body: z.object({ items, tip, code, gift: z.boolean().default(false), usePoints: z.boolean().default(false) }) }), async (req, res) => {
@@ -144,7 +152,7 @@ router.post(
     const slot = req.valid.body.slot && new Date(req.valid.body.slot);
     if (slot && !(await slotIsFree(slot))) throw new AppError(409, 'That delivery time has just filled up. Choose another one.');
     const missing = await prescriptionMissing(lines, req.user._id);
-    if (missing) throw new AppError(409, `${missing} needs a prescription. Add yours on the health page first.`);
+    if (missing) throw new AppError(409, `${missing} needs a prescription that covers this many packs. Add one on the health page first.`);
     const { gift, usePoints } = req.valid.body;
     const totals = orderTotals(lines, { tip: req.valid.body.tip, discount, gift: Boolean(gift), points: usePoints ? req.user.points : 0 });
     const { expectedTotal } = req.valid.body;
@@ -155,8 +163,13 @@ router.post(
     let order;
     try {
       // All of this happens, or none of it. A crash half way cannot lose stock or points.
-      await mongoose.connection.transaction(async (session) => {
+      await atomically(async (session) => {
         await takeStock(lines, session);
+        for (const line of lines.filter(({ needsPrescription }) => needsPrescription)) {
+          const used = await Prescription.findOneAndUpdate(covers(user, line), { $inc: { 'medicines.$.left': -line.qty } }, { session }).select('_id').lean();
+          if (!used) throw new AppError(409, `Your prescription no longer covers ${line.qty} of ${line.name}.`);
+          line.prescription = used._id;
+        }
         // The balance is part of the filter, so the same points cannot pay for two orders.
         if (totals.pointsUsed && !(await User.updateOne({ _id: user, points: { $gte: totals.pointsUsed } }, { $inc: { points: -totals.pointsUsed } }, { session })).modifiedCount) {
           throw new AppError(409, 'Your points were just used on another order. Check the total and try again.');
@@ -184,7 +197,6 @@ router.post(
       const made = await findMade();
       if (made) return res.json(sameOrder(made, req.valid.body));
       if (error.code === 11000) throw new AppError(409, 'You have already used that code.');
-      if (/replica set/i.test(error.message)) throw new AppError(503, 'Orders need MongoDB to run as a replica set. The README says how.');
       throw error;
     }
     const sellers = new Set(lines.filter((line) => line.seller).map((line) => String(line.seller)));
@@ -228,16 +240,22 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
 
 const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Delivered: 'has arrived', Cancelled: 'was cancelled', Returned: 'has been returned' };
 
-const setStatus = async (order, status, by) => {
-  const changes = { status };
+/** Moves an order on. Its stock, packs and points move with it, or nothing does. */
+const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
+  const changes = { status, ...set };
   if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
-  // Matching on the old status means two people pressing at once cannot both succeed.
-  const updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Cancelled' && { $unset: { offer: 1 } }) }, { returnDocument: 'after' }).select('-idempotencyKey');
-  if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
-  if (status === 'Cancelled' || status === 'Returned') await putBack(updated.orderItems);
-  // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.
-  const points = status === 'Delivered' ? updated.pointsEarned : ['Cancelled', 'Returned'].includes(status) ? updated.pointsUsed - updated.pointsEarned : 0;
-  await changePoints(order.user, points, status === 'Delivered' ? 'earned' : 'returned', { order: order._id });
+  const back = status === 'Cancelled' || status === 'Returned';
+  let updated;
+  await atomically(async (session) => {
+    // Matching on the old status means two people pressing at once cannot both succeed.
+    updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status, ...match }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Cancelled' && { $unset: { offer: 1 } }) }, { returnDocument: 'after', session }).select('-idempotencyKey');
+    if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
+    if (back) await putBack(updated.orderItems, session);
+    // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.
+    const points = status === 'Delivered' ? updated.pointsEarned : back ? updated.pointsUsed - updated.pointsEarned : 0;
+    await changePoints(order.user, points, status === 'Delivered' ? 'earned' : 'returned', { order: order._id }, session);
+  });
+  if (back) await Promise.all(updated.orderItems.map((line) => tellWaiting(line.product)));
   if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };
@@ -278,9 +296,10 @@ router.patch('/:id/return', validate({ params: idParam, body: z.object({ accept:
   const order = await Order.findById(req.valid.params.id);
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
   const { accept } = req.valid.body;
-  const decided = await Order.updateOne({ _id: order._id, 'returnRequest.status': 'asked' }, { $set: { 'returnRequest.status': accept ? 'accepted' : 'declined', ...(accept && { isPaid: false }) } });
-  if (!decided.modifiedCount) throw new AppError(409, 'This return has already been decided.');
-  if (accept) await setStatus(order, 'Returned', req.user);
+  const asked = { 'returnRequest.status': 'asked' };
+  if (order.returnRequest?.status !== 'asked') throw new AppError(409, 'This return has already been decided.');
+  if (accept) await setStatus(order, 'Returned', req.user, { match: asked, set: { 'returnRequest.status': 'accepted', isPaid: false } });
+  else if (!(await Order.updateOne({ _id: order._id, ...asked }, { $set: { 'returnRequest.status': 'declined' } })).modifiedCount) throw new AppError(409, 'This return has already been decided.');
   else await notify(order.user, `The return of ${order.orderItems[0].name} was not accepted.`, `/orders/${order._id}`);
   if (req.user.role === 'admin') await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'order.return', target: String(order._id), detail: accept ? 'accepted' : 'declined' });
   res.json(await Order.findById(order._id).select('-idempotencyKey'));

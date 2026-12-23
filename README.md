@@ -74,7 +74,7 @@ The bell shows what changed with your orders, bookings and questions.
 - Access tokens last 15 minutes and stay in memory. The refresh token is a cookie that scripts cannot read, changes on
   every use, and is stored only as a hash.
 - Changing a password, being suspended or choosing "Sign out everywhere" ends other sessions at once.
-- Roles are `user`, `seller`, `captain` and `admin`. The API checks them on every request; the website only hides links.
+- Roles are `user`, `seller`, `captain`, `pharmacist` and `admin`. A pharmacist only sees the prescriptions waiting at `/pharmacy-desk`. The API checks them on every request; the website only hides links.
 - Admin actions are written to a history that the admin desk shows.
 
 ### The database
@@ -101,7 +101,8 @@ most six and they are always read together.
 - Prices, tax and delivery are worked out on the server. The browser sends only product ids and quantities.
 - Stock goes down in one step, so two people cannot buy the last item. A double click places one order.
 - Each night of a room is counted, so a stay cannot be overbooked.
-- A medicine that needs a prescription can be ordered only with an approved one that names it and is still in date.
+- A medicine that needs a prescription can be ordered only with an approved one that names it, is in date, and has packs left.
+- A seller's listing goes on sale after an admin approves it, and is checked again when its name, words or photos change.
 - Sellers cannot list medicines. Only the town's own pharmacy sells them.
 - Taking stock, spending points and saving an order happen together or not at all.
 - A captain cannot hold two planned jobs less than two hours apart.
@@ -137,6 +138,11 @@ Set `TEST_MONGO_URI` to use another address. GitHub runs all of this on every pu
 After an update that changes the database, run `npm run seed` with the same connection string.
 `server/.env.example` lists the optional settings.
 
+### Emails
+
+Forgotten passwords, email confirmation and order news need an account at [Resend](https://resend.com) and a domain verified
+there. Set `RESEND_API_KEY` and `MAIL_FROM`, then redeploy. Without them the site works and sends nothing.
+
 `/api/health` shows whether the database is `connected`, `offline` (with the setting and what is wrong with it) or
 `missing` (no address is set for this deployment).
 
@@ -145,7 +151,6 @@ After an update that changes the database, run `npm run seed` with the same conn
 Only a registered pharmacist should approve prescriptions. The site keeps the photo and the decision, and checks nothing
 else about them, so follow your local rules before selling real medicines.
 
-Online payment, password reset by email, and Google or GitHub sign-in need accounts with outside providers, so they
-are left out. Orders are cash on delivery.
+Online payment and Google or GitHub sign-in need accounts with outside providers, so they are left out. Orders are cash on delivery.
 
 Map data © OpenStreetMap contributors. Photos from Unsplash.

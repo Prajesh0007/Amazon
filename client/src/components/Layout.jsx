@@ -16,7 +16,7 @@ const FooterList = ({ title, links }) => (
 );
 
 /** The colour each page is steeped in. Shops use their own. */
-const HUES = { '/wishlist': 'Stay', '/profile': 'Pharmacy', '/admin': 'Pharmacy', '/seller': 'Grocery', '/captain-dashboard': 'Ride', '/consumer-hub': 'HomeService', '/help': 'HomeService', '/login': 'Pharmacy', '/register': 'Pharmacy' };
+const HUES = { '/wishlist': 'Stay', '/profile': 'Pharmacy', '/admin': 'Pharmacy', '/pharmacy-desk': 'Pharmacy', '/seller': 'Grocery', '/captain-dashboard': 'Ride', '/consumer-hub': 'HomeService', '/help': 'HomeService', '/login': 'Pharmacy', '/register': 'Pharmacy' };
 const hueOf = (path) => SERVICES.find((service) => service.path === path)?.id || HUES[path];
 
 export default function Layout() {

@@ -8,7 +8,7 @@ import { useMenu } from '../lib/hooks';
 import SearchSuggestions from './SearchSuggestions';
 import Updates from './Updates';
 
-const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Captain desk', '/captain-dashboard'], user: ['Sell or take jobs', '/partner'] };
+const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Captain desk', '/captain-dashboard'], pharmacist: ['Pharmacy desk', '/pharmacy-desk'], user: ['Sell or take jobs', '/partner'] };
 
 function AccountMenu({ user }) {
   const { box, open, setOpen } = useMenu();

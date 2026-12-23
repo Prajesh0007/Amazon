@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { app, request, start, stop, person, product, orderBody } = require('./helpers');
+const { app, request, start, stop, person, product, approveListings, orderBody } = require('./helpers');
 const AuditLog = require('../models/AuditLog');
 
 before(start);
@@ -9,8 +9,11 @@ after(stop);
 const LISTING = { name: 'Hand-thrown mug', description: 'A stoneware mug, glazed in blue.', price: 450, category: 'Home', images: ['https://images.example.com/mug.jpg'], stock: 5 };
 
 test('every protected route checks both sign-in and role', async () => {
-  const people = { user: await person(), seller: await person('seller'), captain: await person('captain'), admin: await person('admin') };
+  const people = { user: await person(), seller: await person('seller'), captain: await person('captain'), pharmacist: await person('pharmacist'), admin: await person('admin') };
   const routes = [
+    ['get', '/api/admin/listings', ['admin']],
+    ['get', '/api/prescriptions/waiting', ['pharmacist', 'admin']],
+    ['get', '/api/prescriptions/medicines', ['pharmacist', 'admin']],
     ['get', '/api/orders', ['admin']],
     ['get', '/api/admin/stats', ['admin']],
     ['get', '/api/admin/users', ['admin']],
@@ -21,9 +24,9 @@ test('every protected route checks both sign-in and role', async () => {
     ['get', '/api/seller/summary', ['seller']],
     ['get', '/api/captain/jobs', ['captain']],
     ['get', '/api/captain/summary', ['captain']],
-    ['get', '/api/orders/myorders', ['user', 'seller', 'captain', 'admin']],
-    ['get', '/api/bookings', ['user', 'seller', 'captain', 'admin']],
-    ['get', '/api/cart', ['user', 'seller', 'captain', 'admin']],
+    ['get', '/api/orders/myorders', ['user', 'seller', 'captain', 'pharmacist', 'admin']],
+    ['get', '/api/bookings', ['user', 'seller', 'captain', 'pharmacist', 'admin']],
+    ['get', '/api/cart', ['user', 'seller', 'captain', 'pharmacist', 'admin']],
   ];
   for (const [method, url, allowed] of routes) {
     assert.equal((await request(app)[method](url)).status, 401, `${url} without sign-in`);
@@ -51,6 +54,7 @@ test('nobody can make themselves a seller; an admin decides', async () => {
 test('sellers manage their own listings only', async () => {
   const [a, b] = [await person('seller'), await person('seller')];
   const created = await a.post('/api/seller/products', { ...LISTING, rating: 5, numReviews: 999, isBestSeller: true, seller: { id: b.id } });
+  await approveListings();
   assert.equal(created.status, 201);
   assert.equal(created.body.rating, 0, 'a seller cannot invent a rating');
   assert.equal(created.body.isBestSeller, false);
@@ -74,10 +78,46 @@ test('listings with bad prices or unsafe image addresses are refused', async () 
   for (const change of bad) assert.equal((await seller.post('/api/seller/products', { ...LISTING, ...change })).status, 400, JSON.stringify(change));
 });
 
+test('a listing goes on sale only after an admin has looked at it, and again after it changes', async () => {
+  const [seller, admin, buyer] = [await person('seller'), await person('admin'), await person()];
+  const { body: mug } = await seller.post('/api/seller/products', { ...LISTING, name: 'Checked mug' });
+  const seen = async () => (await request(app).get(`/api/products/${mug._id}`)).status;
+  const decide = (approve, note) => admin.patch(`/api/admin/listings/${mug._id}`, { approve, note });
+  assert.equal(await seen(), 404);
+  assert.equal((await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 1 }]))).status, 409);
+  assert.equal((await seller.patch(`/api/admin/listings/${mug._id}`, { approve: true })).status, 403);
+  assert.equal((await decide(false, 'Add a clearer photo.')).status, 200);
+  assert.deepEqual((await seller.get('/api/seller/products')).body.filter((p) => p._id === mug._id).map((p) => [p.review, p.reviewNote]), [['declined', 'Add a clearer photo.']]);
+  await seller.put(`/api/seller/products/${mug._id}`, { description: 'A better photo and description.' });
+  assert.equal((await decide(true)).status, 200);
+  assert.equal(await seen(), 200);
+  await seller.put(`/api/seller/products/${mug._id}`, { price: 500, name: 'Checked mug' });
+  assert.equal(await seen(), 200, 'a new price needs no check');
+  await seller.put(`/api/seller/products/${mug._id}`, { name: 'Something else' });
+  assert.equal(await seen(), 404);
+  await seller.del(`/api/seller/products/${mug._id}`);
+  assert.equal((await decide(true)).status, 409, 'a removed listing cannot come back');
+});
+
+test('sellers upload pictures, and only pictures', async () => {
+  const [seller, user] = [await person('seller'), await person()];
+  const send = (who, body, type = 'image/png') => who.post('/api/photos').set('Content-Type', type).send(body);
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64, 1)]);
+  assert.equal((await send(user, png)).status, 403);
+  assert.equal((await send(seller, Buffer.from('<svg onload=alert(1)>'), 'image/svg+xml')).status, 400);
+  const { body } = await send(seller, png);
+  const shown = await request(app).get(body.url);
+  assert.deepEqual([shown.headers['content-type'], shown.headers['x-content-type-options'], shown.body.length], ['image/png', 'nosniff', png.length]);
+  assert.match(shown.headers['cache-control'], /immutable/);
+  assert.equal((await seller.post('/api/seller/products', { ...LISTING, images: [body.url] })).status, 201);
+  assert.equal((await seller.post('/api/seller/products', { ...LISTING, images: ['/api/auth/export'] })).status, 400);
+});
+
 test('sellers cannot list medicines, and an edit never brings sold stock back', async () => {
   const [seller, buyer] = [await person('seller'), await person()];
   assert.equal((await seller.post('/api/seller/products', { ...LISTING, serviceType: 'Pharmacy' })).status, 400);
   const { body: mug } = await seller.post('/api/seller/products', { ...LISTING, stock: 5 });
+  await approveListings();
   const edit = (changes) => seller.put(`/api/seller/products/${mug._id}`, changes);
   assert.equal((await edit({ serviceType: 'Pharmacy' })).status, 400);
   await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 3 }]));
@@ -89,6 +129,7 @@ test('sellers cannot list medicines, and an edit never brings sold stock back', 
 test('a seller sees their part of an order, and the street address only when they ship all of it', async () => {
   const [seller, buyer] = [await person('seller'), await person()];
   const mug = (await seller.post('/api/seller/products', LISTING)).body;
+  await approveListings();
   const other = await product('Shopping');
   await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 1 }, { product: String(other._id), qty: 1 }]));
   const solo = (await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 2 }], { gift: { message: 'For Aai' } }))).body;

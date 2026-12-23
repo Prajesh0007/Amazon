@@ -4,7 +4,10 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Product = require('../models/Product');
 const Session = require('../models/Session');
+const EmailLink = require('../models/EmailLink');
+const mail = require('../services/mail');
 const Order = require('../models/Order');
+const Photo = require('../models/Photo');
 const Booking = require('../models/Booking');
 const SavedItem = require('../models/SavedItem');
 const crypto = require('crypto');
@@ -13,7 +16,7 @@ const { priced } = require('../services/pricing');
 const AppError = require('../utils/AppError');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
-const { signInLimiter, accountLimiter, writeLimiter } = require('../middleware/security');
+const { signInLimiter, accountLimiter, mailLimiter, writeLimiter } = require('../middleware/security');
 const tokens = require('../utils/tokens');
 
 const router = express.Router();
@@ -52,10 +55,67 @@ const sameSiteOnly = (req, res, next) => {
   return next(new AppError(403, 'This request did not come from the app.'));
 };
 
+const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const LINKS = {
+  verify: { hours: 48, page: '/verify', subject: 'Confirm your email', say: 'Open this link to confirm that this email is yours. It works for two days.' },
+  reset: { hours: 1, page: '/reset', subject: 'Choose a new password', say: 'Someone asked for a new password for your account. If it was you, open this link within an hour. If not, ignore this email: nothing has changed.' },
+};
+/** Emails a link that works once. A newer link of the same kind replaces the older one. */
+const sendLink = async (user, kind) => {
+  if (!mail.isOn()) return;
+  const { hours, page, subject, say } = LINKS[kind];
+  const token = crypto.randomBytes(32).toString('base64url');
+  await EmailLink.deleteMany({ user: user._id, kind });
+  await EmailLink.create({ user: user._id, kind, tokenHash: hash(token), expiresAt: new Date(Date.now() + hours * 3_600_000) });
+  // After the # the token stays in the browser, so it is never written to a server log.
+  await mail.sendMail(user.email, subject, `Hello ${user.name},\n\n${say}\n\n${env.siteUrl}${page}#${token}`);
+};
+/** Uses a link up. Two clicks at once: only one gets it. */
+const useLink = async (token, kind) => {
+  const link = await EmailLink.findOneAndDelete({ tokenHash: hash(token), kind, expiresAt: { $gt: new Date() } }).lean();
+  if (!link) throw new AppError(400, 'This link has already been used or has run out. Ask for a new one.');
+  return link.user;
+};
+const token = z.string().min(20, 'This link is not complete. Open it again from your email.').max(100);
+
+/** The answer and its timing are the same whether or not the email has an account. */
+router.post('/forgot', mailLimiter, validate({ body: z.object({ email }) }), async (req, res) => {
+  if (!mail.isOn()) throw new AppError(503, 'Email is not set up on this site yet. Write to the help desk from another account.');
+  const send = async () => {
+    const user = await User.findOne({ email: req.valid.body.email, status: 'active' });
+    if (user) await sendLink(user, 'reset');
+  };
+  const wait = new Promise((done) => { setTimeout(done, process.env.NODE_ENV === 'test' ? 0 : 2500); });
+  await Promise.race([Promise.all([send(), wait]), new Promise((done) => { setTimeout(done, 9000); })]);
+  res.status(204).end();
+});
+
+router.post('/reset', signInLimiter, validate({ body: z.object({ token, password: newPassword }) }), async (req, res) => {
+  const user = await User.findById(await useLink(req.valid.body.token, 'reset')).select('+password');
+  if (!user || user.status !== 'active') throw new AppError(400, 'This link has already been used or has run out. Ask for a new one.');
+  user.password = req.valid.body.password;
+  user.emailVerified = true; // Opening the link proves it.
+  user.tokenVersion += 1;
+  await user.save();
+  await tokens.endAllSessions(user._id); // Whoever was signed in before is signed out.
+  res.status(204).end();
+});
+
+router.post('/verify', signInLimiter, validate({ body: z.object({ token }) }), async (req, res) => {
+  await User.updateOne({ _id: await useLink(req.valid.body.token, 'verify') }, { $set: { emailVerified: true } });
+  res.status(204).end();
+});
+
+router.post('/verify/send', protect, mailLimiter, async (req, res) => {
+  if (!req.user.emailVerified) await sendLink(req.user, 'verify');
+  res.status(204).end();
+});
+
 router.post('/register', accountLimiter, validate({ body: z.object({ name: text(2, 80, 'Your name'), email, password: newPassword }) }), async (req, res) => {
   const { name, email: address, password } = req.valid.body;
   if (await User.exists({ email: address })) throw new AppError(409, 'An account with this email already exists. Sign in instead.');
   const user = await User.create({ name, email: address, password });
+  await sendLink(user, 'verify');
   await respondSignedIn(res, req, user, 201);
 });
 
@@ -165,10 +225,11 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
-  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
+  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1 } });
   await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, pickupLocation: 1, dropLocation: 1 } });
-  await Product.updateMany({ seller: user._id }, { $set: { isActive: false } });
+  await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });
+  await Photo.deleteMany({ owner: user._id });
   Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, addresses: [], points: 0 });
   user.tokenVersion += 1;
   await user.save();

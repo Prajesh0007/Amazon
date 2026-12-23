@@ -5,6 +5,7 @@ import api from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
 import { day, inr, photoAt, shortId, slotText } from '../lib/format';
+import PhotoPicker from '../components/PhotoPicker';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
@@ -16,7 +17,7 @@ const CATEGORIES = {
   Food: ['Burger', 'Pizza', 'Sushi', 'Indian', 'Italian', 'Mexican', 'Salads', 'Drinks', 'Desserts'],
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
 };
-const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '', choices: '', place: '', maxGuests: '', amenities: '', hasAC: false };
+const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: [], choices: '', place: '', maxGuests: '', amenities: '', hasAC: false };
 /** "Size: Medium, Large +160" on each line, and back. */
 const writeChoices = (choices = []) => choices.map(({ name, values, add }) => `${name}: ${values.map((value, i) => (add?.[i] ? `${value} +${add[i]}` : value)).join(', ')}`).join('\n');
 const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((row) => {
@@ -27,21 +28,21 @@ const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((
 const BUTTONS = { Packed: 'Mark as packed', 'Out for delivery': 'Send out', Delivered: 'Mark as delivered' };
 
 function ListingForm({ product, onClose, onSaved }) {
-  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), images: product.images.join('\n'), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : NEW);
+  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : NEW);
   const isStay = form.serviceType === 'Stay';
   const canWrite = useAppStore((state) => state.health?.aiWriting);
   const bind = (name) => ({ value: form[name] ?? '', onChange: (event) => setForm({ ...form, [name]: event.target.value }), error: save.fields[name] });
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), description: form.description,
-      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
+      images: form.images, brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
       ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
     };
     // Left out when unchanged, so saving a new description cannot bring back stock sold in the meantime.
     if (!product || Number(form.stock) !== product.stock) Object.assign(body, { stock: Number(form.stock), stockWas: product?.stock });
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
-    toast.success(product ? 'Listing saved' : 'Listing published');
+    toast.success(product ? 'Listing saved' : 'Sent to be checked. It goes on sale once approved.');
     onSaved();
     onClose();
   });
@@ -83,14 +84,13 @@ function ListingForm({ product, onClose, onSaved }) {
           {(control) => <textarea {...control} className="input" required minLength={10} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
         </Field>
         {canWrite && <Button small className="justify-self-start sm:col-span-2" busy={write.busy} disabled={form.name.length < 3} onClick={write.run}>Write a draft for me</Button>}
-        <Field className="sm:col-span-2" label="Photo links" hint="One https link per line, up to 6" error={errorOf('images')}>
-          {(control) => <textarea {...control} className="input" required value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} />}
-        </Field>
+        <PhotoPicker label="Photos" value={form.images} onChange={(images) => setForm((old) => ({ ...old, images }))} error={errorOf('images')} />
+        {product && !product.review && <p className="text-soft sm:col-span-2">A new name, description, photo or category is checked again before the listing goes back on sale. Price and stock change at once.</p>}
         {!isStay && <Field className="sm:col-span-2" label="Sizes, colours or extras (optional)" hint="One kind per line, like Size: Medium, Large +160" error={errorOf('choices')}>
           {(control) => <textarea {...control} className="input" value={form.choices} onChange={(e) => setForm({ ...form, choices: e.target.value })} />}
         </Field>}
         {save.error && !Object.keys(save.fields).length && <Notice tone="error" className="sm:col-span-2">{save.error}</Notice>}
-        <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" variant="primary" busy={save.busy}>{product ? 'Save listing' : 'Publish listing'}</Button><Button onClick={onClose}>Cancel</Button></div>
+        <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" variant="primary" busy={save.busy}>{product ? 'Save listing' : 'Send listing'}</Button><Button onClick={onClose}>Cancel</Button></div>
       </form>
     </Dialog>
   );
@@ -188,13 +188,13 @@ export default function SellerDashboard() {
 
       <div key={tab} className="turn-over">
         {tab === 'listings' && (products.data.length === 0
-          ? <Empty title="No listings yet" action={<Button variant="primary" onClick={() => setEditing({})}>Add your first listing</Button>}>Add a name, a price and a photo, and it goes on sale at once.</Empty>
+          ? <Empty title="No listings yet" action={<Button variant="primary" onClick={() => setEditing({})}>Add your first listing</Button>}>Add a name, a price and a photo. We look at it, then it goes on sale.</Empty>
           : (
             <ul className="block-card divide-y">
               {products.data.map((product) => (
                 <li key={product._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
                   <Photo src={photoAt(product.images[0], 140)} className="size-14 rounded-[10px]" />
-                  <div className="min-w-0 flex-1 basis-52"><Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link><p className="text-soft">{serviceById(product.serviceType)?.name}, {product.category}</p></div>
+                  <div className="min-w-0 flex-1 basis-52"><Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link><p className="text-soft">{serviceById(product.serviceType)?.name}, {product.category}</p>{product.review === 'waiting' && <p className="font-semibold">Being checked, not on sale yet</p>}{product.review === 'declined' && <p className="font-semibold text-brick">Not approved.{product.reviewNote && ` ${product.reviewNote}`} Edit it to try again.</p>}</div>
                   <p className="w-24 tabular-nums">{inr(product.price)}</p>
                   <p className={`w-24 tabular-nums ${product.stock === 0 ? 'font-semibold text-brick' : ''}`}>{product.stock === 0 ? 'Sold out' : `${product.stock} left`}</p>
                   <div className="flex gap-2"><Button small onClick={() => setEditing(product)}>Edit<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => setRemoving(product)}>Remove<span className="sr-only"> {product.name}</span></Button></div>

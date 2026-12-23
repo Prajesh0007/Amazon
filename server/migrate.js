@@ -55,6 +55,11 @@ async function migrate() {
     await planned.updateOne({ _id }, { $set: { hours: Booking.hoursOf(scheduledFor) } }).catch((error) => { if (error.code !== 11000) throw error; });
   }
   await mongoose.connection.collection('staynights').updateMany({ endsAt: { $exists: false } }, [{ $set: { endsAt: { $dateFromString: { dateString: '$night' } } } }]);
+  // Approvals that only named a medicine now allow one pack of it.
+  const papers = mongoose.connection.collection('prescriptions');
+  for await (const { _id, medicines } of papers.find({ 'medicines.0': { $type: 'objectId' } }, { projection: { medicines: 1 } })) {
+    await papers.updateOne({ _id }, { $set: { medicines: medicines.map((product) => ({ product, packs: 1, left: 1 })) } });
+  }
   return { people: moved };
 }
 

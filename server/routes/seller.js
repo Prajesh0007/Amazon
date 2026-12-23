@@ -18,7 +18,10 @@ const router = express.Router();
 router.use(protect, requireRole('seller'));
 
 const SOLD = { $nin: ['Cancelled', 'Returned'] };
-const mine = (req) => ({ seller: req.user._id, isActive: true });
+/** On sale, waiting to be looked at, or declined. Removed listings are none of these. */
+const mine = (req) => ({ seller: req.user._id, $or: [{ isActive: true }, { review: { $exists: true } }] });
+// Changing what an item is means another look. Its price, stock and sizes can change freely.
+const LOOKED_AT = ['name', 'description', 'category', 'brand', 'serviceType', 'images', 'place'];
 
 router.get('/summary', async (req, res) => {
   const [listings, soldOut, week, [sales]] = await Promise.all([
@@ -57,7 +60,7 @@ router.get('/products', async (req, res) => res.json(await Product.find(mine(req
 router.post('/products', writeLimiter, validate({ body: listing }), async (req, res) => {
   const { serviceType, place, maxGuests } = req.valid.body;
   if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
-  const product = await Product.create({ ...req.valid.body, seller: req.user._id });
+  const product = await Product.create({ ...req.valid.body, seller: req.user._id, isActive: false, review: 'waiting' });
   res.status(201).json(product);
 });
 
@@ -65,16 +68,19 @@ router.post('/products', writeLimiter, validate({ body: listing }), async (req, 
 router.put('/products/:id', validate({ params: idParam, body: listing.partial().extend({ stockWas: z.number().int().min(0).optional() }) }), async (req, res) => {
   const { stockWas, ...changes } = req.valid.body;
   const own = { _id: req.valid.params.id, ...mine(req) };
+  const before = await Product.findOne(own).lean();
+  if (!before) throw new AppError(404, 'We could not find that listing.');
+  const again = before.review || LOOKED_AT.some((field) => field in changes && JSON.stringify(changes[field] ?? '') !== JSON.stringify(before[field] ?? ''));
+  if (again) Object.assign(changes, { isActive: false, review: 'waiting' });
   // Stock is set only if none was sold since the form was opened, so a sale is never undone.
   const product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes }, { returnDocument: 'after', runValidators: true });
-  if (!product && (await Product.exists(own))) throw new AppError(409, 'Some were sold while you were editing. Close this, open the listing again and set the stock.');
-  if (!product) throw new AppError(404, 'We could not find that listing.');
+  if (!product) throw new AppError(409, 'Some were sold while you were editing. Close this, open the listing again and set the stock.');
   await tellWaiting(product._id);
   res.json(product);
 });
 
 router.delete('/products/:id', validate({ params: idParam }), async (req, res) => {
-  const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: { isActive: false } });
+  const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: { isActive: false }, $unset: { review: 1 } });
   if (!product) throw new AppError(404, 'We could not find that listing.');
   res.status(204).end();
 });

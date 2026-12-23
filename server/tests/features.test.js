@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { app, request, start, stop, person, product, orderBody } = require('./helpers');
+const { app, request, start, stop, person, product, approveListings, orderBody } = require('./helpers');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 const Booking = require('../models/Booking');
@@ -8,6 +8,26 @@ const Refill = require('../models/Refill');
 
 before(start);
 after(stop);
+
+test('a cancelled order that fails half way stays as it was, and sales skip jobs nobody took', async () => {
+  const [user, admin] = [await person('user', { points: 40 }), await person('admin')];
+  const PointsEntry = require('../models/PointsEntry');
+  const Product = require('../models/Product');
+  const milk = await product('Grocery');
+  const { body: order } = await user.post('/api/orders', orderBody([{ product: String(milk._id), qty: 2 }], { usePoints: true }));
+  const real = PointsEntry.create;
+  PointsEntry.create = async () => { throw new Error('the server stopped here'); };
+  assert.equal((await user.post(`/api/orders/${order._id}/cancel`)).status, 500);
+  PointsEntry.create = real;
+  assert.equal((await user.get(`/api/orders/${order._id}`)).body.status, 'Placed');
+  assert.equal((await Product.findById(milk._id).lean()).stock, milk.stock - 2);
+  assert.equal((await user.post(`/api/orders/${order._id}/cancel`)).status, 200);
+  assert.equal((await Product.findById(milk._id).lean()).stock, milk.stock);
+
+  const before = (await admin.get('/api/admin/stats')).body;
+  await Booking.create({ user: user.id, service: milk._id, serviceName: 'Tap repair', bookingType: 'HomeService', status: 'Pending', totalPrice: 249 });
+  assert.equal((await admin.get('/api/admin/stats')).body.revenue, before.revenue);
+});
 
 const line = (p, qty = 1, choice) => ({ product: String(p._id), qty, choice });
 const news = async (who) => (await who.get('/api/notices')).body;
@@ -118,6 +138,7 @@ test('people hear about their orders, privately', async () => {
 test('those who asked are told once when an item is back', async () => {
   const [seller, buyer] = [await person('seller'), await person()];
   const { body: mug } = await seller.post('/api/seller/products', { name: 'Blue mug', description: 'A stoneware mug, glazed in blue.', price: 450, category: 'Home', images: ['https://images.example.com/mug.jpg'], stock: 0 });
+  await approveListings();
   assert.equal((await buyer.post(`/api/products/${mug._id}/waiting`)).status, 204);
   assert.equal(JSON.stringify((await request(app).get(`/api/products/${mug._id}`)).body).includes(buyer.id), false, 'who is waiting stays private');
   await seller.put(`/api/seller/products/${mug._id}`, { stock: 4 });
@@ -232,6 +253,7 @@ test('the address book holds five, and saved items remember their price', async 
 test('a seller sees open questions about their own items, and the asker hears back', async () => {
   const [seller, other, buyer] = [await person('seller'), await person('seller'), await person()];
   const { body: mug } = await seller.post('/api/seller/products', { name: 'Green mug', description: 'A stoneware mug, glazed in green.', price: 450, category: 'Home', images: ['https://images.example.com/mug.jpg'], stock: 3 });
+  await approveListings();
   const { body: question } = await buyer.post(`/api/products/${mug._id}/questions`, { question: 'Is it dishwasher safe?' });
   assert.equal((await seller.get('/api/seller/questions')).body[0].product.name, 'Green mug');
   assert.equal((await other.get('/api/seller/questions')).body.length, 0);

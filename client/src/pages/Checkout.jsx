@@ -136,7 +136,7 @@ export default function Checkout() {
             <Skeleton className="h-36" />
           )}
           {quote.data && !slot && <p className="font-semibold">Arrives {arrival(quote.data.eta)}</p>}
-          {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
+          {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription that covers this many packs. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
           {place.error && <Notice tone="error">{place.error}</Notice>}
           <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing)}>Place order</Button>
         </aside>

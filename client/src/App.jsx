@@ -7,7 +7,7 @@ import { turnBetween } from './lib/turn';
 import useAuthStore from './store/useAuthStore';
 import Home from './pages/Home';
 
-const ROLE_NAMES = { admin: 'admins', seller: 'approved sellers', captain: 'approved captains' };
+const ROLE_NAMES = { admin: 'admins', seller: 'approved sellers', captain: 'approved captains', pharmacist: 'pharmacists' };
 
 /**
  * Decides what to show, not what is allowed: the server checks the role again on every request.
@@ -45,6 +45,9 @@ const router = createBrowserRouter([{
       { index: true, element: <Home /> },
       page('login', () => import('./pages/Auth')),
       page('register', () => import('./pages/Auth'), { register: true }),
+      page('forgot', () => import('./pages/EmailLink'), { kind: 'forgot' }),
+      page('reset', () => import('./pages/EmailLink'), { kind: 'reset' }),
+      page('verify', () => import('./pages/EmailLink'), { kind: 'verify' }),
       page('product/:id', () => import('./pages/ProductDetails')),
       page('search', () => import('./pages/Search')),
       page('cart', () => import('./pages/Cart')),
@@ -63,6 +66,7 @@ const router = createBrowserRouter([{
       guarded('profile', () => import('./pages/Profile')),
       guarded('help', () => import('./pages/Help')),
       guarded('partner', () => import('./pages/Partner')),
+      guarded('pharmacy-desk', () => import('./pages/PharmacyDesk'), 'pharmacist'),
       guarded('admin', () => import('./pages/Admin'), 'admin'),
       guarded('seller', () => import('./pages/SellerDashboard'), 'seller'),
       guarded('captain-dashboard', () => import('./pages/CaptainDashboard'), 'captain'),

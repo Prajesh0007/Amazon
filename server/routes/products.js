@@ -41,7 +41,8 @@ const listQuery = z.object({
   limit: optional(z.coerce.number().int().min(1).max(48)),
 });
 
-const imageUrl = z.url({ protocol: /^https$/, error: 'Use an image address that starts with https://' }).max(500);
+// A picture uploaded here, or one from another website.
+const imageUrl = z.union([z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/), z.url({ protocol: /^https$/ }).max(500)], { error: 'Add a picture, or an address that starts with https://' });
 
 const productBody = z.object({
   name: text(3, 160, 'The name'),
