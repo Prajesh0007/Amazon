@@ -5,6 +5,7 @@ import { BarList, DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Photo, Status, Tabs } from '../components/ui';
 import { day, dayAndTime, inr, photoAt, plural, shortId } from '../lib/format';
 import Conversation from '../components/Conversation';
+import { Kitchens, Payouts } from '../components/AdminMoney';
 import PrescriptionChecks from '../components/PrescriptionChecks';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
@@ -234,7 +235,7 @@ function Offers() {
   );
 }
 
-const ACTIONS = { 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+const ACTIONS = { 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');
@@ -255,7 +256,7 @@ export default function Admin() {
   return (
     <div className="wrap py-8">
       <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
-      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['listings', 'Listings', stats.data?.pendingListings], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['people', 'People'], ['history', 'History']]} />
+      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['listings', 'Listings', stats.data?.pendingListings], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['kitchens', 'Kitchens'], ['payouts', 'Payouts'], ['people', 'People'], ['history', 'History']]} />
       <div key={tab} className="turn-over">
         {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
         {tab === 'orders' && <Orders onChange={stats.reload} />}
@@ -264,6 +265,8 @@ export default function Admin() {
         {tab === 'listings' && <Listings onChange={stats.reload} />}
         {tab === 'help' && <HelpDesk />}
         {tab === 'offers' && <Offers />}
+        {tab === 'kitchens' && <Kitchens />}
+        {tab === 'payouts' && <Payouts />}
         {tab === 'people' && <People />}
         {tab === 'history' && <History />}
       </div>

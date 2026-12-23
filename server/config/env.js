@@ -40,6 +40,7 @@ module.exports = {
   mailFrom: process.env.MAIL_FROM || '',
   // Links in emails use this and never the address of the request, which a visitor could fake.
   siteUrl: (process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5173')).replace(/\/$/, ''),
+  cronSecret: process.env.CRON_SECRET || '', // Vercel sends it with the daily job.
   ollamaUrl: process.env.OLLAMA_BASE_URL || '',
   ollamaModel: process.env.OLLAMA_MODEL || 'qwen2.5',
 };

@@ -4,6 +4,7 @@ const Review = require('../models/Review');
 const Question = require('../models/Question');
 const Order = require('../models/Order');
 const StockAlert = require('../models/StockAlert');
+const Photo = require('../models/Photo');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
 const { isConnected } = require('../config/db');
@@ -130,6 +131,9 @@ router.get('/:id/together', validate({ params: idParam }), async (req, res) => {
   return res.json(found.filter((product) => product?.stock > 0));
 });
 
+/** What to buy instead of something that is sold out. */
+router.get('/:id/swaps', validate({ params: idParam }), async (req, res) => res.json(await catalogue.swapsFor(req.valid.params.id)));
+
 /** "Tell me when it is back." */
 router.post('/:id/waiting', requireDb, protect, writeLimiter, validate({ params: idParam }), async (req, res) => {
   const alert = { product: req.valid.params.id, user: req.user._id };
@@ -143,7 +147,7 @@ router.get('/:id/reviews', validate({ params: idParam }), async (req, res) => {
   if (!isConnected()) return res.json({ reviews: [], breakdown, total: 0 });
   const product = Product.base.Types.ObjectId.createFromHexString(req.valid.params.id);
   const [reviews, counts] = await Promise.all([
-    Review.find({ product }).sort({ createdAt: -1 }).limit(30).select('user rating comment isVerified createdAt').populate('user', 'name -_id').lean(),
+    Review.find({ product }).sort({ createdAt: -1 }).limit(30).select('user rating comment photos isVerified createdAt').populate('user', 'name -_id').lean(),
     Review.aggregate([{ $match: { product } }, { $group: { _id: '$rating', count: { $sum: 1 } } }]),
   ]);
   counts.forEach(({ _id, count }) => {
@@ -157,7 +161,7 @@ router.post(
   requireDb,
   protect,
   writeLimiter,
-  validate({ params: idParam, body: z.object({ rating: z.coerce.number().int().min(1, 'Choose from 1 to 5 stars.').max(5), comment: text(5, 2000, 'Your review') }) }),
+  validate({ params: idParam, body: z.object({ rating: z.coerce.number().int().min(1, 'Choose from 1 to 5 stars.').max(5), comment: text(5, 2000, 'Your review'), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]) }) }),
   async (req, res) => {
     const { id } = req.valid.params;
     const product = await Product.findOne({ _id: id, isActive: true });
@@ -165,6 +169,11 @@ router.post(
     if (String(product.seller) === String(req.user._id)) throw new AppError(403, 'You cannot review your own product.');
 
     const isVerified = Boolean(await Order.exists({ user: req.user._id, status: 'Delivered', 'orderItems.product': id }));
+    const { photos } = req.valid.body;
+    if (photos.length) {
+      if (!isVerified) throw new AppError(403, 'You can add photos once this item has been delivered to you.');
+      if ((await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
+    }
     await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, isVerified } }, { upsert: true });
 
     const [stats] = await Review.aggregate([{ $match: { product: product._id } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);

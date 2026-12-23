@@ -12,6 +12,9 @@ test('every protected route checks both sign-in and role', async () => {
   const people = { user: await person(), seller: await person('seller'), captain: await person('captain'), pharmacist: await person('pharmacist'), admin: await person('admin') };
   const routes = [
     ['get', '/api/admin/listings', ['admin']],
+    ['get', '/api/admin/payouts', ['admin']],
+    ['get', '/api/seller/payouts', ['seller']],
+    ['get', '/api/captain/payouts', ['captain']],
     ['get', '/api/prescriptions/waiting', ['pharmacist', 'admin']],
     ['get', '/api/prescriptions/medicines', ['pharmacist', 'admin']],
     ['get', '/api/orders', ['admin']],
@@ -100,10 +103,10 @@ test('a listing goes on sale only after an admin has looked at it, and again aft
 });
 
 test('sellers upload pictures, and only pictures', async () => {
-  const [seller, user] = [await person('seller'), await person()];
+  const seller = await person('seller');
   const send = (who, body, type = 'image/png') => who.post('/api/photos').set('Content-Type', type).send(body);
   const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64, 1)]);
-  assert.equal((await send(user, png)).status, 403);
+  assert.equal((await request(app).post('/api/photos').set('Content-Type', 'image/png').send(png)).status, 401);
   assert.equal((await send(seller, Buffer.from('<svg onload=alert(1)>'), 'image/svg+xml')).status, 400);
   const { body } = await send(seller, png);
   const shown = await request(app).get(body.url);

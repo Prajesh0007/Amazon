@@ -8,7 +8,8 @@ import { useTitle } from '../lib/hooks';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import { SaveAsList } from '../components/Lists';
-import { linePrice } from '../lib/price';
+import { linePrice, stockOf } from '../lib/price';
+import Swaps from '../components/Swaps';
 import useCartStore, { sumItems } from '../store/useCartStore';
 import useProductStore from '../store/useProductStore';
 import Scene from '../three/Scene';
@@ -57,6 +58,7 @@ export default function Cart() {
                     </div>
                     <div className="col-start-2 sm:col-start-auto"><AddToCart product={product} choice={choice} small /></div>
                     <p className="col-start-2 font-semibold text-lg tabular-nums sm:col-start-auto sm:text-right">{inr(linePrice({ product, choice }) * qty)}</p>
+                    {stockOf(product, choice) === 0 && <div className="col-span-full"><p className="mb-2 font-semibold text-brick">Sold out since you added it.</p>{id === 'Grocery' && <Swaps product={product} choice={choice} qty={qty} />}</div>}
                   </li>
                 ))}
               </ul>

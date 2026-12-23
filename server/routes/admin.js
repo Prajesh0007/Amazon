@@ -8,10 +8,13 @@ const RoleApplication = require('../models/RoleApplication');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
 const Offer = require('../models/Offer');
+const Business = require('../models/Business');
+const Payout = require('../models/Payout');
+const { weekOf, mondayOf, isReady } = require('../services/payouts');
 const { endAllSessions } = require('../utils/tokens');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { notify, tellWaiting } = require('../services/notices');
-const { validate, z, text, idParam } = require('../middleware/validate');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -121,6 +124,38 @@ router.patch('/listings/:id', validate({ params: idParam, body: z.object({ appro
   await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
   if (approve) await tellWaiting(listing._id);
   res.json(listing);
+});
+
+/** When a kitchen cooks. */
+router.patch('/kitchens/:id', validate({ params: idParam, body: z.object({ opens: z.number().int().min(0).max(23), closes: z.number().int().min(1).max(24) }).refine((v) => v.opens < v.closes, 'It has to close after it opens.') }), async (req, res) => {
+  const kitchen = await Business.findOneAndUpdate({ _id: req.valid.params.id, businessType: 'Restaurant' }, { $set: { hours: req.valid.body } }, { returnDocument: 'after' });
+  if (!kitchen) throw new AppError(404, 'We could not find that kitchen.');
+  await audit(req, 'kitchen.hours', kitchen._id, `${kitchen.name}: ${kitchen.hours.opens} to ${kitchen.hours.closes}`);
+  res.json(kitchen);
+});
+
+const payoutKey = z.object({ kind: z.enum(['seller', 'captain']), week: z.iso.date() });
+/** Everyone with something to settle for one finished week. */
+router.get('/payouts', validate({ query: z.object({ back: z.coerce.number().int().min(2).max(12).default(2) }) }), async (req, res) => {
+  const week = mondayOf(req.valid.query.back);
+  const settled = await Payout.find({ week }).lean();
+  const rows = (await Promise.all(['seller', 'captain'].map(async (kind) => (await weekOf(kind, week)).map((row) => ({ ...row, kind }))))).flat();
+  const people = new Map((await User.find({ _id: { $in: rows.map((row) => row.person) } }).select('name email').lean()).map((p) => [String(p._id), p]));
+  res.json({ week, rows: rows.map((row) => {
+    const done = settled.find((other) => other.kind === row.kind && String(other.person) === String(row.person));
+    return { ...row, amount: done?.amount ?? row.amount, settled: Boolean(done), person: people.get(String(row.person)) };
+  }) });
+});
+
+router.post('/payouts', validate({ body: payoutKey.extend({ person: objectId }) }), async (req, res) => {
+  const { kind, week, person } = req.valid.body;
+  if (new Date(week).getUTCDay() !== 1 || !isReady(week)) throw new AppError(400, 'That week is not finished yet, or things from it can still be returned.');
+  const [row] = await weekOf(kind, week, new User.base.Types.ObjectId(person));
+  if (!row) throw new AppError(404, 'There is nothing to settle for that week.');
+  await Payout.create({ person, kind, week, amount: row.amount, settledBy: req.user._id }).catch((error) => { throw error.code === 11000 ? new AppError(409, 'That week is already settled.') : error; });
+  await audit(req, 'payout.settle', person, `${kind}, week of ${week}: ${row.amount}`);
+  await notify(person, `Your week of ${week} is settled.`, kind === 'seller' ? '/seller' : '/captain-dashboard');
+  res.status(201).json({ amount: row.amount });
 });
 
 const offerBody = z.object({

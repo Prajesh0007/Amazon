@@ -22,6 +22,8 @@ const productSchema = new mongoose.Schema({
   serviceType: { type: String, enum: SERVICE_TYPES, default: 'Shopping' },
   // Sizes, colours, spice: [{ name: 'Size', values: ['Regular', 'Large'], add: [0, 120] }]. They share one stock count.
   choices: { type: [{ _id: false, name: String, values: [String], add: { type: [Number], default: undefined } }], default: undefined },
+  // Stock of each combination, like 'M, Navy', when a seller counts them apart. `stock` is then their sum.
+  variants: { type: [{ _id: false, choice: String, stock: { type: Number, min: 0 } }], default: undefined },
   needsPrescription: { type: Boolean },
   // A seller's listing is off sale until an admin has looked at it. Empty once approved.
   review: { type: String, enum: ['waiting', 'declined'] },
@@ -38,6 +40,8 @@ const productSchema = new mongoose.Schema({
   place: { type: String },
   maxGuests: { type: Number },
   hasAC: { type: Boolean },
+  cancelDays: { type: Number, min: 0, max: 14 }, // A stay can be cancelled until this many days before check-in.
+  blocked: { type: [String], default: undefined }, // Nights the host keeps free, YYYY-MM-DD.
   perKm: { type: Number, min: 0 },
 }, { timestamps: true });
 

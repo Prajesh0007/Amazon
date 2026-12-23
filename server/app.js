@@ -1,7 +1,9 @@
 const express = require('express');
 const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
+const crypto = require('crypto');
 const env = require('./config/env');
+const { runRepeats } = require('./services/repeats');
 const mail = require('./services/mail');
 const { connectDB, isConnected, dbProblem } = require('./config/db');
 const llm = require('./services/ollamaService');
@@ -47,6 +49,15 @@ app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
 app.use('/api/notices', requireDb, require('./routes/notices'));
 app.use('/api/refills', requireDb, require('./routes/refills'));
+app.use('/api/groups', requireDb, require('./routes/groups'));
+app.use('/api/repeats', requireDb, require('./routes/repeats'));
+// Called once a day by Vercel, which proves itself with a secret nobody else has.
+app.get('/api/jobs/daily', requireDb, async (req, res) => {
+  const given = Buffer.from(req.get('authorization') || '');
+  const wanted = Buffer.from(`Bearer ${env.cronSecret}`);
+  if (!env.cronSecret || given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return res.status(401).json({ message: 'Not allowed.' });
+  return res.json({ weeklyOrders: await runRepeats() });
+});
 app.use('/api/photos', requireDb, require('./routes/photos'));
 app.use('/api/prescriptions', requireDb, require('./routes/prescriptions'));
 app.use('/api/doses', requireDb, require('./routes/doses'));

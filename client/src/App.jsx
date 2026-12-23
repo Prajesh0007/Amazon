@@ -64,6 +64,7 @@ const router = createBrowserRouter([{
       guarded('orders/:id', () => import('./pages/OrderDetails')),
       guarded('consumer-hub', () => import('./pages/ConsumerHub')),
       guarded('profile', () => import('./pages/Profile')),
+      guarded('group/:code', () => import('./pages/GroupOrder')),
       guarded('help', () => import('./pages/Help')),
       guarded('partner', () => import('./pages/Partner')),
       guarded('pharmacy-desk', () => import('./pages/PharmacyDesk'), 'pharmacist'),

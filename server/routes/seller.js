@@ -8,11 +8,33 @@ const { writeLimiter } = require('../middleware/security');
 const { productBody } = require('./products');
 const Booking = require('../models/Booking');
 const Question = require('../models/Question');
+const { nightList } = require('../services/pricing');
+const { statement } = require('../services/payouts');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { tellWaiting } = require('../services/notices');
 
 // Medicines are sold only by the town's own pharmacy, where the prescription rule is set.
-const listing = productBody.extend({ serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Stay'], { error: 'Choose one of the shops sellers can use.' }).optional() });
+const listing = productBody.extend({ serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Stay'], { error: 'Choose one of the shops sellers can use.' }).optional(),
+  stock: productBody.shape.stock.optional(), // Not needed when each combination has its own.
+  variants: z.array(z.object({ choice: z.string().trim().min(1).max(80), stock: z.number().int().min(0).max(100_000) })).max(40, 'Count up to 40 combinations apart.').optional(),
+  cancelDays: z.number().int().min(0).max(14).optional(),
+});
+
+/** Every way to combine the choices, written as orders write them: "M, Navy". */
+const combine = (choices) => choices.reduce((all, { values }) => all.flatMap((start) => values.map((value) => (start ? `${start}, ${value}` : value))), ['']);
+/** With stock for each combination, the total follows from it. */
+const countApart = (body, before) => {
+  if (!body.variants) {
+    if (!before && body.stock === undefined) throw new AppError(400, 'Enter how many you have.');
+    if (before?.variants && body.stock !== undefined && !body.choices) throw new AppError(400, 'Set the stock of each combination instead.');
+    return body.choices && before?.variants ? { variants: 1 } : undefined;
+  }
+  const wanted = combine(body.choices || before?.choices || []);
+  const given = new Set(body.variants.map(({ choice }) => choice));
+  if (given.size !== body.variants.length || given.size !== wanted.length || !wanted.every((choice) => given.has(choice))) throw new AppError(400, 'Give the stock of every combination once.');
+  body.stock = body.variants.reduce((sum, { stock }) => sum + stock, 0);
+  return undefined;
+};
 
 const router = express.Router();
 router.use(protect, requireRole('seller'));
@@ -60,6 +82,7 @@ router.get('/products', async (req, res) => res.json(await Product.find(mine(req
 router.post('/products', writeLimiter, validate({ body: listing }), async (req, res) => {
   const { serviceType, place, maxGuests } = req.valid.body;
   if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
+  countApart(req.valid.body);
   const product = await Product.create({ ...req.valid.body, seller: req.user._id, isActive: false, review: 'waiting' });
   res.status(201).json(product);
 });
@@ -71,9 +94,10 @@ router.put('/products/:id', validate({ params: idParam, body: listing.partial().
   const before = await Product.findOne(own).lean();
   if (!before) throw new AppError(404, 'We could not find that listing.');
   const again = before.review || LOOKED_AT.some((field) => field in changes && JSON.stringify(changes[field] ?? '') !== JSON.stringify(before[field] ?? ''));
+  const drop = countApart(changes, before);
   if (again) Object.assign(changes, { isActive: false, review: 'waiting' });
   // Stock is set only if none was sold since the form was opened, so a sale is never undone.
-  const product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes }, { returnDocument: 'after', runValidators: true });
+  const product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes, ...(drop && { $unset: drop }) }, { returnDocument: 'after', runValidators: true });
   if (!product) throw new AppError(409, 'Some were sold while you were editing. Close this, open the listing again and set the stock.');
   await tellWaiting(product._id);
   res.json(product);
@@ -109,5 +133,22 @@ router.get('/orders', async (req, res) => {
     }),
   );
 });
+
+/** Nights a host keeps free. Guests who have already booked them still come. */
+router.put('/products/:id/blocked', validate({ params: idParam, body: z.object({ from: z.iso.date(), to: z.iso.date(), blocked: z.boolean() }) }), async (req, res) => {
+  const { from, to, blocked } = req.valid.body;
+  const count = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  if (count < 1 || count > 90) throw new AppError(400, 'Choose between 1 and 90 nights.');
+  const stay = await Product.findOne({ _id: req.valid.params.id, ...mine(req), serviceType: 'Stay' }).select('blocked').lean();
+  if (!stay) throw new AppError(404, 'We could not find that place.');
+  const nights = nightList(new Date(from), count);
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const kept = (stay.blocked || []).filter((night) => night >= today && !nights.includes(night));
+  const next = [...kept, ...(blocked ? nights : [])].sort();
+  await Product.updateOne({ _id: stay._id }, next.length ? { $set: { blocked: next } } : { $unset: { blocked: 1 } });
+  res.json({ blocked: next });
+});
+
+router.get('/payouts', async (req, res) => res.json(await statement('seller', req.user._id)));
 
 module.exports = router;

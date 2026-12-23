@@ -15,11 +15,11 @@ const { PRODUCTS, BUSINESSES, OFFERS } = require('./data/catalog');
 
 const upsertAll = (Model, docs) =>
   Model.bulkWrite(
-    docs.map(({ _id, rating, numReviews, stock, ...fields }) => ({
+    docs.map(({ _id, rating, numReviews, stock, hours, ...fields }) => ({
       updateOne: {
         filter: { _id: new mongoose.Types.ObjectId(_id) },
-        // Ratings and stock change through real use, so they are only set the first time.
-        update: { $set: fields, $setOnInsert: { ...(rating !== undefined && { rating, numReviews }), ...(stock !== undefined && { stock }) } },
+        // Ratings, stock and opening hours change through real use, so they are only set the first time.
+        update: { $set: fields, $setOnInsert: { ...(rating !== undefined && { rating, numReviews }), ...(stock !== undefined && { stock }), ...(hours && { hours }) } },
         upsert: true,
       },
     })),

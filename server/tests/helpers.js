@@ -19,12 +19,14 @@ const app = require('../app');
 const { connectDB } = require('../config/db');
 const seed = require('../seed');
 const User = require('../models/User');
+const Business = require('../models/Business');
 const Product = require('../models/Product');
 const { isDeal } = require('../services/pricing');
 
 const start = async () => {
   if (!(await connectDB())) throw new Error(`No test database at ${base.host}. See the README.`);
   await seed();
+  await Business.updateMany({}, { $unset: { hours: 1 } }); // So tests that order food pass at any hour of the day.
 };
 
 const stop = async () => {

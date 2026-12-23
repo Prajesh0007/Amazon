@@ -11,6 +11,7 @@ const PointsEntry = require('./models/PointsEntry');
 const Product = require('./models/Product');
 const Booking = require('./models/Booking');
 const StayNight = require('./models/StayNight');
+const { BUSINESSES } = require('./data/catalog');
 
 const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
 const addOnce = (filter, fields) => ({ updateOne: { filter, update: { $setOnInsert: { ...fields, ...stamp() } }, upsert: true, timestamps: false } });
@@ -60,6 +61,8 @@ async function migrate() {
   for await (const { _id, medicines } of papers.find({ 'medicines.0': { $type: 'objectId' } }, { projection: { medicines: 1 } })) {
     await papers.updateOne({ _id }, { $set: { medicines: medicines.map((product) => ({ product, packs: 1, left: 1 })) } });
   }
+  // The two kitchens that were always open get their hours, unless someone has already set them.
+  await Promise.all(BUSINESSES.filter((b) => b.hours).map((b) => mongoose.connection.collection('businesses').updateOne({ _id: new mongoose.Types.ObjectId(b._id), hours: { $exists: false } }, { $set: { hours: b.hours } })));
   return { people: moved };
 }
 

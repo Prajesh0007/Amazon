@@ -6,6 +6,7 @@ import { DailySales, Figures } from '../components/charts';
 import RideMap from '../components/RideMap';
 import { Button, Empty, Field, Loading, Notice, PageHead, Status } from '../components/ui';
 import { dayAndTime, inr } from '../lib/format';
+import Statement from '../components/Statement';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import Scene from '../three/Scene';
 
@@ -66,6 +67,29 @@ function CurrentJob({ job, onChange }) {
   );
 }
 
+/** Shares where they wait, so rides close by come to them first. Off until they ask, and off again when they leave the page. */
+function useWaitingPlace(onDuty, onSent) {
+  const [on, setOn] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const active = on && onDuty;
+  useEffect(() => {
+    if (!active) return undefined;
+    const send = () => navigator.geolocation.getCurrentPosition(
+      ({ coords }) => api.put('/captain/place', { place: { lat: coords.latitude, lng: coords.longitude } }).then(onSent).catch(() => {}),
+      () => setProblem('Your phone did not share its location. Check its settings.'),
+      { timeout: 10_000 },
+    );
+    send();
+    const timer = setInterval(send, 5 * 60_000);
+    return () => {
+      clearInterval(timer);
+      api.put('/captain/place', { place: null }).catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+  return { on, problem: active ? problem : null, toggle: () => { setProblem(null); setOn(!on); } };
+}
+
 export default function CaptainDashboard() {
   useTitle('Captain desk');
   const summary = useApi('/captain/summary');
@@ -77,6 +101,8 @@ export default function CaptainDashboard() {
     jobs.reload();
   };
   useInterval(jobs.reload, onDuty ? 10000 : null);
+  const payouts = useApi('/captain/payouts');
+  const waiting = useWaitingPlace(onDuty, jobs.reload);
 
   const duty = useAction(async () => {
     await api.put('/captain/duty', { onDuty: !onDuty });
@@ -111,6 +137,8 @@ export default function CaptainDashboard() {
 
       <section className="mt-8">
         <h2 className="mb-3 text-3xl">Open jobs</h2>
+        {onDuty && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
+        {waiting.problem && <Notice tone="error" className="mb-4">{waiting.problem}</Notice>}
         {!onDuty && <Empty title="Off duty" picture={<Scene scene="vehicle" id="Auto" className="h-44 w-72 max-w-full" />}>Go on duty to see rides and home visits near you.</Empty>}
         {onDuty && open.length === 0 && <Empty title="No jobs right now" picture={<Scene scene="vehicle" id="Sedan" className="h-44 w-72 max-w-full" />}>Keep this page open. It checks again every 10 seconds.</Empty>}
         <ul className="roll grid gap-4 md:grid-cols-2">
@@ -119,13 +147,18 @@ export default function CaptainDashboard() {
               <div className="min-w-0 flex-1 basis-56">
                 <h3 className="text-xl">{job.serviceName}</h3>
                 {job.askedForYou && <p className="font-semibold text-hue">They asked for you</p>}
-                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
+                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{job.from} to {job.to}, {job.distanceKm} km{job.awayKm !== undefined && <strong className="block text-ink">{job.awayKm} km from you</strong>}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
                 <p className="mt-1 font-semibold text-2xl tabular-nums">{inr(job.payout)}</p>
               </div>
               <Button busy={taking === job._id} disabled={Boolean(taking)} onClick={() => accept(job)}>Accept<span className="sr-only"> {job.serviceName}</span></Button>
             </li>
           ))}
         </ul>
+      </section>
+      <section className="mt-8">
+        <h2 className="mb-1 text-3xl">Your weeks</h2>
+        <p className="mb-3 text-soft">You keep the cash customers pay you and hand over the town's fifth of it.</p>
+        {payouts.data && <Statement weeks={payouts.data} />}
       </section>
     </div>
   );

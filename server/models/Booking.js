@@ -23,7 +23,10 @@ const bookingSchema = new mongoose.Schema({
   dates: { checkIn: Date, checkOut: Date },
   nights: { type: Number },
   guests: { type: Number },
+  cancelBy: { type: Date }, // The last moment a stay can be cancelled, as it was when booked.
   later: { type: Boolean, default: false },
+  near: { type: [mongoose.Schema.Types.ObjectId], default: undefined }, // Captains close by, who see a ride first.
+  nearUntil: { type: Date },
   pin: { type: String }, // The passenger tells it to the captain, so nobody gets into the wrong car.
   captainAt: { lat: Number, lng: Number, at: Date }, // Only while the captain is on the way or driving.
   prefer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Offered to this captain first.

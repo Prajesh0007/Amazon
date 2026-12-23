@@ -52,8 +52,8 @@ const PHOTOS = {
 
 const BUSINESSES = [
   { name: 'Harbour Goods', businessType: 'Warehouse', tags: ['Electronics', 'Fashion', 'Sports'], area: 'Lower Parel', avgDeliveryTime: '1 to 2 days' },
-  { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
-  { name: 'Matunga Mess', businessType: 'Restaurant', tags: ['Indian', 'Thali', 'Dosa'], area: 'Matunga', avgCostForTwo: 450, avgDeliveryTime: '30 mins' },
+  { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', hours: { opens: 10, closes: 23 }, avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
+  { name: 'Matunga Mess', businessType: 'Restaurant', tags: ['Indian', 'Thali', 'Dosa'], area: 'Matunga', hours: { opens: 7, closes: 22 }, avgCostForTwo: 450, avgDeliveryTime: '30 mins' },
   { name: 'Crawford Greens', businessType: 'GroceryStore', tags: ['Fruit', 'Vegetables', 'Dairy'], area: 'Fort', avgDeliveryTime: '12 mins' },
   { name: 'Lotus Pharmacy', businessType: 'Pharmacy', tags: ['Medicine', 'Personal care'], area: 'Dadar', avgDeliveryTime: '30 mins' },
   { name: 'Konkan Stays', businessType: 'Stay', tags: ['Villas', 'Resorts', 'Cabins'], area: 'Alibaug' },
@@ -65,6 +65,7 @@ const BUSINESSES = [
   businessType: b.businessType,
   tags: b.tags,
   avgCostForTwo: b.avgCostForTwo,
+  ...(b.hours && { hours: b.hours }),
   avgDeliveryTime: b.avgDeliveryTime,
   isVerified: true,
   rating: 0,

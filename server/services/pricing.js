@@ -3,6 +3,7 @@ const FREE_DELIVERY_FROM = 1000;
 const DELIVERY_FEE = 150;
 const TAX_RATE = 0.18;
 const MAX_TIP = 500;
+const CAPTAIN_SHARE = 0.8;
 const GIFT_FEE = 40;
 
 const IST = 5.5 * 3_600_000;
@@ -55,4 +56,7 @@ const nightList = (checkIn, nights) =>
 
 const stayTotal = (product, nights) => Math.round(product.price * nights * (1 + TAX_RATE));
 
-module.exports = { isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal, MAX_TIP, FREE_DELIVERY_FROM, DELIVERY_FEE, TAX_RATE };
+/** How many are left of this product, or of this exact choice when a seller counts them apart. */
+const stockOf = ({ stock, variants }, choice) => (variants ? variants.find((v) => v.choice === choice)?.stock || 0 : stock);
+
+module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal, MAX_TIP, FREE_DELIVERY_FROM, DELIVERY_FEE, TAX_RATE };

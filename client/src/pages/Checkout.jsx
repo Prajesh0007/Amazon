@@ -13,8 +13,8 @@ import useCartStore, { toLines } from '../store/useCartStore';
 const TIPS = [0, 20, 50, 100];
 
 /** Asks the server what this costs. The total on screen is the total that will be charged. */
-function useQuote(items, tip, code, gift, usePoints) {
-  const key = items.length ? JSON.stringify({ items: toLines(items), tip, code: code || undefined, gift, usePoints }) : '';
+function useQuote(items, tip, code, gift, usePoints, slot) {
+  const key = items.length ? JSON.stringify({ items: toLines(items), tip, code: code || undefined, gift, usePoints, slot: slot || undefined }) : '';
   const [state, setState] = useState({ key: '', data: null, error: null, product: null });
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -36,6 +36,7 @@ export default function Checkout() {
   const items = useCartStore((state) => state.items);
   const [address, setAddress] = useState(user.address || { address: '', city: '', postalCode: '' });
   const [remember, setRemember] = useState(!user.address);
+  const [slot, setSlot] = useState('');
   const [tip, setTip] = useState(0);
   const [placed, setPlaced] = useState(false); // The cart is emptied while the page is still turning.
   // One key per checkout. Pressing the button twice, or retrying after a lost connection, cannot order twice.
@@ -43,12 +44,11 @@ export default function Checkout() {
   const { code, setCode } = useCartStore();
   const [typed, setTyped] = useState(code);
   const apply = () => setCode(typed.trim().toUpperCase());
-  const [slot, setSlot] = useState('');
   const [note, setNote] = useState('');
   const slots = useApi('/orders/slots');
   const [gift, setGift] = useState(null); // The message, or null when it is not a gift.
   const [usePoints, setUsePoints] = useState(false);
-  const quote = useQuote(items, tip, code, gift !== null, usePoints);
+  const quote = useQuote(items, tip, code, gift !== null, usePoints, slot);
   const hasFood = items.some(({ product }) => product.serviceType === 'Food');
   const book = [user.address && { ...user.address, label: 'Usual' }, ...(user.addresses || [])].filter(Boolean);
 
@@ -136,9 +136,10 @@ export default function Checkout() {
             <Skeleton className="h-36" />
           )}
           {quote.data && !slot && <p className="font-semibold">Arrives {arrival(quote.data.eta)}</p>}
+          {quote.data?.closed && <Notice tone="error">{quote.data.closed}</Notice>}
           {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription that covers this many packs. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
           {place.error && <Notice tone="error">{place.error}</Notice>}
-          <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing)}>Place order</Button>
+          <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing || quote.data.closed)}>Place order</Button>
         </aside>
       </form>
     </div>

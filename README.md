@@ -108,6 +108,11 @@ most six and they are always read together.
 - A captain cannot hold two planned jobs less than two hours apart.
 - Prescription photos are only sent to their owner and to admins, and are deleted after 180 days.
 - A ride starts only with the passenger's PIN. The captain's place is shown only during the job.
+- Sizes and colours can each have their own stock. A size that is sold out cannot be ordered, even if others are left.
+- A closed kitchen takes orders only for a delivery time when it is open.
+- A stay can be cancelled until the time its host chose. Hosts can keep nights free.
+- Captains who share where they wait see rides within 5 km a minute before the others.
+- A week is settled once, after the week when things could still be returned. This is a record: no money moves.
 - Points pay for up to half of an order, and are given once it is delivered. A return takes them back, even if spent.
 - An offer code works once per person, and the total on screen is the total charged.
 - Sign-in, sign-up and writing have request limits, kept in the database so they hold across server instances.
@@ -137,6 +142,11 @@ Set `TEST_MONGO_URI` to use another address. GitHub runs all of this on every pu
 
 After an update that changes the database, run `npm run seed` with the same connection string.
 `server/.env.example` lists the optional settings.
+
+### Weekly groceries
+
+Vercel calls `/api/jobs/daily` every morning at 7 in India and proves itself with `CRON_SECRET`. Set one, or weekly orders are
+never placed. The job can run twice without ordering twice.
 
 ### Emails
 
