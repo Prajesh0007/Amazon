@@ -25,6 +25,9 @@ module.exports = {
   port: Number(process.env.PORT) || 5000,
   mongoName,
   mongoUri: process.env[mongoName] || (isProduction ? '' : 'mongodb://localhost:27017/shopdb'),
+  // Always this database on the server, whatever the address says. An earlier version of the site left accounts with
+  // publicly known passwords in the others, and they must never be able to sign in here.
+  dbName: process.env.NODE_ENV === 'test' ? undefined : 'town',
   jwtSecret,
   // Browsers on other origins may call the API only if they are listed here.
   allowedOrigins: list(process.env.CLIENT_ORIGIN),

@@ -44,7 +44,7 @@ async function connectDB() {
   if (!pending) {
     if (Date.now() - lastFailure < RETRY_AFTER_MS) return false;
     pending = mongoose
-      .connect(env.mongoUri, { serverSelectionTimeoutMS: 4000, maxPoolSize: 10 })
+      .connect(env.mongoUri, { dbName: env.dbName, serverSelectionTimeoutMS: 4000, maxPoolSize: 10 })
       .then(prepare)
       .then(() => true)
       .catch((error) => {

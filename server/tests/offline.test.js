@@ -20,6 +20,11 @@ test('the database address is found with or without a prefix, and never guessed 
   assert.equal(found({}), '');
 });
 
+test('the site keeps to its own database, whatever the address says', () => {
+  const name = execFileSync(process.execPath, ['-p', "require('./config/env').dbName"], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, NODE_ENV: 'production', MONGO_URI: 'mongodb://old/shopdb' } });
+  assert.equal(name.toString().trim(), 'town');
+});
+
 test('browsing works from the sample catalogue and says so', async () => {
   const health = await request(app).get('/api/health');
   assert.equal(health.body.database, 'offline');
