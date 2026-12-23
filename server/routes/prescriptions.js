@@ -6,7 +6,7 @@ const AppError = require('../utils/AppError');
 const { notify } = require('../services/notices');
 const { validate, z, objectId, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
-const { readPicture, pictureType } = require('../utils/picture');
+const { readPicture, pictureType, checkSpace } = require('../utils/picture');
 const { writeLimiter } = require('../middleware/security');
 
 const router = express.Router();
@@ -21,7 +21,8 @@ router.get('/', async (req, res) => res.json(await Prescription.find({ user: req
 router.post('/', writeLimiter, readPicture, async (req, res) => {
   const type = pictureType(req.body, 'Choose a photo of your prescription: a JPEG, PNG or WebP picture.');
   if ((await Prescription.countDocuments({ user: req.user._id, status: 'waiting' })) >= 3) throw new AppError(409, 'Three prescriptions are already waiting. We will look at those first.');
-  const { _id, status, createdAt } = await Prescription.create({ user: req.user._id, image: req.body, type });
+  await checkSpace(Prescription, 100);
+  const { _id, status, createdAt } = await Prescription.create({ user: req.user._id, image: req.body, bytes: req.body.length, type });
   res.status(201).json({ _id, status, createdAt });
 });
 

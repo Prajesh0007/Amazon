@@ -55,6 +55,23 @@ test('only people who received an item add their own photos to a review', async 
   assert.deepEqual((await request(app).get(`/api/products/${milk}/reviews`)).body.reviews[0].photos, [mine]);
 });
 
+test('pictures stop before the database is full, and orders carry on', async () => {
+  const [seller, user] = [await person('seller'), await person()];
+  const Photo = require('../models/Photo');
+  const Prescription = require('../models/Prescription');
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40, 1)]);
+  const send = (who, url) => who.post(url).set('Content-Type', 'image/png').send(png);
+  const { body } = await send(seller, '/api/photos');
+  assert.equal((await Photo.findById(body.url.slice(-24)).lean()).bytes, png.length);
+  const full = await Promise.all([[Photo, 'owner', 300], [Prescription, 'user', 100]].map(([Model, who, mb]) => Model.create({ [who]: seller.id, image: png, bytes: mb * 1_000_000, type: 'image/png' })));
+  assert.equal((await send(seller, '/api/photos')).status, 503);
+  assert.equal((await send(user, '/api/prescriptions')).status, 503);
+  assert.equal((await request(app).get(body.url)).status, 200, 'the ones already there still show');
+  assert.equal((await user.post('/api/orders', orderBody([line((await product('Grocery'))._id)]))).status, 201);
+  await Promise.all(full.map((doc) => doc.deleteOne()));
+  assert.equal((await send(seller, '/api/photos')).status, 201);
+});
+
 test('a closed kitchen takes no orders, except for a time it is open', async () => {
   const [user, admin] = [await person(), await person('admin')];
   const dish = await product('Food');

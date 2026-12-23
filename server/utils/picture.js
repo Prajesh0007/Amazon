@@ -17,4 +17,12 @@ const pictureType = (body, message) => {
   return type;
 };
 
-module.exports = { readPicture, pictureType };
+/** Pictures share the database with orders and sign-ups, so they stop well before it is full (512 MB on the free plan). */
+const checkSpace = async (Model, megabytes) => {
+  const [used] = await Model.aggregate([{ $group: { _id: null, bytes: { $sum: '$bytes' } } }]);
+  if ((used?.bytes || 0) < megabytes * 1_000_000) return;
+  console.error(`[space] ${Model.modelName} pictures have reached ${megabytes} MB`);
+  throw new AppError(503, 'There is no room for new pictures right now. Everything else works as usual.');
+};
+
+module.exports = { readPicture, pictureType, checkSpace };

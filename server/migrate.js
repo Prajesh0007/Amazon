@@ -11,6 +11,8 @@ const PointsEntry = require('./models/PointsEntry');
 const Product = require('./models/Product');
 const Booking = require('./models/Booking');
 const StayNight = require('./models/StayNight');
+const Photo = require('./models/Photo');
+const Prescription = require('./models/Prescription');
 const { BUSINESSES } = require('./data/catalog');
 
 const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
@@ -32,7 +34,7 @@ async function moveUser(users, user) {
 
 async function migrate() {
   // The unique indexes come first: they are what makes a second run add nothing. This also drops the one on the old seller field.
-  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product, Booking, StayNight].map((Model) => Model.syncIndexes()));
+  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product, Booking, StayNight, Photo, Prescription].map((Model) => Model.syncIndexes()));
   const [users, products, reviews] = ['users', 'products', 'reviews'].map((name) => mongoose.connection.collection(name));
   let moved = 0;
   for await (const user of users.find({ $or: ['address', 'wishlist', 'lists', 'onDuty', 'rating', 'numRatings'].map((field) => ({ [field]: { $exists: true } })) })) {
@@ -63,6 +65,7 @@ async function migrate() {
   }
   // The two kitchens that were always open get their hours, unless someone has already set them.
   await Promise.all(BUSINESSES.filter((b) => b.hours).map((b) => mongoose.connection.collection('businesses').updateOne({ _id: new mongoose.Types.ObjectId(b._id), hours: { $exists: false } }, { $set: { hours: b.hours } })));
+  await Promise.all([Photo, Prescription].map((Model) => Model.collection.updateMany({ bytes: { $exists: false } }, [{ $set: { bytes: { $binarySize: '$image' } } }])));
   return { people: moved };
 }
 
