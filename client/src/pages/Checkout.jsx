@@ -15,6 +15,7 @@ const TIPS = [0, 20, 50, 100];
 function useQuote(items, tip) {
   const key = items.length ? JSON.stringify({ items: items.map(({ product, qty }) => ({ product: product._id, qty })), tip }) : '';
   const [state, setState] = useState({ key: '', data: null, error: null, product: null });
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (!key) return undefined;
     const controller = new AbortController();
@@ -23,8 +24,8 @@ function useQuote(items, tip) {
       .then(({ data }) => setState({ key, data, error: null, product: null }))
       .catch((error) => !controller.signal.aborted && setState({ key, data: null, error: messageFrom(error), product: error.response?.data?.details?.product }));
     return () => controller.abort();
-  }, [key]);
-  return { ...state, fresh: state.key === key };
+  }, [key, round]);
+  return { ...state, fresh: state.key === key, reload: () => setRound((n) => n + 1) };
 }
 
 export default function Checkout() {
@@ -41,7 +42,10 @@ export default function Checkout() {
 
   const place = useAction(async () => {
     const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode };
-    const { data } = await api.post('/orders', { items: items.map(({ product, qty }) => ({ product: product._id, qty })), tip, shippingAddress, paymentMethod: 'Cash on delivery', idempotencyKey });
+    const { data } = await api.post('/orders', { items: items.map(({ product, qty }) => ({ product: product._id, qty })), tip, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
+      quote.reload(); // If a price changed, show the new total next to the message.
+      throw error;
+    });
     if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress }).catch(() => {});
     navigate(`/orders/${data._id}`, { replace: true, state: { placed: true } });
     useCartStore.getState().clear();

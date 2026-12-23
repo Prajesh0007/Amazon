@@ -5,15 +5,7 @@ import ProductRow from './ProductRow';
 /** Things this person really ordered before, most recent first. */
 export default function BuyAgain() {
   const user = useAuthStore((state) => state.user);
-  const { data } = useApi(user ? '/orders/myorders' : null);
-  if (!user || !data) return null;
-  const bought = new Map();
-  data
-    .filter((order) => order.status !== 'Cancelled')
-    .flatMap((order) => order.orderItems)
-    .forEach((line) => {
-      if (!bought.has(line.product)) bought.set(line.product, { _id: line.product, name: line.name, price: line.price, images: [line.image], serviceType: line.serviceType });
-    });
-  if (!bought.size) return null;
-  return <ProductRow compact title="Buy again" products={[...bought.values()].slice(0, 10)} more={['See your orders', '/orders']} />;
+  const { data } = useApi(user ? '/orders/bought' : null);
+  if (!user || !data?.length) return null;
+  return <ProductRow compact title="Buy again" products={data} more={['See your orders', '/orders']} />;
 }

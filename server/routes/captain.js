@@ -12,6 +12,14 @@ const CAPTAIN_SHARE = 0.8;
 const ACTIVE = ['Confirmed', 'Arriving', 'In-Progress'];
 const payout = (total) => Math.round(total * CAPTAIN_SHARE);
 
+/** Jobs nobody has taken yet. A visit whose hour has passed is no longer offered. */
+const openJobs = (req) => ({
+  status: 'Pending',
+  captain: null,
+  user: { $ne: req.user._id },
+  $or: [{ bookingType: 'Ride' }, { bookingType: 'HomeService', scheduledFor: { $gt: new Date() } }],
+});
+
 /** Before accepting, a captain sees the area and the pay, but not who booked or their full address. */
 const preview = (b) => ({
   _id: b._id,
@@ -48,7 +56,9 @@ router.get('/summary', async (req, res) => {
 
 router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async (req, res) => {
   const { onDuty } = req.valid.body;
-  if (!onDuty && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE } }))) throw new AppError(409, 'Finish your current job before going off duty.');
+  // A visit accepted for a later day does not keep anyone on duty until then.
+  const busy = { captain: req.user._id, $or: [{ bookingType: 'Ride', status: { $in: ACTIVE } }, { status: { $in: ['Arriving', 'In-Progress'] } }] };
+  if (!onDuty && (await Booking.exists(busy))) throw new AppError(409, 'Finish your current job before going off duty.');
   await User.updateOne({ _id: req.user._id }, { $set: { onDuty } });
   res.json({ onDuty });
 });
@@ -57,7 +67,7 @@ router.get('/jobs', async (req, res) => {
   const [mine, open] = await Promise.all([
     Booking.find({ captain: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: 1 }).populate('user', 'name phone').lean(),
     req.user.onDuty
-      ? Booking.find({ status: 'Pending', captain: null, bookingType: { $in: ['Ride', 'HomeService'] }, user: { $ne: req.user._id } }).sort({ createdAt: 1 }).limit(20).lean()
+      ? Booking.find(openJobs(req)).sort({ createdAt: 1 }).limit(20).lean()
       : [],
   ]);
   res.json({ mine: mine.map(accepted), open: open.map(preview) });
@@ -68,10 +78,12 @@ router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) 
   if (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, bookingType: 'Ride' })) throw new AppError(409, 'Finish your current ride before taking another job.');
   // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
   const booking = await Booking.findOneAndUpdate(
-    { _id: req.valid.params.id, status: 'Pending', captain: null, bookingType: { $in: ['Ride', 'HomeService'] }, user: { $ne: req.user._id } },
+    { _id: req.valid.params.id, ...openJobs(req) },
     { $set: { captain: req.user._id, status: 'Confirmed' }, $push: { statusHistory: { status: 'Confirmed' } } },
     { returnDocument: 'after' },
-  ).populate('user', 'name phone');
+  ).populate('user', 'name phone').catch((error) => {
+    throw error.code === 11000 ? new AppError(409, 'Finish your current ride before taking another job.') : error;
+  });
   if (!booking) throw new AppError(409, 'Another captain took this job, or it was cancelled.');
   res.json(accepted(booking));
 });

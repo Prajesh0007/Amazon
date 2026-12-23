@@ -58,6 +58,7 @@ const useCartStore = create(
         /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
         attach: async (userId) => {
           const returning = get().owner === userId;
+          if (get().owner && !returning) get().detach(); // Never someone else's cart.
           // The page was closed or reloaded before the last change was sent: this device has the newer cart.
           if (returning && get().unsaved) return save();
           try {
@@ -72,7 +73,7 @@ const useCartStore = create(
             set({ items: [...merged.values()], owner: userId });
             if (local.length) save();
           } catch {
-            set({ owner: userId });
+            // A visitor's items stay as they are and are merged on the next visit.
           }
           return undefined;
         },

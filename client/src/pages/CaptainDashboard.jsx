@@ -68,8 +68,8 @@ export default function CaptainDashboard() {
     refresh();
   };
 
-  if (summary.error) return <div className="wrap py-8"><Notice tone="error">{summary.error}</Notice></div>;
-  if (!summary.data || !jobs.data) return <Loading />;
+  const problem = summary.error || jobs.error;
+  if (!summary.data || !jobs.data) return problem ? <div className="wrap py-8"><Notice tone="error">{problem}</Notice></div> : <Loading />;
   const { mine, open } = jobs.data;
 
   return (

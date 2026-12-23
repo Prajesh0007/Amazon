@@ -41,8 +41,13 @@ api.interceptors.response.use(undefined, async (error) => {
   const { config, response } = error;
   const canRetry = response?.status === 401 && accessToken && config && !config.skipRefresh && !config.retried;
   if (!canRetry) throw error;
-  const session = await refreshSession().catch(() => null);
-  if (!session?.user) {
+  let session;
+  try {
+    session = await refreshSession();
+  } catch (failure) {
+    throw failure.response ? error : failure; // The connection dropped. That does not mean the session is over.
+  }
+  if (!session.user) {
     accessToken = null;
     onSessionLost();
     throw error;

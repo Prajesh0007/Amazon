@@ -18,7 +18,8 @@ export function useApi(url, params) {
       .get(key.slice(0, split), { params: JSON.parse(key.slice(split + 1)), signal: controller.signal })
       .then(({ data }) => setState({ key, data, error: null }))
       .catch((error) => {
-        if (!controller.signal.aborted) setState({ key, data: null, error: messageFrom(error) });
+        // If a repeat of the same request fails, what is already on screen is still the best answer.
+        if (!controller.signal.aborted) setState((old) => ({ key, data: old.key === key ? old.data : null, error: messageFrom(error) }));
       });
     return () => controller.abort();
   }, [key, round]);

@@ -34,6 +34,9 @@ const bookingSchema = new mongoose.Schema({
 bookingSchema.index({ user: 1, createdAt: -1 });
 bookingSchema.index({ status: 1, bookingType: 1, createdAt: 1 });
 bookingSchema.index({ captain: 1, status: 1, createdAt: -1 });
+// One open ride per passenger, and one ride at a time per captain, even if two requests arrive together.
+bookingSchema.index({ user: 1 }, { name: 'one_open_ride', unique: true, partialFilterExpression: { bookingType: 'Ride', status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } } });
+bookingSchema.index({ captain: 1 }, { name: 'one_ride_per_captain', unique: true, partialFilterExpression: { bookingType: 'Ride', status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
 
 module.exports = mongoose.model('Booking', bookingSchema);
 module.exports.CAPTAIN_FLOW = CAPTAIN_FLOW;

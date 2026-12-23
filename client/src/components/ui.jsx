@@ -4,11 +4,11 @@ import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truc
 import { inr } from '../lib/format';
 
 /** One button. With `to` it is a link that looks the same. */
-export function Button({ to, variant = 'plain', small, busy, className = '', children, ...rest }) {
+export function Button({ to, variant = 'plain', small, busy, disabled, className = '', children, ...rest }) {
   const classes = `btn btn-${variant} ${small ? 'btn-small' : ''} ${className}`;
   if (to) return <Link to={to} className={classes} {...rest}>{children}</Link>;
   return (
-    <button type="button" className={classes} disabled={busy || rest.disabled} aria-busy={busy || undefined} {...rest}>
+    <button type="button" className={classes} {...rest} disabled={Boolean(busy || disabled)} aria-busy={busy || undefined}>
       {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
       {children}
     </button>

@@ -88,7 +88,7 @@ test('five people racing for the last two rooms: exactly two get one, and no nig
   const people = await Promise.all(Array.from({ length: 5 }, () => person()));
   const results = await Promise.all(people.map((p) => p.post('/api/bookings/stay', { service: String(stay._id), checkIn: day(10), checkOut: day(13), guests: 1 })));
   const won = results.filter((r) => r.status === 201).length;
-  assert.ok(won >= 1 && won <= 2, `${won} bookings succeeded`);
+  assert.equal(won, 2);
   const nights = await StayNight.find({ product: stay._id, night: { $gte: day(10), $lt: day(13) } }).lean();
   nights.forEach((n) => assert.equal(n.booked, won, `night ${n.night}`));
 });
@@ -133,4 +133,52 @@ test('people cannot read each other\'s bookings', async () => {
   assert.equal((await stranger.get(`/api/bookings/${body._id}`)).status, 404);
   assert.equal((await stranger.get('/api/bookings')).body.length, 0);
   assert.equal((await owner.get('/api/bookings')).body.length, 1);
+});
+
+test('two rides requested at the same moment: only one is made', async () => {
+  const rider = await person();
+  const bike = await product('Ride', { name: 'Bike' });
+  const body = { service: String(bike._id), pickup: BANDRA, drop: AIRPORT };
+  const results = await Promise.all([1, 2, 3].map(() => rider.post('/api/bookings/ride', body)));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409]);
+  assert.equal(await Booking.countDocuments({ user: rider.id }), 1);
+});
+
+test('a captain takes one ride at a time, even with two quick taps', async () => {
+  const [captain, a, b] = [await person('captain'), await person(), await person()];
+  await captain.put('/api/captain/duty', { onDuty: true });
+  const bike = await product('Ride', { name: 'Bike' });
+  const body = { service: String(bike._id), pickup: BANDRA, drop: AIRPORT };
+  const rides = [await a.post('/api/bookings/ride', body), await b.post('/api/bookings/ride', body)];
+  const taken = await Promise.all(rides.map((r) => captain.post(`/api/captain/jobs/${r.body._id}/accept`)));
+  assert.deepEqual(taken.map((r) => r.status).sort(), [200, 409]);
+});
+
+test('when a captain is suspended, their customer is not left stuck', async () => {
+  const [captain, rider, admin] = [await person('captain'), await person(), await person('admin')];
+  await captain.put('/api/captain/duty', { onDuty: true });
+  const bike = await product('Ride', { name: 'Bike' });
+  const { body } = await rider.post('/api/bookings/ride', { service: String(bike._id), pickup: BANDRA, drop: AIRPORT });
+  await captain.post(`/api/captain/jobs/${body._id}/accept`);
+  await captain.post(`/api/captain/jobs/${body._id}/advance`);
+  assert.equal((await admin.patch(`/api/admin/users/${captain.id}`, { status: 'suspended' })).status, 200);
+  const ride = await Booking.findById(body._id).lean();
+  assert.equal(ride.status, 'Pending');
+  assert.equal(ride.captain, undefined);
+  assert.equal((await rider.post(`/api/bookings/${body._id}/cancel`)).status, 200);
+});
+
+test('a visit for another day does not hold a captain on duty, and a past visit is not offered', async () => {
+  const [captain, user] = [await person('captain'), await person()];
+  await captain.put('/api/captain/duty', { onDuty: true });
+  const service = await product('HomeService');
+  const visit = { service: String(service._id), scheduledFor: noonInIndia(5), address: '4 Carter Road, Bandra' };
+  const [later, old] = [await user.post('/api/bookings/home-service', visit), await user.post('/api/bookings/home-service', visit)];
+  await Booking.updateOne({ _id: old.body._id }, { scheduledFor: new Date(Date.now() - 86_400_000) });
+  const { open } = (await captain.get('/api/captain/jobs')).body;
+  assert.ok(open.some((job) => job._id === later.body._id));
+  assert.ok(!open.some((job) => job._id === old.body._id));
+  assert.equal((await captain.post(`/api/captain/jobs/${old.body._id}/accept`)).status, 409);
+  assert.equal((await captain.post(`/api/captain/jobs/${later.body._id}/accept`)).status, 200);
+  assert.equal((await captain.put('/api/captain/duty', { onDuty: false })).status, 200);
 });

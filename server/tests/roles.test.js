@@ -60,6 +60,10 @@ test('sellers manage their own listings only', async () => {
   assert.equal((await b.put(url, { price: 1 })).status, 404);
   assert.equal((await b.del(url)).status, 404);
   assert.equal((await a.put(url, { stock: 0, price: 500 })).body.stock, 0, 'zero is a real value');
+  const dish = await a.post('/api/seller/products', { ...LISTING, serviceType: 'Food', brand: 'Acme' });
+  const edited = await a.put(`/api/seller/products/${dish.body._id}`, { price: 300, brand: '' });
+  assert.equal(edited.body.serviceType, 'Food', 'a price change does not move the item');
+  assert.equal(edited.body.brand, '', 'a brand can be cleared');
   assert.equal((await a.del(url)).status, 204);
   assert.equal((await request(app).get(`/api/products/${created.body._id}`)).status, 404);
 });

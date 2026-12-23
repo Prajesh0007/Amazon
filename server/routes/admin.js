@@ -15,6 +15,12 @@ router.use(protect, admin);
 
 const audit = (req, action, target, detail) => AuditLog.create({ actor: req.user._id, actorName: req.user.name, action, target: String(target), detail });
 
+/** A captain who loses access cannot finish their jobs: unstarted ones are offered again, started ones end without charge. */
+const releaseJobs = async (captain) => {
+  await Booking.updateMany({ captain, status: { $in: ['Confirmed', 'Arriving'] } }, { $set: { status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } });
+  await Booking.updateMany({ captain, status: 'In-Progress' }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
+};
+
 const DAYS = 7;
 const inIndia = (field) => ({ $dateToString: { date: field, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } });
 
@@ -76,11 +82,13 @@ router.patch(
     const user = await User.findById(id);
     if (!user) throw new AppError(404, 'We could not find that person.');
     const before = `${user.role}, ${user.status}`;
+    const wasCaptain = user.role === 'captain';
     Object.assign(user, req.valid.body);
     if (user.role !== 'captain') user.onDuty = false;
     user.tokenVersion += 1; // The change applies at once, on every device.
     await user.save();
     if (user.status === 'suspended') await endAllSessions(user._id);
+    if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
     await audit(req, 'user.update', user.email, `${before} to ${user.role}, ${user.status}`);
     res.json({ _id: user._id, name: user.name, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt });
   },

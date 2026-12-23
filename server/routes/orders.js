@@ -54,6 +54,22 @@ const takeStock = async (lines) => {
   }
 };
 
+/** A repeated request gets the order it made. A changed one is told about it, so nothing is dropped in silence. */
+const sameOrder = (order, { items: requested, tip: wanted }) => {
+  const count = (lines) => {
+    const totals = {};
+    lines.forEach(({ product, qty }) => {
+      const id = String(product).toLowerCase();
+      totals[id] = (totals[id] || 0) + qty;
+    });
+    return JSON.stringify(Object.entries(totals).sort());
+  };
+  if (count(order.orderItems) !== count(requested) || order.tipPrice !== Math.round(wanted)) {
+    throw new AppError(409, 'Your earlier order from this page was already placed. See it under Orders, then start a new checkout for the rest.');
+  }
+  return order;
+};
+
 router.post('/quote', validate({ body: z.object({ items, tip }) }), async (req, res) => {
   const lines = await priceLines(req.valid.body.items);
   res.json({ lines, ...orderTotals(lines, req.valid.body.tip) });
@@ -68,15 +84,21 @@ router.post(
       tip,
       shippingAddress: addressSchema,
       paymentMethod: z.enum(['Cash on delivery'], { error: 'Choose how you want to pay.' }),
+      expectedTotal: z.number().min(0).optional(),
       idempotencyKey: z.uuid(),
     }),
   }),
   async (req, res) => {
     const { idempotencyKey, shippingAddress, paymentMethod } = req.valid.body;
     const already = await Order.findOne({ user: req.user._id, idempotencyKey });
-    if (already) return res.json(already);
+    if (already) return res.json(sameOrder(already, req.valid.body));
 
     const lines = await priceLines(req.valid.body.items);
+    const totals = orderTotals(lines, req.valid.body.tip);
+    const { expectedTotal } = req.valid.body;
+    if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
+      throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
+    }
     await takeStock(lines);
     let order;
     try {
@@ -85,13 +107,13 @@ router.post(
         orderItems: lines,
         shippingAddress,
         paymentMethod,
-        ...orderTotals(lines, req.valid.body.tip),
+        ...totals,
         statusHistory: [{ status: 'Placed' }],
         idempotencyKey,
       });
     } catch (error) {
       await putBack(lines);
-      if (error.code === 11000) return res.json(await Order.findOne({ user: req.user._id, idempotencyKey }));
+      if (error.code === 11000) return res.json(sameOrder(await Order.findOne({ user: req.user._id, idempotencyKey }), req.valid.body));
       throw error;
     }
     await Cart.updateOne({ user: req.user._id }, { $set: { items: [] } });
@@ -101,6 +123,15 @@ router.post(
 
 router.get('/myorders', async (req, res) => {
   res.json(await Order.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).select('-idempotencyKey').lean());
+});
+
+/** What this person bought before, newest first, as it is sold today. */
+router.get('/bought', async (req, res) => {
+  const orders = await Order.find({ user: req.user._id, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(50).select('orderItems.product').lean();
+  const ids = [...new Set(orders.flatMap((order) => order.orderItems.map((line) => String(line.product))))].slice(0, 20);
+  const products = await Product.find({ _id: { $in: ids }, isActive: true }).lean();
+  const byId = new Map(products.map((product) => [String(product._id), product]));
+  res.json(ids.map((id) => byId.get(id)).filter(Boolean).slice(0, 10));
 });
 
 router.get('/', admin, validate({ query: z.object({ status: z.enum(Order.ORDER_STATUSES).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {

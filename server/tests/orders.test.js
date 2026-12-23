@@ -139,3 +139,35 @@ test('the cart keeps what is sold and forgets what is not', async () => {
   assert.equal(res.body.items[0].product.name, item.name);
   assert.equal((await user.post('/api/cart', { items: [{ product: { $ne: null }, qty: 1 }] })).status, 400);
 });
+
+test('an order is refused when its price is not the one that was shown', async () => {
+  const user = await person();
+  const item = await product('Shopping');
+  const { body: quote } = await user.post('/api/orders/quote', { items: [line(item)] });
+  const before_ = await stockOf(item);
+  await Product.updateOne({ _id: item._id }, { price: item.price + 100 });
+  assert.equal((await user.post('/api/orders', orderBody([line(item)], { expectedTotal: quote.totalPrice }))).status, 409);
+  assert.equal(await stockOf(item), before_);
+  await Product.updateOne({ _id: item._id }, { price: item.price });
+  assert.equal((await user.post('/api/orders', orderBody([line(item)], { expectedTotal: quote.totalPrice }))).status, 201);
+});
+
+test('repeating a checkout with different items is not passed off as the first order', async () => {
+  const user = await person();
+  const item = await product('Shopping');
+  const body = orderBody([line(item)]);
+  const first = await user.post('/api/orders', body);
+  assert.equal((await user.post('/api/orders', body)).body._id, first.body._id);
+  assert.equal((await user.post('/api/orders', { ...body, items: [line(item, 2)] })).status, 409);
+  assert.equal(await Order.countDocuments({ user: user.id }), 1);
+});
+
+test('things bought before are shown as they are sold today', async () => {
+  const user = await person();
+  const dish = await product('Food', { isVeg: true });
+  await user.post('/api/orders', orderBody([line(dish)]));
+  const { body } = await user.get('/api/orders/bought');
+  assert.equal(body.length, 1);
+  assert.equal(body[0].isVeg, true);
+  assert.equal(body[0].price, dish.price);
+});

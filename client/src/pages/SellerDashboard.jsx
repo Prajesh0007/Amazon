@@ -25,7 +25,7 @@ function ListingForm({ product, onClose, onSaved }) {
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), stock: Number(form.stock), description: form.description,
-      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || undefined, timeToDeliver: form.timeToDeliver || undefined, isVeg: form.serviceType === 'Food' ? form.isVeg : undefined,
+      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined,
     };
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
@@ -121,8 +121,7 @@ export default function SellerDashboard() {
   const products = useApi('/seller/products');
   const orders = useApi('/seller/orders');
   const error = summary.error || products.error || orders.error;
-  if (error) return <div className="wrap py-8"><Notice tone="error">{error}</Notice></div>;
-  if (!summary.data || !products.data || !orders.data) return <Loading />;
+  if (!summary.data || !products.data || !orders.data) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
   const refresh = () => [summary, products, orders].forEach(({ reload }) => reload());
   const s = summary.data;
 

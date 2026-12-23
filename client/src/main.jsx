@@ -7,7 +7,7 @@ import '@fontsource/mukta/700.css'
 import './index.css'
 import App from './App.jsx'
 import useAppStore from './store/useAppStore'
-import useAuthStore from './store/useAuthStore'
+import useAuthStore, { onSignedOutAtStart } from './store/useAuthStore'
 import useCartStore from './store/useCartStore'
 import useProductStore from './store/useProductStore'
 
@@ -18,6 +18,11 @@ useAuthStore.subscribe(({ user }, previous) => {
     if (user) store.getState().attach(user._id)
     else store.getState().detach()
   }
+})
+
+onSignedOutAtStart(() => {
+  // An expired session. A visitor's own cart has no owner and is kept.
+  for (const store of [useCartStore, useProductStore]) if (store.getState().owner) store.getState().detach()
 })
 
 useAppStore.getState().start()

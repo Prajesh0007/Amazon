@@ -32,14 +32,16 @@ const useProductStore = create(
         clearViewed: () => set({ viewed: [] }),
 
         attach: async (userId) => {
-          const local = get().owner === userId ? [] : get().saved;
+          const returning = get().owner === userId;
+          if (get().owner && !returning) get().detach(); // Never someone else's list.
+          const local = returning ? [] : get().saved;
           try {
             const { data } = await api.get('/auth/wishlist');
             const merged = new Map([...local, ...data.items].map((item) => [item.product._id, { product: snapshot(item.product), list: item.list }]));
             set({ saved: [...merged.values()], owner: userId });
             if (local.length) save();
           } catch {
-            set({ owner: userId });
+            // A visitor's list stays as it is and is merged on the next visit.
           }
         },
         detach: () => set({ saved: [], viewed: [], owner: null }),

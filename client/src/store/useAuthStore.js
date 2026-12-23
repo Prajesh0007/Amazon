@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import api, { refreshSession, setAccessToken, whenSessionLost } from '../api/apiClient';
 
+let whenSignedOut = () => {};
+/** Runs when the server confirms at start-up that nobody is signed in. */
+export const onSignedOutAtStart = (callback) => {
+  whenSignedOut = callback;
+};
+
 const useAuthStore = create((set) => {
   const accept = ({ user, accessToken }) => {
     setAccessToken(accessToken);
@@ -21,7 +27,9 @@ const useAuthStore = create((set) => {
     start: async () => {
       localStorage.removeItem('userInfo'); // The old version kept a token here.
       try {
-        accept(await refreshSession());
+        const session = await refreshSession();
+        accept(session);
+        if (!session.user) whenSignedOut(); // The server is sure, so nothing of the last person stays here.
       } catch {
         set({ ready: true });
       }

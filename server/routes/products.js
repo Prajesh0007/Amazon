@@ -45,7 +45,7 @@ const productBody = z.object({
   brand: z.string().trim().max(60).optional(),
   images: z.array(imageUrl).min(1, 'Add at least one image address.').max(6),
   stock: z.coerce.number({ error: 'Enter how many you have.' }).int('Stock must be a whole number.').min(0).max(100_000),
-  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy']).default('Shopping'),
+  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy']).optional(), // The model fills in Shopping for a new item.
   isVeg: z.boolean().optional(),
   timeToDeliver: z.string().trim().max(40).optional(),
 });

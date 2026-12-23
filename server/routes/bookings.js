@@ -47,17 +47,29 @@ router.use(requireDb, protect);
 
 const freeNights = (product, nights) => StayNight.updateMany({ product, night: { $in: nights }, booked: { $gt: 0 } }, { $inc: { booked: -1 } });
 
+const takeNight = async (product, night) => {
+  const filter = { product: product._id, night, booked: { $lt: product.stock } };
+  const take = { $inc: { booked: 1 } };
+  try {
+    // If the night is full the filter misses, the upsert tries to insert, and the unique index refuses it.
+    await StayNight.updateOne(filter, take, { upsert: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    // Refused also when someone else made the row a moment earlier. The row exists now, so this answer is final.
+    const again = await StayNight.updateOne(filter, take);
+    if (again.modifiedCount !== 1) throw new AppError(409, `${product.name} is full on ${night}. Try other dates.`);
+  }
+};
+
 /** Takes one room for each night, or none at all. */
 const takeNights = async (product, nights) => {
   const taken = [];
   for (const night of nights) {
     try {
-      // If the night is full the filter misses, the upsert tries to insert, and the unique index refuses it.
-      await StayNight.updateOne({ product: product._id, night, booked: { $lt: product.stock } }, { $inc: { booked: 1 } }, { upsert: true });
+      await takeNight(product, night);
       taken.push(night);
     } catch (error) {
       await freeNights(product._id, taken);
-      if (error.code === 11000) throw new AppError(409, `${product.name} is full on ${night}. Try other dates.`);
       throw error;
     }
   }
@@ -85,7 +97,10 @@ router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: o
   if (await Booking.exists({ user: req.user._id, bookingType: 'Ride', status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } })) {
     throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
   }
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'Ride', pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) });
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'Ride', pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
+    // Two requests at the same moment: the unique index lets only one through.
+    throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
+  });
   res.status(201).json(booking);
 });
 
