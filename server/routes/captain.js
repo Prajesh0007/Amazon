@@ -30,7 +30,8 @@ const preview = (b) => ({
 const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
 
 router.get('/summary', async (req, res) => {
-  const startOfDay = new Date(new Date().setHours(0, 0, 0, 0));
+  // Midnight in India, wherever the server runs.
+  const startOfDay = new Date(`${new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
   const [totals] = await Booking.aggregate([
     { $match: { captain: req.user._id, status: 'Completed' } },
     {

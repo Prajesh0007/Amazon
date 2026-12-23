@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import api from '../api/apiClient';
+import { isoDay, nightsBetween, plural } from '../lib/format';
+import { useAction } from '../lib/hooks';
+import SignInGate from './SignInGate';
+import { Button, Field, Notice, Total } from './ui';
+
+export default function StayForm({ stay }) {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [checkIn, setCheckIn] = useState(params.get('from') || isoDay(7));
+  const [checkOut, setCheckOut] = useState(params.get('to') || isoDay(9));
+  const [guests, setGuests] = useState(Math.min(Number(params.get('guests')) || 2, stay.maxGuests || 2));
+  const nights = nightsBetween(checkIn, checkOut);
+  const valid = nights >= 1 && nights <= 30;
+
+  const book = useAction(async () => {
+    await api.post('/bookings/stay', { service: stay._id, checkIn, checkOut, guests });
+    toast.success('Your stay is booked');
+    navigate('/orders?tab=bookings');
+  });
+
+  return (
+    <form
+      id="book"
+      className="block-card grid scroll-mt-28 gap-4 p-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        book.run();
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Check in" type="date" required min={isoDay()} max={isoDay(364)} value={checkIn} onChange={(e) => { setCheckIn(e.target.value); if (e.target.value && nightsBetween(e.target.value, checkOut) < 1) setCheckOut(new Date(new Date(e.target.value).getTime() + 86_400_000).toISOString().slice(0, 10)); }} />
+        <Field label="Check out" type="date" required min={checkIn} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} error={valid ? undefined : nights > 30 ? 'You can book up to 30 nights.' : 'Choose a day after check in.'} />
+      </div>
+      <Field label="Guests">
+        {(control) => <select {...control} className="input" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>{Array.from({ length: stay.maxGuests || 2 }, (_, i) => <option key={i} value={i + 1}>{plural(i + 1, 'guest')}</option>)}</select>}
+      </Field>
+      {valid && <Total rows={[[plural(nights, 'night'), stay.price * nights], ['Tax, 18%', Math.round(stay.price * nights * 0.18)]]} total={stay.price * nights * 1.18} />}
+      {book.error && <Notice tone="error">{book.error}</Notice>}
+      <SignInGate action="book this stay">
+        <Button type="submit" variant="primary" busy={book.busy} disabled={!valid}>Book this stay</Button>
+        <p className="text-soft">Pay when you arrive. Cancel free until the day you check in.</p>
+      </SignInGate>
+    </form>
+  );
+}

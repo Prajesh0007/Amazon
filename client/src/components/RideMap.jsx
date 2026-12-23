@@ -1,91 +1,38 @@
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { useEffect } from 'react';
+import { MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useState } from 'react';
 
-// Custom Marker Icons for Midnight Theme
-const pilotIcon = new L.Icon({
-    iconUrl: 'https://cdn-icons-png.flaticon.com/512/3082/3082383.png',
-    iconSize: [45, 45],
-    iconAnchor: [22, 45],
-    popupAnchor: [0, -45],
-});
+const pin = (letter, kind) => L.divIcon({ className: '', html: `<div class="map-pin ${kind}"><span>${letter}</span></div>`, iconSize: [34, 34], iconAnchor: [17, 41] });
+const PINS = { pickup: pin('A', ''), drop: pin('B', 'drop') };
 
-const targetIcon = new L.Icon({
-    iconUrl: 'https://cdn-icons-png.flaticon.com/512/684/684908.png',
-    iconSize: [40, 40],
-    iconAnchor: [20, 40],
-    popupAnchor: [0, -40],
-});
-
-// Helper to auto-center map when coordinates change
-function RecenterAutomatically({ lat, lng }) {
-    const map = useMap();
-    useEffect(() => {
-        map.setView([lat, lng], 15, { animate: true });
-    }, [lat, lng, map]);
-    return null;
+function Frame({ pickup, drop }) {
+  const map = useMap();
+  const key = `${pickup?.lat},${pickup?.lng},${drop?.lat},${drop?.lng}`;
+  useEffect(() => {
+    const points = [pickup, drop].filter(Boolean).map(({ lat, lng }) => [lat, lng]);
+    if (points.length === 2) map.fitBounds(points, { padding: [56, 56], maxZoom: 14 });
+    else if (points.length === 1) map.setView(points[0], 13);
+    // Only when a place changes, so moving the map by hand is never undone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, map]);
+  return null;
 }
 
-const RideMap = ({ pickup = [19.0760, 72.8777], destination = null }) => {
-    const [currentPos, setCurrentPos] = useState(pickup);
+function Taps({ onPick }) {
+  useMapEvents({ click: ({ latlng }) => onPick?.({ lat: Number(latlng.lat.toFixed(5)), lng: Number(latlng.lng.toFixed(5)) }) });
+  return null;
+}
 
-    // Simulation of a moving driver (Pilot)
-    useEffect(() => {
-        const interval = setInterval(() => {
-            setCurrentPos(prev => [
-                prev[0] + (Math.random() - 0.5) * 0.001,
-                prev[1] + (Math.random() - 0.5) * 0.001
-            ]);
-        }, 3000);
-        return () => clearInterval(interval);
-    }, []);
-
-    return (
-        <div className="w-full h-full relative">
-            <MapContainer 
-                center={pickup} 
-                zoom={15} 
-                scrollWheelZoom={true}
-                className="w-full h-full grayscale-[0.8] invert-[0.1] contrast-[1.2]"
-                zoomControl={false}
-            >
-                <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
-                
-                {/* Pickup Marker */}
-                <Marker position={pickup} icon={pilotIcon}>
-                    <Popup className="font-black uppercase tracking-widest text-[9px]">
-                        Elite Pickup Point
-                    </Popup>
-                </Marker>
-
-                {/* Destination Marker */}
-                {destination && (
-                    <Marker position={destination} icon={targetIcon}>
-                        <Popup className="font-black uppercase tracking-widest text-[9px]">
-                            Target Coordinates
-                        </Popup>
-                    </Marker>
-                )}
-
-                {/* Animated Pilot Marker */}
-                <Marker position={currentPos} icon={pilotIcon}>
-                    <Popup className="font-black uppercase tracking-widest text-[9px]">
-                        Pilot Commander
-                    </Popup>
-                </Marker>
-
-                <RecenterAutomatically lat={pickup[0]} lng={pickup[1]} />
-            </MapContainer>
-            
-            {/* Map Overlay Gradient */}
-            <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#010103] via-transparent to-transparent opacity-60" />
-            <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-[#010103]/40 via-transparent to-transparent opacity-40" />
-        </div>
-    );
-};
-
-export default RideMap;
+export default function RideMap({ pickup, drop, onPick }) {
+  return (
+    <MapContainer center={[19.05, 72.86]} zoom={11} scrollWheelZoom={false} className="h-full w-full">
+      <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+      {pickup && drop && <Polyline positions={[[pickup.lat, pickup.lng], [drop.lat, drop.lng]]} pathOptions={{ color: '#1f6fb5', weight: 5, dashArray: '2 11', lineCap: 'round' }} />}
+      {pickup && <Marker position={[pickup.lat, pickup.lng]} icon={PINS.pickup} alt={`Pickup: ${pickup.address}`} />}
+      {drop && <Marker position={[drop.lat, drop.lng]} icon={PINS.drop} alt={`Drop-off: ${drop.address}`} />}
+      <Frame pickup={pickup} drop={drop} />
+      <Taps onPick={onPick} />
+    </MapContainer>
+  );
+}

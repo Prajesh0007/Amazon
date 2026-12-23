@@ -1,34 +1,63 @@
 import axios from 'axios';
 
-const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api'),
+/**
+ * The access token lives only in this variable. Nothing is written to localStorage, so a script
+ * injected into the page could not find a saved token, and closing the tab forgets it. The browser
+ * holds the refresh cookie, which page scripts cannot read.
+ */
+let accessToken = null;
+let refreshing = null;
+let onSessionLost = () => {};
+
+const api = axios.create({ baseURL: '/api', timeout: 25_000, headers: { 'X-App': 'web' } });
+
+export const setAccessToken = (token) => {
+  accessToken = token;
+};
+export const whenSessionLost = (callback) => {
+  onSessionLost = callback;
+};
+
+/** Several requests can fail at once; they all wait for the same refresh. */
+export const refreshSession = () => {
+  refreshing ??= api
+    .post('/auth/refresh', null, { skipRefresh: true })
+    .then(({ data }) => {
+      accessToken = data.accessToken;
+      return data;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+};
+
+api.interceptors.request.use((config) => {
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  return config;
 });
 
-// Add a request interceptor
-apiClient.interceptors.request.use(
-  (config) => {
-    const userInfo = JSON.parse(localStorage.getItem('userInfo'));
-    if (userInfo && userInfo.token) {
-      config.headers.Authorization = `Bearer ${userInfo.token}`;
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+api.interceptors.response.use(undefined, async (error) => {
+  const { config, response } = error;
+  const canRetry = response?.status === 401 && accessToken && config && !config.skipRefresh && !config.retried;
+  if (!canRetry) throw error;
+  const session = await refreshSession().catch(() => null);
+  if (!session?.user) {
+    accessToken = null;
+    onSessionLost();
+    throw error;
   }
-);
+  return api({ ...config, retried: true });
+});
 
-// Add a response interceptor to handle errors globally
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response && error.response.status === 401) {
-      // Potentially clear user state if token expires
-      localStorage.removeItem('userInfo');
-      window.location.href = '/login';
-    }
-    return Promise.reject(error);
-  }
-);
+export const messageFrom = (error) => {
+  if (error?.response?.data?.message) return error.response.data.message;
+  if (error?.code === 'ECONNABORTED') return 'That took too long. Check your connection and try again.';
+  if (error?.response) return 'Something went wrong. Try again in a moment.';
+  return 'We could not reach the server. Check your connection and try again.';
+};
 
-export default apiClient;
+/** Turns the server's list of field errors into { email: 'Enter a valid email' }. */
+export const fieldsFrom = (error) => Object.fromEntries((error?.response?.data?.fields || []).map(({ field, message }) => [field, message]));
+
+export default api;

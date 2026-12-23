@@ -1,0 +1,17 @@
+const rupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+export const inr = (value) => `₹${rupees.format(Math.round(value || 0))}`;
+
+const zone = { timeZone: 'Asia/Kolkata' };
+export const day = (value) => new Date(value).toLocaleDateString('en-IN', { ...zone, day: 'numeric', month: 'short', year: 'numeric' });
+export const shortDay = (value) => new Date(value).toLocaleDateString('en-IN', { ...zone, weekday: 'short', day: 'numeric' });
+export const dayAndTime = (value) => new Date(value).toLocaleString('en-IN', { ...zone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** Today in India as YYYY-MM-DD, plus a number of days. Used for date fields. */
+export const isoDay = (offset = 0) => new Date(Date.now() + 5.5 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+
+export const nightsBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86_400_000);
+export const plural = (count, one, many = `${one}s`) => `${rupees.format(count)} ${count === 1 ? one : many}`;
+export const shortId = (id) => String(id).slice(-6).toUpperCase();
+
+/** Asks the photo host for a size close to what is shown, instead of the full 900 px file. */
+export const photoAt = (url, width) => (url?.startsWith('https://images.unsplash.com/') ? url.replace(/([?&])w=\d+/, `$1w=${width}`) : url);

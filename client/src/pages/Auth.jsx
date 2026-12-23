@@ -1,209 +1,73 @@
-import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, User, ArrowRight, Github, Chrome, AlertCircle, Loader2, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { useState } from 'react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
+import { Button, Field, Loading, Notice } from '../components/ui';
+import { useAction, useTitle } from '../lib/hooks';
+import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
-import toast from 'react-hot-toast';
+import Scene from '../three/Scene';
 
-const Auth = () => {
-  const [isLogin, setIsLogin] = useState(true);
-  const [showPassword, setShowPassword] = useState(false);
-  const [formData, setFormData] = useState({ name: '', email: '', password: '' });
-  const { login, register, loading, error, user, clearError } = useAuthStore();
-  const navigate = useNavigate();
+const LANDING = { admin: '/admin', seller: '/seller', captain: '/captain-dashboard' };
 
-  useEffect(() => {
-    if (user) {
-      navigate('/');
-    }
-    return () => clearError();
-  }, [user, navigate, clearError]);
+/** Only addresses inside this app, so a crafted link cannot send someone elsewhere after signing in. */
+const safePath = (path) => (typeof path === 'string' && /^\/(?!\/)/.test(path) && !/^\/(login|register)/.test(path) ? path : null);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isLogin) {
-      await login(formData.email, formData.password);
-    } else {
-      await register(formData.name, formData.email, formData.password);
-    }
-  };
+export default function Auth({ register = false }) {
+  useTitle(register ? 'Create an account' : 'Sign in');
+  const { state } = useLocation();
+  const { user, ready } = useAuthStore();
+  const demo = useAppStore(isDemo);
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [shown, setShown] = useState(false);
+  const bind = (name) => ({ value: form[name], onChange: (event) => setForm({ ...form, [name]: event.target.value }) });
 
-  const toggleAuth = () => {
-    setIsLogin(!isLogin);
-    clearError();
-  };
+  const submit = useAction(async () => {
+    const store = useAuthStore.getState();
+    if (register) await store.signUp(form.name, form.email, form.password);
+    else await store.signIn(form.email, form.password);
+  });
+
+  // Runs after a successful sign-in too, and picks the right desk for each role.
+  if (user) return <Navigate to={safePath(state?.from) || LANDING[user.role] || '/'} replace />;
+  if (!ready) return <Loading />;
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <Link to="/" className="flex flex-col items-center gap-3 mb-12 group transition-transform hover:scale-105">
-          <span className="text-4xl font-black text-slate-900 dark:text-white tracking-widest uppercase font-display italic">
-            AMZN<span className="text-amber-500 not-italic">.</span>
-          </span>
-          <div className="flex items-center gap-2">
-            <span className="h-[1px] w-4 bg-amber-500" />
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.4em]">Quantum Security Active</p>
-            <span className="h-[1px] w-4 bg-amber-500" />
-          </div>
-        </Link>
-
-        {/* Auth Card */}
-        <motion.div
-           layout
-           initial={{ opacity: 0, y: 30 }}
-           animate={{ opacity: 1, y: 0 }}
-           className="glass-card bg-white/70 dark:bg-slate-900/70 backdrop-blur-3xl py-10 px-6 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.15)] sm:rounded-[2.5rem] sm:px-12 border border-white/20 dark:border-white/5 relative overflow-hidden"
-        >
-          {/* Progress Bar for Loading */}
-          <AnimatePresence>
-            {loading && (
-              <motion.div 
-                initial={{ width: 0 }}
-                animate={{ width: '100%' }}
-                transition={{ duration: 1, repeat: Infinity }}
-                className="absolute top-0 left-0 h-1 bg-amber-500 z-10 shadow-[0_0_10px_rgba(245,158,11,0.5)]"
-              />
-            )}
-          </AnimatePresence>
-
-          <div className="mb-10 flex flex-col items-center gap-2 text-center">
-            <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight font-display">
-              {isLogin ? 'Welcome Back' : 'Join Elite'}
-            </h2>
-            <button 
-              onClick={toggleAuth}
-              className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest hover:underline"
-            >
-              {isLogin ? "Don't have an account? Sign up" : 'Already a member? Sign in'}
-            </button>
-          </div>
-
-          <form className="space-y-6" onSubmit={handleSubmit}>
-            <AnimatePresence mode="wait">
-              {!isLogin && (
-                <motion.div
-                  key="name-field"
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="space-y-1 overflow-hidden"
-                >
-                  <label className="text-xs font-extrabold text-gray-500 uppercase tracking-widest px-1">Full Name</label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                    <input
-                      type="text"
-                      required={!isLogin}
-                      className="input-field w-full pl-10"
-                      placeholder="John Doe"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-gray-500 uppercase tracking-widest px-1">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                <input
-                  type="email"
-                  required
-                  className="input-field w-full pl-10"
-                  placeholder="name@example.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between px-1">
-                <label className="text-xs font-extrabold text-gray-500 uppercase tracking-widest">Password</label>
-                {isLogin && <a href="#" className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">Forgot?</a>}
-              </div>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400/50" size={18} />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  className="input-field w-full pl-10 pr-12 transition-all duration-300"
-                  placeholder="••••••••"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-500 transition-colors p-1"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <motion.div 
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="bg-red-500/10 border border-red-500/20 p-4 rounded-2xl flex items-center gap-3 text-red-500 text-[10px] font-black uppercase tracking-[0.2em]"
-              >
-                <AlertCircle size={18} /> {error}
-              </motion.div>
-            )}
-
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              type="submit"
-              disabled={loading}
-              className="w-full amazon-button py-5 text-xs font-black uppercase tracking-[0.3em] flex items-center justify-center gap-4 group transition-all"
-            >
-              {loading ? (
-                <div className="flex items-center gap-3">
-                    <Loader2 size={24} className="animate-spin text-slate-900" />
-                    <span>Synchronizing...</span>
+    <div className="wrap grid items-center gap-8 py-8 md:min-h-[34rem] md:grid-cols-2">
+      <div className="order-2 md:order-1">
+        <h1 className="text-5xl">{register ? 'Get a key to the town' : 'Welcome back'}</h1>
+        <p className="mb-6 mt-2 text-lg text-soft">{register ? 'One account works in all seven shops.' : 'Sign in to order, book and see your history.'}</p>
+        {demo ? (
+          <Notice>Accounts are switched off in this preview because no database is connected. You can still look around every shop.</Notice>
+        ) : (
+          <form
+            className="grid max-w-md gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit.run();
+            }}
+          >
+            {register && <Field label="Your name" autoComplete="name" required minLength={2} maxLength={60} error={submit.fields.name} {...bind('name')} />}
+            <Field label="Email" type="email" autoComplete="email" required maxLength={254} error={submit.fields.email} {...bind('email')} />
+            <Field label="Password" hint={register ? 'At least 8 characters. A short sentence works well.' : undefined} error={submit.fields.password}>
+              {(control) => (
+                <div className="relative">
+                  <input {...control} className="input !pr-13" type={shown ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} required minLength={register ? 8 : 1} maxLength={72} {...bind('password')} />
+                  <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? 'Hide password' : 'Show password'} className="absolute right-1 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-[8px] text-soft hover:text-ink">
+                    {shown ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                  </button>
                 </div>
-              ) : (
-                <>
-                  {isLogin ? 'Initiate Protocol' : 'Create Profile'}
-                  <ArrowRight size={20} className="group-hover:translate-x-2 transition-transform" />
-                </>
               )}
-            </motion.button>
+            </Field>
+            {submit.error && Object.keys(submit.fields).length === 0 && <Notice tone="error">{submit.error}</Notice>}
+            <Button type="submit" variant="primary" busy={submit.busy}>{register ? 'Create account' : 'Sign in'}</Button>
+            <p>
+              {register ? 'Already have an account?' : 'New here?'}{' '}
+              <Link className="link" to={register ? '/login' : '/register'} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
+            </p>
           </form>
-
-          <div className="mt-8">
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-100 dark:border-gray-800" />
-              </div>
-              <div className="relative flex justify-center text-xs font-bold text-gray-500 uppercase">
-                <span className="bg-white dark:bg-gray-900 px-4">Or continue with</span>
-              </div>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <button className="flex items-center justify-center gap-2 py-2 px-4 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors font-bold text-sm">
-                <Chrome size={18} /> Google
-              </button>
-              <button className="flex items-center justify-center gap-2 py-2 px-4 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors font-bold text-sm">
-                <Github size={18} /> GitHub
-              </button>
-            </div>
-          </div>
-        </motion.div>
-
-        {!isLogin && (
-          <p className="mt-8 text-center text-xs text-gray-500 leading-relaxed max-w-xs mx-auto">
-            By creating an account, you agree to Amazon Clone's <a href="#" className="underline font-bold">Conditions of Use</a> and <a href="#" className="underline font-bold">Privacy Notice</a>.
-          </p>
         )}
       </div>
+      <Scene scene="door" className="order-1 h-56 sm:h-72 md:order-2 md:h-[28rem]" />
     </div>
   );
-};
-
-export default Auth;
+}

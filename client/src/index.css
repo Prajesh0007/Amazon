@@ -1,163 +1,218 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Sora:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap');
-
 @import "tailwindcss";
 
-@theme {
-  --color-primary: #0061ff; /* Active Azure */
-  --color-primary-light: #e6f0ff;
-  --color-secondary: #ffb703; /* Vibrant Amber */
-  --color-secondary-hover: #fb8500;
-  
-  --color-bright-base: #f8f9fa;
-  --color-bright-white: #ffffff;
-  --color-bright-accent: #0061ff;
-  
-  --font-display: "Playfair Display", serif;
-  --font-body: "Inter", sans-serif;
-  --font-heading: "Outfit", sans-serif;
+@custom-variant dark (&:where(.dark, .dark *));
 
-  --shadow-3xl: 0 35px 60px -15px rgba(0, 0, 0, 0.1);
-  --shadow-4xl: 0 50px 100px -20px rgba(0, 0, 0, 0.15);
-}
-
+/*
+ * Toy-town Mumbai. Everything you can press is a painted wooden block: flat colour, a solid
+ * lower edge, and it goes down when pressed. No soft grey shadows, no gradients.
+ */
 :root {
-  --primary: #0061ff;
-  --secondary: #ffb703;
-  --accent: #0061ff;
-  --bg-light: #f8f9fa;
-  --card-light: #ffffff;
-  --text-primary: #121212;
-  --text-secondary: #64748b;
-  --premium-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.05), 0 10px 20px -15px rgba(0, 0, 0, 0.03);
+  color-scheme: light;
+  --haze: #eaf1f4;
+  --paper: #ffffff;
+  --ink: #12263a;
+  --soft: #4a5d70;
+  --line: #c6d5dd;
+  --edge: #a9bdc8;
+  --taxi: #ffbf1f;
+  --taxi-edge: #c48a00;
+  --teal: #0b6e75;
+  --brick: #b83623;
+  --leaf: #2f6b2b;
+  --hue: #0b6e75;
+  --chart-1: #1f6fb5;
+  --chart-2: #c8402b;
 }
 
 .dark {
-  --primary: #0061ff;
-  --secondary: #ffb703;
-  --accent: #ffffff;
-  --bg-light: #0f172a;
-  --card-light: #1e293b;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --premium-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.6), 0 18px 36px -18px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+  --haze: #0e1b2a;
+  --paper: #16283b;
+  --ink: #edf3f6;
+  --soft: #a9bbc9;
+  --line: #2b4259;
+  --edge: #0a1420;
+  --teal: #67d0d3;
+  --brick: #ff9a86;
+  --leaf: #93d18c;
+  --hue: #67d0d3;
+  --chart-1: #4a97db;
+  --chart-2: #e07a5f;
+}
+
+/* Each site keeps one colour of its own. */
+[data-hue="Shopping"] { --hue: #0b6e75; }
+[data-hue="Food"] { --hue: #b83623; }
+[data-hue="Grocery"] { --hue: #2f6b2b; }
+[data-hue="Pharmacy"] { --hue: #1f5fa8; }
+[data-hue="Stay"] { --hue: #7a3f79; }
+[data-hue="Ride"] { --hue: #7a5600; }
+[data-hue="HomeService"] { --hue: #a34c0c; }
+.dark [data-hue="Shopping"] { --hue: #67d0d3; }
+.dark [data-hue="Food"] { --hue: #ff9a86; }
+.dark [data-hue="Grocery"] { --hue: #93d18c; }
+.dark [data-hue="Pharmacy"] { --hue: #8fc0f5; }
+.dark [data-hue="Stay"] { --hue: #dba6da; }
+.dark [data-hue="Ride"] { --hue: #ffcf57; }
+.dark [data-hue="HomeService"] { --hue: #ffb077; }
+
+@theme inline {
+  --color-haze: var(--haze);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-taxi: var(--taxi);
+  --color-teal: var(--teal);
+  --color-brick: var(--brick);
+  --color-leaf: var(--leaf);
+  --color-hue: var(--hue);
+  --font-sans: "Mukta", system-ui, sans-serif;
+  --font-display: "Baloo 2 Variable", "Mukta", system-ui, sans-serif;
 }
 
 @layer base {
+  * { border-color: var(--line); }
+  html { scroll-behavior: smooth; }
   body {
-    background-color: var(--bg-light);
-    color: var(--text-primary);
-    font-family: var(--font-body);
-    transition: background-color 0.5s cubic-bezier(0.4, 0, 0.2, 1), color 0.5s ease;
+    margin: 0;
+    background: var(--haze);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
   }
-  
-  h1, h2, h3, h4 {
-    font-family: var(--font-heading);
-    letter-spacing: -0.04em;
-    font-weight: 800;
-  }
-
-  .font-elegant {
+  h1, h2, h3 {
     font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1.12;
+    text-wrap: balance;
   }
+  button, select, summary, [role="button"] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--hue); outline-offset: 2px; }
+  ::selection { background: var(--taxi); color: #12263a; }
 }
 
 @layer components {
-  .amazon-button {
-    @apply relative overflow-hidden px-10 py-5 rounded-[2rem] font-black text-[11px] uppercase tracking-[0.2em] transition-all duration-500;
-    background: linear-gradient(135deg, #0061ff, #00d2ff);
-    color: #fff;
-    box-shadow: 0 20px 30px -10px rgba(0, 97, 255, 0.3);
-  }
-  
-  .amazon-button:hover {
-    @apply -translate-y-1 scale-[1.03];
-    filter: brightness(1.1);
-    box-shadow: 0 30px 50px -12px rgba(0, 97, 255, 0.5);
-  }
-  
-  .amazon-button:active {
-    @apply scale-[0.97] translate-y-0.5;
-  }
-  
-  .bright-glass {
-    @apply bg-white/80 dark:bg-black/40 backdrop-blur-3xl border border-white/20 dark:border-white/5 rounded-[3rem] shadow-4xl;
-    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  
-  .bright-glass:hover {
-    @apply border-white/40 dark:border-white/10 -translate-y-2;
-    box-shadow: var(--premium-shadow);
-  }
+  .wrap { width: 100%; max-width: 80rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 
-  .nav-link {
-    @apply text-slate-500 font-black text-[10px] uppercase tracking-widest transition-all duration-500 hover:text-blue-600 relative px-4 py-2;
+  /* A resting block. */
+  .block-card {
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    border-bottom: 5px solid var(--line);
+    border-radius: 14px;
   }
-  
-  .nav-link::after {
-    @apply content-[''] absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-1 bg-blue-600 transition-all duration-500 rounded-full;
-  }
-  
-  .nav-link:hover::after {
-    @apply w-12;
-  }
-  
-  .input-field {
-    @apply w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-transparent rounded-[1.5rem] px-8 py-5 outline-none transition-all duration-500 focus:ring-8 focus:ring-blue-500/5 focus:border-blue-500/30 font-black text-[10px] uppercase tracking-widest dark:text-white shadow-sm;
-  }
-  
-  .premium-gradient {
-    background: radial-gradient(circle at top left, #f8f9fa, #ffffff);
-  }
+  /* A block you can pick up. */
+  .block-lift { transition: transform 0.16s ease-out, border-color 0.16s ease-out; }
+  .block-lift:hover { transform: translateY(-3px); border-color: var(--edge); }
+  .dark .block-lift:hover { border-color: #46627e; }
 
-  .text-glow-gold {
-    text-shadow: 0 0 30px rgba(255, 183, 3, 0.3);
+  .btn {
+    --face: var(--paper);
+    --under: var(--edge);
+    --text: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 1.15rem 0.5rem;
+    border-radius: 12px;
+    background: var(--face);
+    color: var(--text);
+    box-shadow: 0 4px 0 var(--under);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.0625rem;
+    line-height: 1.2;
+    text-align: center;
+    transition: transform 0.08s ease-out, box-shadow 0.08s ease-out, filter 0.12s;
+    margin-bottom: 4px;
   }
+  .btn:hover:not(:disabled) { filter: brightness(1.05); }
+  .btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--under); }
+  .btn:disabled { opacity: 0.55; }
+  .btn-primary { --face: var(--taxi); --under: var(--taxi-edge); --text: #12263a; }
+  .btn-plain { border: 1.5px solid var(--line); --under: var(--line); }
+  .btn-danger { --face: #b83623; --under: #7c1f12; --text: #ffffff; }
+  .btn-small { min-height: 2.25rem; padding: 0.2rem 0.8rem 0.25rem; font-size: 0.975rem; border-radius: 10px; }
+
+  .link { color: var(--teal); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+  .link:hover { text-decoration-thickness: 3px; }
+
+  .input {
+    width: 100%;
+    min-height: 2.9rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--line);
+    border-top: 3px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+  }
+  .input::placeholder { color: var(--soft); opacity: 0.9; }
+  .input:focus-visible { outline-offset: 0; border-color: var(--hue); }
+  .input[aria-invalid="true"] { border-color: var(--brick); }
+  textarea.input { min-height: 6rem; resize: vertical; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.2rem 0.95rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .chip:hover { border-color: var(--hue); }
+  .chip[aria-pressed="true"], .chip[aria-current="page"], .chip[aria-selected="true"] { background: var(--hue); border-color: var(--hue); color: var(--paper); }
+
+  .scroll-row { display: flex; gap: 0.6rem; overflow-x: auto; scrollbar-width: none; padding-block: 3px; }
+  .scroll-row::-webkit-scrollbar { display: none; }
+  .scroll-row > * { flex: none; }
+
+  .grid-cards { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
+  .prose-width { max-width: 68ch; }
 }
 
-/* Elegant Micro-animations */
-@keyframes elegant-float {
-  0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-30px) scale(1.02); }
+/* Native dialog, so focus stays inside and Escape closes it without extra code. */
+dialog.sheet {
+  margin: auto;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: auto;
+  color: var(--ink);
 }
+dialog.sheet::backdrop { background: rgb(10 20 32 / 0.55); }
 
-.animate-elegant-float {
-  animation: elegant-float 12s ease-in-out infinite;
+.leaflet-container { font: inherit; background: var(--haze); z-index: 0; }
+.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.88); }
+.map-pin {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px 10px 10px 2px;
+  transform: rotate(-45deg);
+  color: #12263a;
+  background: var(--taxi);
+  border: 2px solid #12263a;
+  font: 700 16px/1 var(--font-display);
 }
+.map-pin > span { transform: rotate(45deg); }
+.map-pin.drop { background: #ff9a86; }
 
-@keyframes slow-pan {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-.bg-slow-pan {
-  background-size: 200% 200%;
-  animation: slow-pan 20s ease-in-out infinite;
-}
-
-/* Custom Scrollbar for Bright Theme */
-::-webkit-scrollbar {
-  width: 12px;
-}
-
-::-webkit-scrollbar-track {
-  @apply bg-[#f8f9fa] dark:bg-[#0f172a];
-}
-
-::-webkit-scrollbar-thumb {
-  @apply bg-slate-200 dark:bg-slate-800 rounded-full border-4 border-solid border-[#f8f9fa] dark:border-[#0f172a] transition-all;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-blue-500;
-}
-
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

@@ -1,67 +1,57 @@
-import { Search, Loader2, HelpCircle } from 'lucide-react';
 import { useState } from 'react';
+import toast from 'react-hot-toast';
+import api from '../api/apiClient';
+import { useAction, useApi } from '../lib/hooks';
+import useAuthStore from '../store/useAuthStore';
+import SignInGate from './SignInGate';
+import { Button, Field, Notice } from './ui';
 
-const QuestionSection = ({ questions = [] }) => {
-    const [searchTerm, setSearchTerm] = useState('');
+function Answer({ productId, question, onDone }) {
+  const [text, setText] = useState('');
+  const send = useAction(async () => {
+    await api.put(`/products/${productId}/questions/${question._id}`, { answer: text });
+    toast.success('Answer posted');
+    onDone();
+  });
+  return (
+    <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); send.run(); }}>
+      <Field className="min-w-60 flex-1" label="Your answer" value={text} minLength={2} maxLength={1000} required onChange={(event) => setText(event.target.value)} error={send.error} />
+      <Button type="submit" small busy={send.busy}>Post answer</Button>
+    </form>
+  );
+}
 
-    const filtered = questions.filter(q => 
-        q.question.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+export default function QuestionSection({ product }) {
+  const user = useAuthStore((state) => state.user);
+  const { data, reload } = useApi(`/products/${product._id}/questions`);
+  const [text, setText] = useState('');
+  const ask = useAction(async () => {
+    await api.post(`/products/${product._id}/questions`, { question: text });
+    setText('');
+    toast.success('Question sent to the seller');
+    reload();
+  });
+  const mayAnswer = user && (user.role === 'admin' || (user.role === 'seller' && product.seller?.id === user._id));
 
-    return (
-        <div className="space-y-6 bg-white dark:bg-gray-900 p-8 rounded-[2rem] border border-gray-100 dark:border-gray-800 shadow-sm relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-8 opacity-5 text-amber-500">
-                <HelpCircle size={100} />
-            </div>
-
-            <h3 className="text-2xl font-black tracking-tight dark:text-white">Customer Questions & Answers</h3>
-            
-            <div className="relative group">
-                <Search size={18} className="absolute left-6 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-orange-500 transition-colors" />
-                <input 
-                    type="text" 
-                    placeholder="Have a question? Search for answers" 
-                    className="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-2xl py-4 pl-16 pr-6 text-sm font-bold focus:ring-2 focus:ring-orange-500 transition-all outline-none"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                />
-            </div>
-
-            <div className="space-y-8 pt-4">
-                {filtered.length > 0 ? (
-                    filtered.map((q, i) => (
-                        <div key={i} className="flex gap-6 group">
-                            <div className="flex flex-col items-center gap-1">
-                                <span className="text-[10px] font-black uppercase text-gray-400 tracking-widest leading-none">Votes</span>
-                                <span className="text-xl font-extrabold text-blue-600 dark:text-blue-400">{q.upvotes || 0}</span>
-                            </div>
-                            <div className="flex-1 space-y-3">
-                                <div className="flex gap-4">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Question:</span>
-                                    <p className="text-sm font-extrabold dark:text-white group-hover:text-blue-500 transition-colors">{q.question}</p>
-                                </div>
-                                <div className="flex gap-4">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Answer:</span>
-                                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400 leading-relaxed italic">
-                                        "{q.answer || 'This question has not been answered yet.'}"
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    ))
-                ) : (
-                    <div className="py-8 text-center bg-gray-50 dark:bg-gray-800/50 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700">
-                        <p className="text-sm font-black text-gray-400 uppercase tracking-widest italic">No matching questions found</p>
-                        <button className="mt-2 text-xs font-black text-orange-500 hover:scale-105 active:scale-95 transition-all">Ask a New Question</button>
-                    </div>
-                )}
-            </div>
-
-            <div className="pt-6 border-t border-gray-100 dark:border-gray-800">
-                <button className="text-xs font-black text-blue-500 hover:underline uppercase tracking-[0.2em]">View all {questions.length} answered questions</button>
-            </div>
-        </div>
-    );
-};
-
-export default QuestionSection;
+  return (
+    <section aria-labelledby="questions">
+      <h2 id="questions" className="mb-4 text-3xl">Questions</h2>
+      <SignInGate action="ask a question">
+        <form className="mb-6 flex max-w-2xl flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); ask.run(); }}>
+          <Field className="min-w-60 flex-1" label="Ask the seller" placeholder="Does it come with a cable?" value={text} minLength={5} maxLength={500} required onChange={(event) => setText(event.target.value)} error={ask.fields.question} />
+          <Button type="submit" busy={ask.busy} disabled={text.trim().length < 5}>Send question</Button>
+        </form>
+      </SignInGate>
+      {ask.error && !ask.fields.question && <Notice tone="error" className="mb-4">{ask.error}</Notice>}
+      {data?.length === 0 && <p className="mt-3 text-soft">No questions yet.</p>}
+      <ul className="mt-4 grid max-w-3xl gap-4">
+        {data?.map((question) => (
+          <li key={question._id} className="border-t-[1.5px] pt-3 [overflow-wrap:anywhere]">
+            <p className="font-semibold">{question.question}</p>
+            {question.answer ? <p className="mt-1">{question.answer} <span className="text-soft">Answered by {question.answeredBy}</span></p> : mayAnswer ? <Answer productId={product._id} question={question} onDone={reload} /> : <p className="mt-1 text-soft">Waiting for an answer.</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

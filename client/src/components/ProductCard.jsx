@@ -1,90 +1,60 @@
 import { Link } from 'react-router-dom';
-import { Star, ShoppingCart, Plus, Minus } from 'lucide-react';
-import { motion } from 'framer-motion';
-import useCartStore from '../store/useCartStore';
 import toast from 'react-hot-toast';
+import { Heart } from 'lucide-react';
+import { inr, photoAt } from '../lib/format';
+import { isBooked } from '../lib/services';
+import useProductStore from '../store/useProductStore';
+import AddToCart from './AddToCart';
+import { Button, Photo, Stars, VegMark } from './ui';
 
-const ProductCard = ({ product }) => {
-  const { addToCart } = useCartStore();
-
-  const handleAddToCart = (e) => {
-    e.preventDefault();
-    addToCart(product, 1);
-    toast.success(`Added ${product.name} to cart`, {
-      style: {
-        borderRadius: '10px',
-        background: '#333',
-        color: '#fff',
-      },
-    });
-  };
-
-  const discountedPrice = product.price; // Could add discount logic here
-  const rating = product.rating || 0;
-  const numReviews = product.numReviews || 0;
-
+export function SaveButton({ product, className = '' }) {
+  const saved = useProductStore((state) => state.saved.some((item) => item.product._id === product._id));
+  const toggle = () => toast(useProductStore.getState().toggleSaved(product) ? 'Saved for later' : 'Removed from saved items');
   return (
-    <div className="glass-card overflow-hidden group flex flex-col h-full active:scale-[0.98]">
-      <Link to={`/product/${product?._id}`} className="block relative overflow-hidden aspect-square bg-white dark:bg-slate-900/40">
-        <img
-          src={product?.images?.[0] || 'https://via.placeholder.com/400'}
-          alt={product?.name || 'Product Image'}
-          className="w-full h-full object-contain p-6 group-hover:scale-110 transition-transform duration-700 ease-out drop-shadow-xl"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-      </Link>
-
-      <div className="p-4 flex flex-col flex-grow gap-2">
-        <Link 
-          to={`/product/${product?._id}`}
-          className="text-sm font-bold line-clamp-2 hover:text-amber-500 transition-colors h-10 tracking-tight leading-snug"
-        >
-          {product?.name || 'Unnamed Product'}
-        </Link>
-
-        <div className="flex items-center gap-1">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Star
-              key={i}
-              size={14}
-              className={`${
-                i < Math.floor(rating)
-                  ? 'fill-[var(--accent)] text-[var(--accent)]'
-                  : 'text-gray-300 dark:text-gray-600'
-              }`}
-            />
-          ))}
-          <span className="text-xs text-blue-500 font-bold ml-1 hover:underline cursor-pointer">
-            {numReviews.toLocaleString()}
-          </span>
-        </div>
-
-        <div className="mt-auto">
-          <div className="flex items-baseline gap-1">
-            <span className="text-sm font-bold text-slate-500 dark:text-slate-400">₹</span>
-            <span className="text-2xl font-black tracking-tighter">{(product?.price || 0).toLocaleString('en-IN')}</span>
-          </div>
-          
-          <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider">
-            M.R.P: <span className="line-through">₹{((product?.price || 0) * 1.2).toLocaleString('en-IN')}</span>
-          </p>
-
-          <div className="flex items-center gap-2 mt-2">
-            <span className="bg-red-500/10 text-red-500 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest border border-red-500/20">
-              Limited time deal
-            </span>
-          </div>
-
-          <button
-            onClick={handleAddToCart}
-            className="w-full mt-4 amazon-button flex items-center justify-center gap-2"
-          >
-            <Plus size={18} /> Add to Cart
-          </button>
-        </div>
-      </div>
-    </div>
+    <button type="button" onClick={toggle} aria-pressed={saved} aria-label={`Save ${product.name}`} className={`grid size-11 place-items-center rounded-[12px] border-[1.5px] bg-paper ${className}`}>
+      <Heart size={20} className={saved ? 'fill-brick text-brick' : 'text-ink'} aria-hidden="true" />
+    </button>
   );
+}
+
+const UNIT = { Stay: 'a night', HomeService: 'a visit' };
+
+const detail = (product) => {
+  if (product.serviceType === 'Stay') return [product.place, product.maxGuests && `sleeps ${product.maxGuests}`].filter(Boolean).join(', ');
+  if (product.serviceType === 'HomeService') return product.timeToDeliver || product.category;
+  if (product.stock === 0) return 'Sold out';
+  if (product.stock < 10) return `Only ${product.stock} left`;
+  return product.timeToDeliver ? `Arrives in ${product.timeToDeliver}` : product.category;
 };
 
-export default ProductCard;
+export default function ProductCard({ product, compact = false }) {
+  const { _id, name, price, images, serviceType, isVeg, rating, numReviews } = product;
+  const food = serviceType === 'Food';
+  return (
+    <article data-hue={serviceType} className="block-card block-lift relative flex flex-col overflow-hidden">
+      <Link to={`/product/${_id}`} className="flex flex-1 flex-col focus-visible:outline-offset-[-3px]">
+        <Photo src={photoAt(images?.[0], compact ? 360 : 520)} className={`w-full ${compact ? 'aspect-[5/3]' : 'aspect-[4/3]'}`} />
+        <div className="flex flex-1 flex-col gap-1 px-4 pt-3">
+          <h3 className="flex items-start gap-2 text-lg leading-snug">
+            {food && <span className="mt-1"><VegMark veg={isVeg} /></span>}
+            {name}
+          </h3>
+          <p className={product.stock === 0 ? 'font-semibold text-brick' : 'text-soft'}>{detail(product)}</p>
+          {numReviews > 0 && <Stars rating={rating} count={numReviews} />}
+        </div>
+      </Link>
+      <SaveButton product={product} className="absolute right-2.5 top-2.5" />
+      <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2">
+        <p className="font-display text-xl font-bold tabular-nums">
+          {inr(price)}
+          {UNIT[serviceType] && <span className="ml-1 font-sans text-base font-normal text-soft">{UNIT[serviceType]}</span>}
+        </p>
+        {isBooked(serviceType) ? (
+          <Button small to={serviceType === 'Ride' ? '/ride-hub' : `/product/${_id}#book`} aria-label={`Book ${name}`}>{serviceType === 'Stay' ? 'See dates' : 'Book'}</Button>
+        ) : (
+          <AddToCart product={product} small />
+        )}
+      </div>
+    </article>
+  );
+}

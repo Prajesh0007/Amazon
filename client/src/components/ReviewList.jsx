@@ -1,67 +1,86 @@
-import { Star, ThumbsUp, CheckCircle2 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { BadgeCheck, Star } from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '../api/apiClient';
+import { day } from '../lib/format';
+import { useAction, useApi } from '../lib/hooks';
+import AIReviewSummarizer from './AIReviewSummarizer';
+import RatingBreakdown from './RatingBreakdown';
+import SignInGate from './SignInGate';
+import { Button, Field, Notice, Skeleton } from './ui';
 
-const ReviewList = ({ reviews = [] }) => {
-    if (reviews.length === 0) {
-        return (
-            <div className="py-12 text-center bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800">
-                <p className="text-gray-500 italic font-medium">No reviews yet. Be the first to share your thoughts!</p>
-            </div>
-        );
-    }
+const WORDS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
 
-    return (
-        <div className="space-y-8">
-            <h3 className="text-2xl font-black tracking-tight dark:text-white">Top reviews from India</h3>
-            <div className="space-y-6">
-                {reviews.map((review, i) => (
-                    <motion.div 
-                        key={i}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.1 }}
-                        className="bg-white dark:bg-gray-900 p-8 rounded-[2rem] border border-gray-100 dark:border-gray-800 shadow-sm hover:shadow-xl transition-all"
-                    >
-                        <div className="flex items-center gap-3 mb-4">
-                            <div className="w-10 h-10 bg-gradient-to-br from-gray-100 to-gray-200 dark:from-gray-800 dark:to-gray-700 rounded-full flex items-center justify-center font-black text-gray-400">
-                                {review.name?.charAt(0) || 'U'}
-                            </div>
-                            <span className="font-bold text-sm dark:text-white">{review.name || 'Amazon Customer'}</span>
-                        </div>
-
-                        <div className="flex items-center gap-2 mb-2">
-                             <div className="flex">
-                                {[1, 2, 3, 4, 5].map((s) => (
-                                    <Star 
-                                        key={s} 
-                                        size={14} 
-                                        className={s <= review.rating ? "fill-amber-400 text-amber-400" : "text-gray-300"} 
-                                    />
-                                ))}
-                            </div>
-                            <span className="text-sm font-black dark:text-white">Verified Purchase</span>
-                            {review.isVerified && <CheckCircle2 size={14} className="text-orange-500" />}
-                        </div>
-
-                        <p className="text-sm font-medium text-gray-700 dark:text-gray-300 leading-relaxed mb-6">
-                            {review.comment}
-                        </p>
-
-                        <div className="flex items-center gap-6">
-                            <button className="flex items-center gap-2 px-6 py-2 border border-gray-200 dark:border-gray-700 rounded-full text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors shadow-sm">
-                                <ThumbsUp size={14} /> Helpful
-                            </button>
-                            <span className="text-xs text-gray-400 font-bold uppercase tracking-widest cursor-pointer hover:underline">Report</span>
-                        </div>
-                    </motion.div>
-                ))}
-            </div>
-            
-            <button className="w-full py-4 border-2 border-dashed border-gray-200 dark:border-gray-800 rounded-3xl text-sm font-black text-gray-400 hover:border-orange-500 hover:text-orange-500 transition-all uppercase tracking-[0.2em]">
-                Load More Reviews
-            </button>
+function ReviewForm({ productId, onDone }) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const send = useAction(async () => {
+    await api.post(`/products/${productId}/reviews`, { rating, comment });
+    toast.success('Review saved');
+    setComment('');
+    setRating(0);
+    onDone();
+  });
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        send.run();
+      }}
+    >
+      <fieldset>
+        <legend className="mb-1 font-semibold">Your rating</legend>
+        <div className="flex items-center">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <label key={star} className="cursor-pointer rounded-[8px] p-1.5 has-focus-visible:outline-3 has-focus-visible:outline-hue">
+              <input type="radio" name="rating" value={star} checked={rating === star} onChange={() => setRating(star)} className="sr-only" />
+              <Star size={28} className={star <= rating ? 'fill-taxi text-[#c48a00]' : 'text-soft'} aria-hidden="true" />
+              <span className="sr-only">{star} of 5, {WORDS[star]}</span>
+            </label>
+          ))}
+          <span className="ml-2 text-soft" aria-hidden="true">{WORDS[rating]}</span>
         </div>
-    );
-};
+      </fieldset>
+      <Field label="What was it like?" error={send.fields.comment}>
+        {(control) => <textarea {...control} className="input" required minLength={5} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />}
+      </Field>
+      {send.error && !send.fields.comment && <Notice tone="error">{send.error}</Notice>}
+      <Button type="submit" busy={send.busy} disabled={!rating || comment.trim().length < 5} className="justify-self-start">Save review</Button>
+    </form>
+  );
+}
 
-export default ReviewList;
+export default function ReviewList({ product, onChange }) {
+  const { data, error, reload } = useApi(`/products/${product._id}/reviews`);
+  if (error) return <Notice tone="error">{error}</Notice>;
+  if (!data) return <Skeleton className="h-60" />;
+  return (
+    <section aria-labelledby="reviews" className="grid gap-8 md:grid-cols-[minmax(16rem,22rem)_1fr]">
+      <div>
+        <h2 id="reviews" className="mb-4 text-3xl">Reviews</h2>
+        <RatingBreakdown breakdown={data.breakdown} total={data.total} />
+        <AIReviewSummarizer productId={product._id} total={data.total} />
+      </div>
+      <div className="grid content-start gap-6">
+        <SignInGate action="write a review">
+          <ReviewForm productId={product._id} onDone={() => { reload(); onChange(); }} />
+        </SignInGate>
+        {data.reviews.length === 0 && <p className="text-soft">Nobody has reviewed this yet. Yours would be the first.</p>}
+        <ul className="grid gap-5">
+          {data.reviews.map((review) => (
+            <li key={review._id} className="border-t-[1.5px] pt-4">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <strong>{review.name}</strong>
+                <span className="inline-flex" role="img" aria-label={`${review.rating} out of 5`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={16} className={star <= review.rating ? 'fill-taxi text-[#c48a00]' : 'text-line'} aria-hidden="true" />)}</span>
+                {review.isVerified && <span className="inline-flex items-center gap-1 font-semibold text-leaf"><BadgeCheck size={17} aria-hidden="true" /> Bought here</span>}
+                <span className="text-soft">{day(review.createdAt)}</span>
+              </p>
+              <p className="prose-width mt-1.5 whitespace-pre-line [overflow-wrap:anywhere]">{review.comment}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

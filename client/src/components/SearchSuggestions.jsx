@@ -1,81 +1,94 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, Loader2 } from 'lucide-react';
-import axios from 'axios';
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Search } from 'lucide-react';
+import { inr, photoAt } from '../lib/format';
+import { useApi, useDebounced } from '../lib/hooks';
+import { serviceById } from '../lib/services';
 
-const SearchSuggestions = ({ searchTerm, setSearchTerm, isVisible, setIsVisible }) => {
-    const [suggestions, setSuggestions] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const navigate = useNavigate();
+/** Search box with live suggestions. Arrow keys move, Enter opens, Escape closes. */
+export default function SearchSuggestions() {
+  const [params] = useSearchParams();
+  const current = params.get('q') || '';
+  const [seen, setSeen] = useState(current);
+  const [text, setText] = useState(current);
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(-1);
+  const navigate = useNavigate();
+  if (seen !== current) {
+    setSeen(current);
+    setText(current);
+  }
 
-    useEffect(() => {
-        const fetchSuggestions = async () => {
-            if (searchTerm.length < 2) {
-                setSuggestions([]);
-                return;
-            }
+  const term = useDebounced(text.trim(), 220);
+  const { data } = useApi(open && term.length > 1 ? '/products' : null, { keyword: term, limit: 6 });
+  const list = open && term.length > 1 ? data?.products || [] : [];
+  const showing = list.length > 0;
 
-            setLoading(true);
-            try {
-                // In a real app, this would be a dedicated suggestions endpoint
-                const apiUrl = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
-                const response = await axios.get(`${apiUrl}/products?keyword=${searchTerm}&limit=6`);
-                setSuggestions(response.data.products || []);
-            } catch (error) {
-                console.error("Suggestions fetch error:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
+  const go = (path) => {
+    setOpen(false);
+    setIndex(-1);
+    navigate(path);
+  };
 
-        const timeoutId = setTimeout(fetchSuggestions, 300);
-        return () => clearTimeout(timeoutId);
-    }, [searchTerm]);
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') setOpen(false);
+    if (!showing || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    setIndex((i) => (i + step + list.length + 1) % (list.length + 1) === list.length ? -1 : (i + step + list.length + 1) % (list.length + 1));
+  };
 
-    if (!isVisible || (searchTerm.length < 2 && !loading)) return null;
-
-    return (
-        <div className="absolute top-full left-0 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl mt-2 rounded-3xl shadow-[0_20px_50px_-10px_rgba(0,0,0,0.3)] border border-white/20 dark:border-white/5 z-[100] overflow-hidden max-h-[400px] overflow-y-auto">
-            {loading ? (
-                <div className="p-8 flex flex-col items-center justify-center text-slate-500 gap-3">
-                    <Loader2 size={32} className="animate-spin text-amber-500" />
-                    <span className="text-xs font-black uppercase tracking-[0.2em] font-heading">Consulting the Oracle...</span>
-                </div>
-            ) : (
-                <div className="py-4">
-                    {suggestions.length > 0 ? (
-                        suggestions.map((item) => (
-                            <button
-                                key={item._id}
-                                onClick={() => {
-                                    setIsVisible(false);
-                                    setSearchTerm('');
-                                    navigate(`/product/${item._id}`);
-                                }}
-                                className="w-full flex items-center gap-4 px-6 py-3.5 hover:bg-amber-500/10 dark:hover:bg-amber-500/5 text-left transition-all duration-300 group border-b border-slate-50 dark:border-slate-800/50 last:border-none"
-                            >
-                                <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center group-hover:bg-amber-500 transition-colors">
-                                    <Search size={16} className="text-slate-400 group-hover:text-slate-900" />
-                                </div>
-                                <div className="flex-1">
-                                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-1 group-hover:text-amber-500 transition-colors">{item.name}</p>
-                                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{item.category}</p>
-                                </div>
-                                <div className="text-xs font-black text-amber-600 dark:text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    VIEW
-                                </div>
-                            </button>
-                        ))
-                    ) : (
-                        <div className="p-8 text-center space-y-2">
-                            <div className="text-slate-300 dark:text-slate-700 font-display text-4xl font-black italic">404</div>
-                            <div className="text-[10px] text-slate-400 font-black uppercase tracking-[0.3em]">No Treasures Found</div>
-                        </div>
-                    )}
-                </div>
-            )}
-        </div>
-    );
-};
-
-export default SearchSuggestions;
+  return (
+    <form
+      role="search"
+      className="relative"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (index >= 0 && list[index]) go(`/product/${list[index]._id}`);
+        else if (text.trim()) go(`/search?q=${encodeURIComponent(text.trim())}`);
+      }}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setOpen(false)}
+    >
+      <input
+        className="input !pr-14"
+        type="search"
+        role="combobox"
+        aria-label="Search every shop"
+        aria-expanded={showing}
+        aria-controls="search-options"
+        aria-autocomplete="list"
+        aria-activedescendant={index >= 0 ? `option-${index}` : undefined}
+        placeholder="Try veg dinner under 300"
+        maxLength={80}
+        autoComplete="off"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setIndex(-1);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+      />
+      <button type="submit" className="absolute right-1 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-[8px] bg-taxi text-[#12263a]" aria-label="Search">
+        <Search size={20} strokeWidth={2.5} aria-hidden="true" />
+      </button>
+      {showing && (
+        <ul id="search-options" role="listbox" aria-label="Suggestions" className="block-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5">
+          {list.map((product, i) => (
+            <li key={product._id} id={`option-${i}`} role="option" aria-selected={i === index}>
+              <button type="button" tabIndex={-1} onClick={() => go(`/product/${product._id}`)} onPointerEnter={() => setIndex(i)} className={`flex w-full items-center gap-3 rounded-[8px] p-2 text-left ${i === index ? 'bg-haze' : ''}`}>
+                <img src={photoAt(product.images?.[0], 96)} alt="" className="size-11 flex-none rounded-[8px] object-cover" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{product.name}</span>
+                  <span className="text-soft">{serviceById(product.serviceType)?.name}</span>
+                </span>
+                <span className="tabular-nums">{inr(product.price)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </form>
+  );
+}

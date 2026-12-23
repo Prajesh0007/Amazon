@@ -1,91 +1,80 @@
 import { create } from 'zustand';
-import axios from 'axios';
+import { persist } from 'zustand/middleware';
+import api from '../api/apiClient';
 
-const useCartStore = create((set, get) => ({
-  apiUrl: import.meta.env.VITE_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000/api' : '/api'),
-  cart: { items: [] },
-  loading: false,
+export const MAX_QTY = 20;
 
-  addToCart: (product, qty) => {
-    const { cart } = get();
-    const existItem = cart.items.find((x) => x.product._id === product._id);
+// Only what the cart needs to draw itself. Prices shown at checkout come from the server.
+const snapshot = ({ _id, name, price, images, serviceType, stock, isVeg }) => ({ _id, name, price, images: images?.slice(0, 1), serviceType, stock, isVeg });
+const limit = (product, qty) => Math.max(0, Math.min(qty, MAX_QTY, product.stock ?? MAX_QTY));
 
-    if (existItem) {
-      set({
-        cart: {
-          ...cart,
-          items: cart.items.map((x) =>
-            x.product._id === product._id ? { ...x, qty: x.qty + qty } : x
-          ),
+let timer;
+
+const useCartStore = create(
+  persist(
+    (set, get) => {
+      /** Saves to the account shortly after the last change, so tapping + five times is one request. */
+      const save = () => {
+        clearTimeout(timer);
+        if (!get().owner) return;
+        timer = setTimeout(() => {
+          api.post('/cart', { items: get().items.map(({ product, qty }) => ({ product: product._id, qty })) }).catch(() => {});
+        }, 600);
+      };
+
+      return {
+        items: [],
+        owner: null, // The account this cart belongs to, or null for a visitor.
+
+        setQty: (product, qty) => {
+          const next = limit(product, qty);
+          const others = get().items.filter((item) => item.product._id !== product._id);
+          const index = get().items.findIndex((item) => item.product._id === product._id);
+          const items = next === 0 ? others : index === -1 ? [...others, { product: snapshot(product), qty: next }] : get().items.map((item, i) => (i === index ? { product: snapshot({ ...item.product, ...product }), qty: next } : item));
+          set({ items });
+          save();
         },
-      });
-    } else {
-      set({
-        cart: {
-          ...cart,
-          items: [...cart.items, { product, qty }],
+        add: (product, qty = 1) => {
+          const current = get().items.find((item) => item.product._id === product._id)?.qty || 0;
+          get().setQty(product, current + qty);
         },
-      });
-    }
-    get().syncCart();
-  },
+        remove: (id) => {
+          set({ items: get().items.filter((item) => item.product._id !== id) });
+          save();
+        },
+        clear: () => {
+          clearTimeout(timer);
+          set({ items: [] });
+        },
 
-  removeFromCart: (id) => {
-    const { cart } = get();
-    set({
-      cart: {
-        ...cart,
-        items: cart.items.filter((x) => x.product._id !== id),
-      },
-    });
-    get().syncCart();
-  },
+        /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
+        attach: async (userId) => {
+          const local = get().owner === userId ? [] : get().items;
+          try {
+            const { data } = await api.get('/cart');
+            const merged = new Map(data.items.map((item) => [item.product._id, { product: snapshot(item.product), qty: item.qty }]));
+            local.forEach((item) => {
+              const saved = merged.get(item.product._id);
+              merged.set(item.product._id, { ...item, qty: Math.max(item.qty, saved?.qty || 0) });
+            });
+            set({ items: [...merged.values()], owner: userId });
+            if (local.length) save();
+          } catch {
+            set({ owner: userId });
+          }
+        },
+        /** Runs after sign-out, so the next person on this device does not see the cart. */
+        detach: () => {
+          clearTimeout(timer);
+          set({ items: [], owner: null });
+        },
+      };
+    },
+    { name: 'cart', version: 2, partialize: ({ items, owner }) => ({ items, owner }), migrate: () => ({ items: [], owner: null }) },
+  ),
+);
 
-  updateQty: (id, qty) => {
-    const { cart } = get();
-    set({
-      cart: {
-        ...cart,
-        items: cart.items.map((x) =>
-          x.product._id === id ? { ...x, qty } : x
-        ),
-      },
-    });
-    get().syncCart();
-  },
-
-  syncCart: async () => {
-    const { cart, apiUrl } = get();
-    const userInfo = JSON.parse(localStorage.getItem('userInfo'));
-    if (userInfo && userInfo.token) {
-      try {
-        await axios.post(`${apiUrl}/cart`, {
-          items: cart.items.map(i => ({ product: i.product._id, qty: i.qty }))
-        }, {
-          headers: { Authorization: `Bearer ${userInfo.token}` }
-        });
-      } catch (err) {
-        console.error('Cart sync failed', err);
-      }
-    }
-  },
-
-  loadCart: async () => {
-    const userInfo = JSON.parse(localStorage.getItem('userInfo'));
-    if (userInfo && userInfo.token) {
-      try {
-        const { apiUrl } = get();
-        const { data } = await axios.get(`${apiUrl}/cart`, {
-          headers: { Authorization: `Bearer ${userInfo.token}` }
-        });
-        set({ cart: data });
-      } catch (err) {
-        console.error('Cart load failed', err);
-      }
-    }
-  },
-
-  clearCart: () => set({ cart: { items: [] } }),
-}));
+export const countItems = (state) => state.items.reduce((sum, item) => sum + item.qty, 0);
+export const sumItems = (state) => state.items.reduce((sum, item) => sum + item.qty * item.product.price, 0);
 
 export default useCartStore;
