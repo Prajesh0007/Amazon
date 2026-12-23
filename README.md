@@ -103,7 +103,8 @@ Set `TEST_MONGO_URI` to use another address.
 ## Put it on Vercel
 
 1. In the Vercel project, open **Storage**, choose **MongoDB Atlas** and connect the free cluster to this project. That
-   sets `MONGODB_URI`. (With a cluster you already have, set `MONGO_URI` yourself and allow connections from Vercel.)
+   sets `MONGODB_URI`. (With a cluster you already have, set `MONGO_URI` yourself and allow connections from Vercel. If both are set,
+   `MONGODB_URI` is used.)
 2. Redeploy. The first visit loads the sample shops and makes the secret that signs people in.
 3. Sign up on the site. **After that**, set `ADMIN_EMAIL` to the same address, redeploy, and sign in again to get the admin
    desk. Emails are not verified, so never set `ADMIN_EMAIL` to an address that has no account yet: whoever signs up

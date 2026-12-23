@@ -17,7 +17,8 @@ const list = (value) => (value || '').split(',').map((item) => item.trim()).filt
 
 // Vercel saves the MongoDB Atlas address as MONGODB_URI, with a prefix in front if one was typed when it was connected.
 const prefixed = Object.keys(process.env).find((name) => name.endsWith('_MONGODB_URI'));
-const mongoName = ['MONGO_URI', 'MONGODB_URI', prefixed].find((name) => process.env[name]);
+// It comes before MONGO_URI, so an old address left in the settings cannot hide the connected database.
+const mongoName = ['MONGODB_URI', prefixed, 'MONGO_URI'].find((name) => process.env[name]);
 
 module.exports = {
   isProduction,

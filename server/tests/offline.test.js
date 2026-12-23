@@ -1,6 +1,7 @@
 /** What visitors get when the database is unreachable, which is exactly how the live site was found. */
 process.env.NODE_ENV = 'production';
 process.env.MONGO_URI = 'mongodb://127.0.0.1:1/none';
+process.env.MONGODB_URI = process.env.MONGO_URI; // Comes first, so a real address in .env is never used here.
 process.env.JWT_SECRET = 'x'.repeat(40);
 
 const { test } = require('node:test');
@@ -14,13 +15,15 @@ test('the database address is found with or without a prefix, and never guessed 
   const found = (vars) => execFileSync(process.execPath, ['-p', "require('./config/env').mongoUri"], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, NODE_ENV: 'production', MONGO_URI: '', MONGODB_URI: '', ...vars } }).toString().trim();
   assert.equal(found({ STORAGE_MONGODB_URI: 'mongodb://prefixed/' }), 'mongodb://prefixed/');
   assert.equal(found({ STORAGE_MONGODB_URI: 'mongodb://prefixed/', MONGODB_URI: 'mongodb://plain/' }), 'mongodb://plain/');
+  assert.equal(found({ STORAGE_MONGODB_URI: 'mongodb://prefixed/', MONGO_URI: 'mongodb://old/' }), 'mongodb://prefixed/', 'an old address does not win');
+  assert.equal(found({ MONGO_URI: 'mongodb://own/' }), 'mongodb://own/');
   assert.equal(found({}), '');
 });
 
 test('browsing works from the sample catalogue and says so', async () => {
   const health = await request(app).get('/api/health');
   assert.equal(health.body.database, 'offline');
-  assert.equal(health.body.problem, 'MONGO_URI: the server did not answer');
+  assert.equal(health.body.problem, 'MONGODB_URI: the server did not answer');
   assert.equal(health.body.signIn, false);
 
   const list = await request(app).get('/api/products?serviceType=Food&veg=1&sort=price-low');
