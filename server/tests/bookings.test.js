@@ -54,7 +54,10 @@ test('a ride goes from request to paid, with real earnings', async () => {
   assert.equal((await loser.post(advance)).status, 404);
   assert.equal((await winner.post(advance)).body.status, 'Arriving');
   assert.equal((await rider.post(`/api/bookings/${booked.body._id}/cancel`)).status, 409);
-  await winner.post(advance);
+  assert.match(booked.body.pin, /^\d{4}$/);
+  assert.equal((await winner.post(advance)).status, 400, 'the ride starts only with the PIN');
+  assert.equal(JSON.stringify((await winner.get('/api/captain/jobs')).body).includes(`"pin":`), false, 'the captain is not shown it');
+  assert.equal((await winner.post(advance, { pin: booked.body.pin })).body.status, 'In-Progress');
   assert.equal((await winner.post(advance)).body.status, 'Completed');
   assert.equal((await winner.post(advance)).status, 409);
 

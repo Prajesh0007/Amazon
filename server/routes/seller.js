@@ -6,6 +6,7 @@ const { validate, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { productBody } = require('./products');
+const Booking = require('../models/Booking');
 const Question = require('../models/Question');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { tellWaiting } = require('../services/notices');
@@ -36,6 +37,13 @@ router.get('/summary', async (req, res) => {
   res.json({ daily: lastDays({ sales: week }), listings, soldOut, units: sales?.units || 0, revenue: sales?.revenue || 0, orders: sales?.orders.length || 0 });
 });
 
+/** Who is coming to this host's places, soonest first. */
+router.get('/bookings', async (req, res) => {
+  const stays = await Product.find({ 'seller.id': req.user._id, serviceType: 'Stay' }).distinct('_id');
+  const bookings = await Booking.find({ service: { $in: stays }, 'dates.checkOut': { $gte: new Date() } }).sort({ 'dates.checkIn': 1 }).limit(100).populate('user', 'name phone').lean();
+  res.json(bookings.map(({ _id, serviceName, status, dates, nights, guests, totalPrice, user }) => ({ _id, serviceName, status, dates, nights, guests, totalPrice, guest: user?.name, phone: user?.phone })));
+});
+
 router.get('/questions', async (req, res) => {
   const products = await Product.find(mine(req)).distinct('_id');
   res.json(await Question.find({ product: { $in: products }, isAnswered: false }).sort({ createdAt: 1 }).limit(50).select('-user').populate('product', 'name').lean());
@@ -44,6 +52,8 @@ router.get('/questions', async (req, res) => {
 router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).sort({ createdAt: -1 }).limit(200).lean()));
 
 router.post('/products', writeLimiter, validate({ body: productBody }), async (req, res) => {
+  const { serviceType, place, maxGuests } = req.valid.body;
+  if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
   const product = await Product.create({ ...req.valid.body, manufacturer: req.valid.body.brand || req.user.name, seller: { name: req.user.name, id: req.user._id } });
   res.status(201).json(product);
 });
@@ -77,6 +87,7 @@ router.get('/orders', async (req, res) => {
         canUpdate,
         note: order.note,
         slot: order.slot,
+        gift: order.giftPrice ? order.gift?.message || '' : undefined,
         returnRequest: canUpdate ? order.returnRequest : undefined,
         // Only the seller who ships the whole order needs the street address.
         shipTo: canUpdate ? order.shippingAddress : { city: order.shippingAddress.city, postalCode: order.shippingAddress.postalCode },

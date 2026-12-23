@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import api from '../api/apiClient';
+import { linePrice } from '../lib/price';
 
 export const MAX_QTY = 20;
 
@@ -99,6 +100,6 @@ const useCartStore = create(
 );
 
 export const countItems = (state) => state.items.reduce((sum, item) => sum + item.qty, 0);
-export const sumItems = (state) => state.items.reduce((sum, item) => sum + item.qty * item.product.price, 0);
+export const sumItems = (state) => state.items.reduce((sum, item) => sum + item.qty * linePrice(item), 0);
 
 export default useCartStore;

@@ -10,7 +10,7 @@ import { Button, Field, Notice } from './ui';
 import VisitSlots from './VisitSlots';
 
 /** Choose a day, an hour and an address for someone to come round. */
-export default function VisitForm({ service, onDone }) {
+export default function VisitForm({ service, again, onDone }) {
   const saved = useAuthStore((state) => state.user?.address);
   const navigate = useGo();
   const [time, setTime] = useState(null);
@@ -18,7 +18,7 @@ export default function VisitForm({ service, onDone }) {
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined });
+    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again });
     toast.success('Visit booked');
     onDone?.();
     navigate('/orders?tab=bookings');

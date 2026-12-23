@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Total } from '../components/ui';
-import { day, dayAndTime, inr, photoAt, shortId, slotText } from '../lib/format';
+import { arrival, day, dayAndTime, inr, photoAt, shortId, slotText } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import useCartStore from '../store/useCartStore';
 import Scene from '../three/Scene';
@@ -101,6 +101,9 @@ export default function OrderDetails() {
             <h2 className="mb-4 text-2xl">Progress</h2>
             {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">Nothing will be delivered or charged.</p></div> : <Progress order={order} />}
             {order.slot && !['Delivered', 'Returned', 'Cancelled'].includes(order.status) && <p className="mt-3 font-semibold">Coming {slotText(order.slot).replace(/^T/, 't')}</p>}
+            {!order.slot && order.eta && ['Placed', 'Packed', 'Out for delivery'].includes(order.status) && <p className="mt-3 font-semibold">Arrives {arrival(order.eta)}</p>}
+            {order.pointsEarned > 0 && order.status === 'Delivered' && <p className="mt-3">You earned {order.pointsEarned} town points.</p>}
+            {order.giftPrice > 0 && <p className="mt-3"><span className="text-soft">Gift card:</span> {order.gift?.message || 'No message'}</p>}
             {order.note && <p className="mt-3"><span className="text-soft">Your note:</span> {order.note}</p>}
             {order.returnRequest && <Notice className="mt-4">{RETURN_WORDS[order.returnRequest.status]}</Notice>}
           </section>
@@ -119,7 +122,7 @@ export default function OrderDetails() {
         </div>
         <aside className="arrives grid gap-6">
           <section className="block-card p-5">
-            <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax, 18%', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice]]} total={order.totalPrice} />
+            <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax, 18%', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice], order.giftPrice > 0 && ['Gift wrap', order.giftPrice], order.pointsUsed > 0 && ['Town points', `−${inr(order.pointsUsed)}`]]} total={order.totalPrice} />
             <p className="mt-3 text-soft">{order.isPaid ? `Paid in cash on ${day(order.paidAt)}` : order.status === 'Returned' ? 'Money returned' : order.status === 'Cancelled' ? 'Not charged' : 'Pay in cash on delivery'}</p>
           </section>
           <section className="block-card p-5">
@@ -129,6 +132,7 @@ export default function OrderDetails() {
           <div className="no-print flex flex-wrap gap-3">
             <Button onClick={again}>Order again</Button>
             <Button onClick={() => window.print()}>Print receipt</Button>
+            <Button to={`/help?order=${order._id}`}>Get help</Button>
             {canReturn(order) && <Button onClick={() => setReturning(true)}>Return it</Button>}
             {['Placed', 'Packed'].includes(order.status) && <Button onClick={() => setAsking(true)}>Cancel order</Button>}
           </div>

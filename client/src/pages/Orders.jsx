@@ -4,6 +4,7 @@ import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPicker, Status, Tabs } from '../components/ui';
+import VisitForm from '../components/VisitForm';
 import VisitSlots from '../components/VisitSlots';
 import { day, dayAndTime, inr, photoAt, plural } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
@@ -49,6 +50,7 @@ function BookingRow({ booking, onAct }) {
         <div className="flex flex-wrap justify-end gap-2">
           {booking.bookingType === 'HomeService' && canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: MoveVisit })}>Change time</Button>}
           {booking.status === 'Completed' && booking.captain && !booking.rating && <Button small variant="primary" onClick={() => onAct({ booking, Act: RateBooking })}>Rate it</Button>}
+          {booking.bookingType === 'HomeService' && booking.status === 'Completed' && booking.captain && <Button small onClick={() => onAct({ booking, Act: BookAgain })}>Book {booking.captain.name.split(' ')[0]} again</Button>}
           {canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: CancelBooking })}>Cancel</Button>}
         </div>
       </div>
@@ -88,6 +90,15 @@ function MoveVisit({ booking, onClose, onDone }) {
         {move.error && <Notice tone="error">{move.error}</Notice>}
         <Button variant="primary" busy={move.busy} disabled={!time} onClick={move.run}>{time ? `Move it to ${dayAndTime(time)}` : 'Choose a time'}</Button>
       </div>
+    </Dialog>
+  );
+}
+
+function BookAgain({ booking, onClose, onDone }) {
+  return (
+    <Dialog title={booking.serviceName} onClose={onClose}>
+      <p className="mb-4">We ask {booking.captain.name} first. If they do not answer within two hours, others can take it.</p>
+      <VisitForm service={{ _id: booking.service, price: booking.totalPrice }} again={booking._id} onDone={() => { onDone(); onClose(); }} />
     </Dialog>
   );
 }

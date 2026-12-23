@@ -37,7 +37,7 @@ function AccountMenu({ user }) {
         <div id="account-menu" className="block-card absolute right-0 top-13 z-40 w-64 p-2">
           <p className="truncate px-3 pb-2 pt-1 text-soft">{user.email}</p>
           <ul>
-            {[DESKS[user.role], ['Orders and bookings', '/orders'], ['Your activity', '/consumer-hub'], ['Saved items', '/wishlist'], ['Profile and password', '/profile']].map(([name, to]) => (
+            {[DESKS[user.role], ['Orders and bookings', '/orders'], ['Your activity', '/consumer-hub'], ['Saved items', '/wishlist'], ['Profile and password', '/profile'], ['Help', '/help']].map(([name, to]) => (
               <li key={to}><Link to={to} className="block rounded-[8px] px-3 py-2 font-semibold hover:bg-haze">{name}</Link></li>
             ))}
             <li className="mt-1 border-t pt-1">

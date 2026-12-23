@@ -1,7 +1,7 @@
 const Product = require('../models/Product');
 const Business = require('../models/Business');
 const StayNight = require('../models/StayNight');
-const { nightsBetween, nightList } = require('./pricing');
+const { nightsBetween, nightList, isDeal, priced } = require('./pricing');
 const { isConnected } = require('../config/db');
 const { PRODUCTS, BUSINESSES } = require('../data/catalog');
 
@@ -85,20 +85,21 @@ async function listProducts(q) {
   if (isConnected()) {
     const filter = toMongo(q);
     if (q.serviceType === 'Stay' && q.from && q.to) filter._id = { $nin: await fullStays(q.from, q.to) };
+    if (q.deal) filter._id = { $in: (await Product.find(filter).select('serviceType seller').lean()).filter(isDeal).map((p) => p._id) };
     [total, products] = await Promise.all([
       Product.countDocuments(filter),
       Product.find(filter).sort(SORTS[q.sort] || SORTS.newest).skip((page - 1) * limit).limit(limit).lean(),
     ]);
   } else {
-    const found = PRODUCTS.filter(matches(q));
+    const found = PRODUCTS.filter(matches(q)).filter((p) => !q.deal || isDeal(p));
     if (demoSort[q.sort]) found.sort(demoSort[q.sort]);
     total = found.length;
     products = found.slice((page - 1) * limit, page * limit);
   }
-  return { products, page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
+  return { products: products.map(priced), page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
 }
 
-const findProduct = (id) => (isConnected() ? Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
+const findProduct = async (id) => priced(isConnected() ? await Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
 async function facets(serviceType) {

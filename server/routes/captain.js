@@ -6,6 +6,8 @@ const { validate, z, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { notify } = require('../services/notices');
+const { pointsEarned } = require('../services/pricing');
+const { writeLimiter } = require('../middleware/security');
 
 const router = express.Router();
 router.use(protect, requireRole('captain'));
@@ -20,7 +22,11 @@ const openJobs = (req) => ({
   status: 'Pending',
   captain: null,
   user: { $ne: req.user._id },
-  $or: [{ bookingType: 'Ride', later: false }, { scheduledFor: { $gt: new Date() } }],
+  $and: [
+    { $or: [{ bookingType: 'Ride', later: false }, { scheduledFor: { $gt: new Date() } }] },
+    // Someone who was asked for by name has two hours before everyone else sees it.
+    { $or: [{ prefer: null }, { prefer: req.user._id }, { createdAt: { $lt: new Date(Date.now() - 2 * 3_600_000) } }] },
+  ],
 });
 
 /** Before accepting, a captain sees the area and the pay, but not who booked or their full address. */
@@ -35,10 +41,11 @@ const preview = (b) => ({
   from: b.pickupLocation?.address,
   to: b.dropLocation?.address,
   area: b.bookingType === 'HomeService' ? b.address?.split(',').slice(-1)[0].trim() : undefined,
+  askedForYou: Boolean(b.prefer),
   createdAt: b.createdAt,
 });
 
-const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, problem: b.problem, pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
+const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, problem: b.problem, needsPin: Boolean(b.pin), pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
 
 router.get('/summary', async (req, res) => {
   // Midnight in India, wherever the server runs.
@@ -94,17 +101,26 @@ router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) 
   res.json(accepted(booking));
 });
 
-router.post('/jobs/:id/advance', validate({ params: idParam }), async (req, res) => {
+/** Where the captain is, for the passenger's map. Kept only while they are on the way or driving. */
+router.put('/jobs/:id/location', validate({ params: idParam, body: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }) }), async (req, res) => {
+  const saved = await Booking.updateOne({ _id: req.valid.params.id, captain: req.user._id, status: { $in: STARTED } }, { $set: { captainAt: { ...req.valid.body, at: new Date() } } });
+  if (!saved.matchedCount) throw new AppError(409, 'You can share where you are while a job is under way.');
+  res.status(204).end();
+});
+
+router.post('/jobs/:id/advance', writeLimiter, validate({ params: idParam, body: z.object({ pin: z.string().trim().max(4).optional() }) }), async (req, res) => {
   const job = await Booking.findOne({ _id: req.valid.params.id, captain: req.user._id }).lean();
   if (!job) throw new AppError(404, 'We could not find that job.');
   const status = Booking.CAPTAIN_FLOW[job.status];
   if (!status) throw new AppError(409, `This job is ${job.status.toLowerCase()}.`);
+  if (status === 'In-Progress' && job.pin && req.valid.body.pin !== job.pin) throw new AppError(400, 'That PIN is not right. Ask your passenger for the four digits in their app.');
   const changes = { status };
   if (status === 'Completed') Object.assign(changes, { completedAt: new Date(), paymentStatus: 'Paid' });
-  const updated = await Booking.findOneAndUpdate({ _id: job._id, captain: req.user._id, status: job.status }, { $set: changes, $push: { statusHistory: { status } } }, { returnDocument: 'after' }).populate('user', 'name phone');
+  const updated = await Booking.findOneAndUpdate({ _id: job._id, captain: req.user._id, status: job.status }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Completed' && { $unset: { captainAt: 1 } }) }, { returnDocument: 'after' }).populate('user', 'name phone');
   if (!updated) throw new AppError(409, 'This job just changed. Refresh and try again.');
   const NEWS = { Arriving: 'is on the way', 'In-Progress': 'has started', Completed: 'is finished. How was it?' };
   await notify(updated.user._id, `${updated.serviceName} ${NEWS[status]}${status === 'Completed' ? '' : '.'}`, '/orders?tab=bookings');
+  if (status === 'Completed') await User.updateOne({ _id: updated.user._id }, { $inc: { points: pointsEarned(updated.totalPrice) } });
   res.json(accepted(updated));
 });
 

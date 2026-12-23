@@ -39,18 +39,20 @@ no password is stored in this repository.
 
 | Part | Page | What you can do |
 |---|---|---|
-| Shopping | `/shopping-hub` | Filter, compare, choose sizes and colours, review, ask questions, hear when a sold-out item is back |
-| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, leave the kitchen a note |
-| Grocery | `/grocery-hub` | Add single items or a whole list, see the next free delivery time |
-| Health | `/health-hub` | Items that need no prescription, with reminders to buy them again |
+| Shopping | `/shopping-hub` | Daily deals, sizes that change the price, things bought together, compare, reviews, questions, news of sold-out items |
+| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen |
+| Grocery | `/grocery-hub` | Daily deals, single items or a whole list, lists you save and reuse, the next free delivery time |
+| Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, tick off daily doses, reminders to buy again |
 | Stays | `/stay-hub` | Only places with a room free on your dates, and a calendar of full nights |
-| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, then rate the captain |
-| Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit |
-| Cart and checkout | `/cart` | Offer codes, two-hour delivery times, an address book, a note, save for later |
+| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, a start PIN, the captain on the map, then rate them |
+| Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit, ask for the same person again |
+| Cart and checkout | `/cart` | Offer codes, town points, gift wrap with a card, two-hour delivery times, an address book, save for later |
 | Orders | `/orders` | Follow the van in 3D, print a receipt, return shopping within 7 days |
-| Seller desk | `/seller` | Listings with choices, orders, returns, open questions, a week of sales |
-| Captain desk | `/captain-dashboard` | Accept rides and visits, see ratings and a week of earnings |
-| Admin desk | `/admin` | Sales, orders, returns, offers, applications, people, history of admin actions |
+| Help | `/help` | Quick answers, and a conversation with the help desk about any order |
+| Profile | `/profile` | Addresses, signed-in devices, a copy of your data, delete your account |
+| Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
+| Captain desk | `/captain-dashboard` | Accept rides and visits, start rides with the PIN, share your place, see ratings and a week of earnings |
+| Admin desk | `/admin` | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
 
 The bell shows what changed with your orders, bookings and questions.
 
@@ -79,6 +81,10 @@ The bell shows what changed with your orders, bookings and questions.
 - Prices, tax and delivery are worked out on the server. The browser sends only product ids and quantities.
 - Stock goes down in one step, so two people cannot buy the last item. A double click places one order.
 - Each night of a room is counted, so a stay cannot be overbooked.
+- A medicine that needs a prescription cannot be ordered without an approved one that is still in date.
+- Prescription photos are only sent to their owner and to admins, and are deleted after 180 days.
+- A ride starts only with the passenger's PIN. The captain's place is shown only during the job.
+- Points pay for up to half of an order, and are given once it is delivered.
 - An offer code works once per person, and the total on screen is the total charged.
 - Sign-in, sign-up and writing have request limits, kept in the database so they hold across server instances.
 
@@ -96,15 +102,22 @@ Set `TEST_MONGO_URI` to use another address.
 
 ## Put it on Vercel
 
-1. Create a MongoDB Atlas cluster and allow connections from Vercel.
-2. In the Vercel project, under Settings, Environment Variables, set `MONGO_URI` and `JWT_SECRET` (32 or more random
-   characters). `server/.env.example` lists the optional ones.
-3. Deploy, then run `npm run seed` with the same `MONGO_URI`. Run it again after an update that changes the database.
-4. Sign up on the site and run `create-admin` for your email.
+1. In the Vercel project, open **Storage**, choose **MongoDB Atlas** and connect the free cluster to this project. That
+   sets `MONGODB_URI`. (With a cluster you already have, set `MONGO_URI` yourself and allow connections from Vercel.)
+2. Redeploy. The first visit loads the sample shops and makes the secret that signs people in.
+3. Sign up on the site. **After that**, set `ADMIN_EMAIL` to the same address, redeploy, and sign in again to get the admin
+   desk. Emails are not verified, so never set `ADMIN_EMAIL` to an address that has no account yet: whoever signs up
+   with it first would be the admin.
+
+After an update that changes the database, run `npm run seed` with the same connection string.
+`server/.env.example` lists the optional settings.
 
 `/api/health` shows whether the database is connected.
 
 ## Not included
+
+Only a registered pharmacist should approve prescriptions. The site keeps the photo and the decision, and checks nothing
+else about them, so follow your local rules before selling real medicines.
 
 Online payment, password reset by email, and Google or GitHub sign-in need accounts with outside providers, so they
 are left out. Orders are cash on delivery.

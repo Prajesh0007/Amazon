@@ -10,6 +10,9 @@ export const dayAndTime = (value) => new Date(value).toLocaleString('en-IN', { .
 export const isoDay = (offset = 0) => new Date(Date.now() + 5.5 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
 
 export const nightsBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86_400_000);
+/** "about 7:45 pm" today, otherwise "by Thu 24". */
+export const arrival = (eta) => (new Date(Date.parse(eta) + 5.5 * 3_600_000).toISOString().slice(0, 10) === isoDay() ? `about ${new Date(eta).toLocaleTimeString('en-IN', { ...zone, hour: 'numeric', minute: '2-digit' })}` : `by ${shortDay(eta)}`);
+
 /** "Today, 4 pm to 6 pm" for a two-hour delivery time. */
 export const slotText = (start) => {
   const hour = (time) => new Date(time).toLocaleTimeString('en-IN', { ...zone, hour: 'numeric' });

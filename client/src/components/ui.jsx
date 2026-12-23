@@ -71,6 +71,14 @@ export function PageHead({ title, children, action, scene }) {
   );
 }
 
+/** The price now and, during a deal, the price before it. */
+export const Price = ({ product, extra = 0 }) => (
+  <>
+    {inr(product.price + extra)}
+    {product.was && <span className="ml-2 text-[0.72em] font-normal text-soft"><span className="sr-only">, was </span><s>{inr(product.was + extra)}</s></span>}
+  </>
+);
+
 const STAR_WORDS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
 
 export const StarPicker = ({ value, onChange }) => (

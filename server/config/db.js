@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const env = require('./env');
 
 mongoose.set('strictQuery', true);
@@ -9,6 +10,20 @@ const RETRY_AFTER_MS = 15_000;
 
 let pending = null;
 let lastFailure = 0;
+let prepared = false;
+
+/** A brand new database gets the sample shops and, if none was set, a secret of its own to sign people in with. */
+async function prepare() {
+  // Loaded here because both need a connection, and the seed script itself uses this file.
+  const Setting = require('../models/Setting');
+  const Product = require('../models/Product');
+  if (!env.jwtSecret) {
+    const keep = () => Setting.findOneAndUpdate({ _id: 'jwt' }, { $setOnInsert: { value: crypto.randomBytes(48).toString('hex') } }, { upsert: true, returnDocument: 'after' }).lean();
+    env.jwtSecret = (await keep().catch(keep)).value; // Two servers starting together: the second one reads the first one's.
+  }
+  if (process.env.NODE_ENV !== 'test' && !(await Product.estimatedDocumentCount())) console.log('[db] new database, sample shops loaded', await require('../seed')());
+  prepared = true;
+}
 
 /**
  * Connects once and shares the connection between requests. On a serverless platform the
@@ -16,12 +31,13 @@ let lastFailure = 0;
  * After a failure it answers immediately for a few seconds instead of making everyone wait.
  */
 async function connectDB() {
-  if (mongoose.connection.readyState === 1) return true;
+  if (mongoose.connection.readyState === 1 && prepared) return true;
   if (!env.mongoUri) return false;
   if (!pending) {
     if (Date.now() - lastFailure < RETRY_AFTER_MS) return false;
     pending = mongoose
       .connect(env.mongoUri, { serverSelectionTimeoutMS: 4000, maxPoolSize: 10 })
+      .then(prepare)
       .then(() => true)
       .catch((error) => {
         lastFailure = Date.now();

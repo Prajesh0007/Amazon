@@ -3,7 +3,8 @@ import { Link, useGo } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
-import { Button, Field, Notice, PageHead } from '../components/ui';
+import { Button, Dialog, Field, Notice, PageHead } from '../components/ui';
+import { saveFile } from '../lib/csv';
 import { day, dayAndTime } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
@@ -114,6 +115,37 @@ function Devices({ children }) {
   );
 }
 
+function YourData() {
+  const [leaving, setLeaving] = useState(false);
+  const [password, setPassword] = useState('');
+  const navigate = useGo();
+  const save = useAction(async () => saveFile('my-town-data.json', (await api.get('/auth/export', { responseType: 'blob' })).data));
+  const remove = useAction(async () => {
+    await api.post('/auth/delete', { password });
+    await useAuthStore.getState().signOut();
+    toast('Your account is deleted');
+    navigate('/');
+  });
+  return (
+    <section className="block-card p-5 sm:p-6">
+      <h2 className="mb-1 text-2xl">Your data</h2>
+      <p className="mb-4 text-soft">Take a copy of everything we keep about you, or delete your account.</p>
+      <div className="flex flex-wrap gap-3"><Button busy={save.busy} onClick={save.run}>Download my data</Button><Button onClick={() => setLeaving(true)}>Delete my account</Button></div>
+      {save.error && <Notice tone="error" className="mt-3">{save.error}</Notice>}
+      {leaving && (
+        <Dialog title="Delete your account?" onClose={() => setLeaving(false)}>
+          <form className="grid gap-4" onSubmit={onSubmit(remove)}>
+            <p>Your name, addresses, lists, points, prescriptions and messages are removed for good. This cannot be undone.</p>
+            <Field label="Your password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+            {remove.error && <Notice tone="error">{remove.error}</Notice>}
+            <div className="flex flex-wrap gap-3"><Button type="submit" variant="danger" busy={remove.busy}>Delete for good</Button><Button onClick={() => setLeaving(false)}>Keep my account</Button></div>
+          </form>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
 export default function Profile() {
   useTitle('Profile and password');
   const user = useAuthStore((state) => state.user);
@@ -136,6 +168,7 @@ export default function Profile() {
             {leave.error && <Notice tone="error" className="mb-3">{leave.error}</Notice>}
             <Button busy={leave.busy} onClick={leave.run}>Sign out everywhere</Button>
           </Devices>
+          <YourData />
           {user.role === 'user' && (
             <section className="block-card p-5 sm:p-6">
               <h2 className="mb-1 text-2xl">Work with us</h2>

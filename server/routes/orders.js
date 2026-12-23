@@ -5,7 +5,9 @@ const Cart = require('../models/Cart');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
 const Refill = require('../models/Refill');
-const { orderTotals, MAX_TIP } = require('../services/pricing');
+const Prescription = require('../models/Prescription');
+const User = require('../models/User');
+const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, MAX_TIP } = require('../services/pricing');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
@@ -46,7 +48,7 @@ const priceLines = async (requested) => {
     quantities.set(id, (quantities.get(id) || 0) + qty);
   });
   const products = await Product.find({ _id: { $in: [...quantities.keys()] }, isActive: true }).lean();
-  const byId = new Map(products.map((p) => [String(p._id), p]));
+  const byId = new Map(products.map((p) => [String(p._id), priced(p)]));
 
   return [...wanted.values()].map(({ id, qty, choice }) => {
     const product = byId.get(id);
@@ -56,7 +58,7 @@ const priceLines = async (requested) => {
     if (product.stock < quantities.get(id)) {
       throw new AppError(409, product.stock ? `Only ${product.stock} of ${product.name} left. Lower the quantity to continue.` : `${product.name} is sold out. Remove it to continue.`, { product: id, choice });
     }
-    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price, qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller?.id };
+    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller?.id, minutes: minutesIn(product.timeToDeliver), needsPrescription: product.needsPrescription };
   });
 };
 
@@ -91,10 +93,20 @@ const sameOrder = (order, { items: requested, tip: wanted }) => {
   return order;
 };
 
-router.post('/quote', validate({ body: z.object({ items, tip, code }) }), async (req, res) => {
+const etaOf = (lines, slot) => (slot ? new Date(+slot + 2 * 3_600_000) : new Date(Date.now() + Math.max(...lines.map((line) => line.minutes)) * 60_000));
+
+/** The name of an item that needs a prescription this person does not have, if there is one. */
+const prescriptionMissing = async (lines, user) => {
+  const strict = lines.find((line) => line.needsPrescription);
+  return strict && !(await Prescription.exists({ user, status: 'approved', until: { $gt: new Date() } })) ? strict.name : undefined;
+};
+
+router.post('/quote', validate({ body: z.object({ items, tip, code, gift: z.boolean().default(false), usePoints: z.boolean().default(false) }) }), async (req, res) => {
+  const { tip: wanted, gift, usePoints } = req.valid.body;
   const lines = await priceLines(req.valid.body.items);
   const { discount, problem } = await applyOffer(req.valid.body.code, lines, req.user._id);
-  res.json({ lines, offerProblem: problem, ...orderTotals(lines, req.valid.body.tip, discount) });
+  const { points } = req.user;
+  res.json({ lines, offerProblem: problem, prescriptionMissing: await prescriptionMissing(lines, req.user._id), points, eta: etaOf(lines), ...orderTotals(lines, { tip: wanted, discount, gift, points: usePoints ? points : 0 }) });
 });
 
 router.post(
@@ -105,6 +117,8 @@ router.post(
       items,
       tip,
       code,
+      gift: z.object({ message: z.string().trim().max(150, 'A gift message can be at most 150 characters.').default('') }).optional(),
+      usePoints: z.boolean().default(false),
       note: z.string().trim().max(200, 'A note can be at most 200 characters.').optional(),
       slot: z.iso.datetime().optional(),
       shippingAddress: addressSchema,
@@ -129,12 +143,21 @@ router.post(
     }
     const slot = req.valid.body.slot && new Date(req.valid.body.slot);
     if (slot && !(await slotIsFree(slot))) throw new AppError(409, 'That delivery time has just filled up. Choose another one.');
-    const totals = orderTotals(lines, req.valid.body.tip, discount);
+    const missing = await prescriptionMissing(lines, req.user._id);
+    if (missing) throw new AppError(409, `${missing} needs a prescription. Add yours on the health page first.`);
+    const { gift, usePoints } = req.valid.body;
+    const totals = orderTotals(lines, { tip: req.valid.body.tip, discount, gift: Boolean(gift), points: usePoints ? req.user.points : 0 });
     const { expectedTotal } = req.valid.body;
     if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
       throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
     }
     await takeStock(lines);
+    // The balance is part of the filter, so the same points cannot pay for two orders.
+    const spend = (amount) => User.updateOne({ _id: req.user._id, points: { $gte: amount } }, { $inc: { points: -amount } });
+    if (totals.pointsUsed && !(await spend(totals.pointsUsed)).modifiedCount) {
+      await putBack(lines);
+      throw new AppError(409, 'Your points were just used on another order. Check the total and try again.');
+    }
     let order;
     try {
       order = await Order.create({
@@ -145,12 +168,15 @@ router.post(
         ...totals,
         offer,
         slot,
+        gift,
+        eta: etaOf(lines, slot),
         note: req.valid.body.note,
         statusHistory: [{ status: 'Placed' }],
         idempotencyKey,
       });
     } catch (error) {
       await putBack(lines);
+      if (totals.pointsUsed) await User.updateOne({ _id: req.user._id }, { $inc: { points: totals.pointsUsed } });
       if (error.code !== 11000) throw error;
       const made = await findMade();
       if (made) return res.json(sameOrder(made, req.valid.body));
@@ -174,7 +200,7 @@ router.get('/bought', async (req, res) => {
   const ids = [...new Set(orders.flatMap((order) => order.orderItems.map((line) => String(line.product))))].slice(0, 20);
   const products = await Product.find({ _id: { $in: ids }, isActive: true }).lean();
   const byId = new Map(products.map((product) => [String(product._id), product]));
-  res.json(ids.map((id) => byId.get(id)).filter(Boolean).slice(0, 10));
+  res.json(ids.map((id) => byId.get(id)).filter(Boolean).slice(0, 10).map(priced));
 });
 
 router.get('/', admin, validate({ query: z.object({ status: z.enum(Order.ORDER_STATUSES).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {
@@ -201,11 +227,14 @@ const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Deliver
 
 const setStatus = async (order, status, by) => {
   const changes = { status };
-  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date() });
+  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
   // Matching on the old status means two people pressing at once cannot both succeed.
   const updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Cancelled' && { $unset: { offer: 1 } }) }, { returnDocument: 'after' }).select('-idempotencyKey');
   if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
   if (status === 'Cancelled' || status === 'Returned') await putBack(updated.orderItems);
+  // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.
+  const points = status === 'Delivered' ? updated.pointsEarned : ['Cancelled', 'Returned'].includes(status) ? updated.pointsUsed - updated.pointsEarned : 0;
+  if (points) await User.updateOne({ _id: order.user }, [{ $set: { points: { $max: [0, { $add: [{ $ifNull: ['$points', 0] }, points] }] } } }], { updatePipeline: true });
   if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };

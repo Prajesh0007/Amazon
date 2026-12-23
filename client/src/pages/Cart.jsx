@@ -7,6 +7,8 @@ import { inr, photoAt } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
+import { SaveAsList } from '../components/Lists';
+import { linePrice } from '../lib/price';
 import useCartStore, { sumItems } from '../store/useCartStore';
 import useProductStore from '../store/useProductStore';
 import Scene from '../three/Scene';
@@ -50,11 +52,11 @@ export default function Cart() {
                     <Photo src={photoAt(product.images?.[0], 180)} className="size-18 rounded-[10px]" />
                     <div className="min-w-0">
                       <Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link>
-                      <p className="tabular-nums text-soft">{choice && `${choice}, `}{inr(product.price)} each</p>
+                      <p className="tabular-nums text-soft">{choice && `${choice}, `}{inr(linePrice({ product, choice }))} each</p>
                       <p className="flex flex-wrap gap-x-4"><button type="button" className="link" onClick={() => useCartStore.getState().remove(product._id, choice)}>Remove<span className="sr-only"> {product.name}</span></button><button type="button" className="link" onClick={() => keepForLater(product, choice)}>Save for later<span className="sr-only">, {product.name}</span></button></p>
                     </div>
                     <div className="col-start-2 sm:col-start-auto"><AddToCart product={product} choice={choice} small /></div>
-                    <p className="col-start-2 font-semibold text-lg tabular-nums sm:col-start-auto sm:text-right">{inr(product.price * qty)}</p>
+                    <p className="col-start-2 font-semibold text-lg tabular-nums sm:col-start-auto sm:text-right">{inr(linePrice({ product, choice }) * qty)}</p>
                   </li>
                 ))}
               </ul>
@@ -66,6 +68,7 @@ export default function Cart() {
           <p className="flex justify-between font-display text-2xl"><span>Items</span><span className="font-sans font-semibold tabular-nums">{inr(sum)}</span></p>
           <p className="text-soft">Tax and delivery are added on the next page.</p>
           {demo ? <p className="font-semibold">Orders are switched off in this preview.</p> : <Button variant="primary" to="/checkout">Go to checkout</Button>}
+          <SaveAsList />
         </aside>
       </div>
     </div>

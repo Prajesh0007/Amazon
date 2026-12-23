@@ -4,7 +4,8 @@ import { Banknote } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
 import { Button, Empty, Field, Notice, PageHead, Photo, Skeleton, Total } from '../components/ui';
-import { inr, photoAt, slotText } from '../lib/format';
+import { Link } from '../components/Link';
+import { arrival, inr, photoAt, slotText } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 import useCartStore, { toLines } from '../store/useCartStore';
@@ -12,8 +13,8 @@ import useCartStore, { toLines } from '../store/useCartStore';
 const TIPS = [0, 20, 50, 100];
 
 /** Asks the server what this costs. The total on screen is the total that will be charged. */
-function useQuote(items, tip, code) {
-  const key = items.length ? JSON.stringify({ items: toLines(items), tip, code: code || undefined }) : '';
+function useQuote(items, tip, code, gift, usePoints) {
+  const key = items.length ? JSON.stringify({ items: toLines(items), tip, code: code || undefined, gift, usePoints }) : '';
   const [state, setState] = useState({ key: '', data: null, error: null, product: null });
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -45,13 +46,15 @@ export default function Checkout() {
   const [slot, setSlot] = useState('');
   const [note, setNote] = useState('');
   const slots = useApi('/orders/slots');
-  const quote = useQuote(items, tip, code);
+  const [gift, setGift] = useState(null); // The message, or null when it is not a gift.
+  const [usePoints, setUsePoints] = useState(false);
+  const quote = useQuote(items, tip, code, gift !== null, usePoints);
   const hasFood = items.some(({ product }) => product.serviceType === 'Food');
   const book = [user.address && { ...user.address, label: 'Usual' }, ...(user.addresses || [])].filter(Boolean);
 
   const place = useAction(async () => {
     const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode };
-    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
+    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
       quote.reload(); // If a price changed, show the new total next to the message.
       slots.reload();
       throw error;
@@ -93,6 +96,11 @@ export default function Checkout() {
             <p className="mb-3 text-soft">All of it goes to them.</p>
             <div className="flex flex-wrap gap-2">{TIPS.map((value) => <button key={value} type="button" className="chip" aria-pressed={tip === value} onClick={() => setTip(value)}>{value ? inr(value) : 'No tip'}</button>)}</div>
           </section>
+          <section className="block-card grid gap-3 p-5 sm:p-6">
+            <h2 className="text-2xl">Is it a gift?</h2>
+            <label className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={gift !== null} onChange={(event) => setGift(event.target.checked ? '' : null)} /> Wrap it for ₹40 and leave the prices out</label>
+            {gift !== null && <Field label="Message on the card (optional)" maxLength={150} placeholder="Happy birthday, Aai" value={gift} onChange={(event) => setGift(event.target.value)} />}
+          </section>
           <section className="block-card flex items-start gap-4 p-5 sm:p-6">
             <Banknote size={30} className="mt-0.5 flex-none text-leaf" aria-hidden="true" />
             <div><h2 className="text-2xl">Pay in cash</h2><p className="text-soft">Hand over the money when your order arrives. Online payment is not available yet.</p></div>
@@ -105,7 +113,7 @@ export default function Checkout() {
             {items.map(({ product, qty, choice = '' }) => (
               <li key={product._id + choice} className="flex items-center gap-3">
                 <Photo src={photoAt(product.images?.[0], 120)} className="size-12 flex-none rounded-[8px]" />
-                <span className="min-w-0 flex-1"><span className="block truncate">{product.name}</span><span className="text-soft">{choice && `${choice}, `}{qty} × {inr(quote.data?.lines.find((line) => line.product === product._id)?.price ?? product.price)}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{product.name}</span><span className="text-soft">{choice && `${choice}, `}{qty} × {inr(quote.data?.lines.find((line) => line.product === product._id && line.choice === choice)?.price ?? product.price)}</span></span>
               </li>
             ))}
           </ul>
@@ -114,9 +122,10 @@ export default function Checkout() {
             <Button disabled={!typed.trim()} onClick={apply}>Apply</Button>
           </div>
           {code && quote.fresh && quote.data?.offerProblem && <Notice>{quote.data.offerProblem}</Notice>}
+          {quote.data?.points > 0 && <label className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={usePoints} onChange={(event) => setUsePoints(event.target.checked)} /> Use my {quote.data.points} town points</label>}
           {quote.data ? (
             <div className={quote.fresh ? '' : 'opacity-50'}>
-              <Total rows={[['Items', quote.data.itemsPrice], quote.data.discount > 0 && [`Offer ${code}`, `−${inr(quote.data.discount)}`], ['Tax, 18%', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice]]} total={quote.data.totalPrice} />
+              <Total rows={[['Items', quote.data.itemsPrice], quote.data.discount > 0 && [`Offer ${code}`, `−${inr(quote.data.discount)}`], ['Tax, 18%', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice], quote.data.giftPrice > 0 && ['Gift wrap', quote.data.giftPrice], quote.data.pointsUsed > 0 && ['Town points', `−${inr(quote.data.pointsUsed)}`]]} total={quote.data.totalPrice} />
             </div>
           ) : quote.error ? (
             <Notice tone="error">
@@ -126,8 +135,10 @@ export default function Checkout() {
           ) : (
             <Skeleton className="h-36" />
           )}
+          {quote.data && !slot && <p className="font-semibold">Arrives {arrival(quote.data.eta)}</p>}
+          {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
           {place.error && <Notice tone="error">{place.error}</Notice>}
-          <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh}>Place order</Button>
+          <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing)}>Place order</Button>
         </aside>
       </form>
     </div>

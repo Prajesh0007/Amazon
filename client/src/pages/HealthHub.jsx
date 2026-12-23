@@ -2,6 +2,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
+import Medicines from '../components/Medicines';
+import Prescriptions from '../components/Prescriptions';
 import Refills from '../components/Refills';
 import { Notice } from '../components/ui';
 import { useTitle } from '../lib/hooks';
@@ -13,7 +15,7 @@ export default function HealthHub() {
   const [params] = useSearchParams();
   return (
     <div data-hue="Pharmacy">
-      <HubHero id="Pharmacy" title="Look after yourself" text="Everyday health items that do not need a prescription.">
+      <HubHero id="Pharmacy" title="Look after yourself" text="Everyday health items, medicines on prescription, and a checklist so you never miss a dose.">
         <div className="flex flex-wrap gap-2">
           {NEEDS.map(([name, category]) => (
             <Link key={category} to={`/health-hub?category=${encodeURIComponent(category)}`} replace preventScrollReset viewTransition={false} className="chip" aria-current={params.get('category') === category ? 'page' : undefined}>{name}</Link>
@@ -22,6 +24,7 @@ export default function HealthHub() {
       </HubHero>
       <Sheet>
         <Refills />
+        <div className="arrives wrap mt-8 grid items-start gap-5 lg:grid-cols-2"><Prescriptions /><Medicines /></div>
         <Catalogue serviceType="Pharmacy" search="Search health items" />
         <div className="wrap mt-8">
           <Notice>

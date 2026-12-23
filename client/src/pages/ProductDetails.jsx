@@ -13,7 +13,9 @@ import RelatedProducts from '../components/RelatedProducts';
 import ReviewList from '../components/ReviewList';
 import StayForm from '../components/StayForm';
 import TiltedCard from '../components/reactbits/TiltedCard';
-import { Button, Empty, Field, Notice, Photo, Skeleton, Stars, VegMark } from '../components/ui';
+import { Button, Empty, Field, Notice, Photo, Price, Skeleton, Stars, VegMark } from '../components/ui';
+import ProductRow from '../components/ProductRow';
+import { extraFor } from '../lib/price';
 import VisitForm from '../components/VisitForm';
 import { inr, photoAt } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
@@ -61,13 +63,13 @@ function Gallery({ product, waiting }) {
 const SWATCHES = { White: '#f6f5f1', Black: '#22262a', Navy: '#26364f', Sand: '#d5c3a1', Olive: '#5e6440', Charcoal: '#41474c', Teal: '#2f7375', Plum: '#6b3f5d', Graphite: '#50565c' };
 
 function Choices({ choices, picked, onPick }) {
-  return choices.map(({ name, values }) => (
+  return choices.map(({ name, values, add }) => (
     <fieldset key={name}>
       <legend className="mb-1.5 font-semibold">{name}{picked[name] && <span className="font-normal text-soft"> {picked[name]}</span>}</legend>
       <div className="flex flex-wrap gap-2">
-        {values.map((value) => (
+        {values.map((value, i) => (
           <button key={value} type="button" className="chip" aria-pressed={picked[name] === value} onClick={() => onPick({ ...picked, [name]: value })}>
-            {SWATCHES[value] && <span className="size-4 rounded-full border border-edge" style={{ background: SWATCHES[value] }} aria-hidden="true" />}{value}
+            {SWATCHES[value] && <span className="size-4 rounded-full border border-edge" style={{ background: SWATCHES[value] }} aria-hidden="true" />}{value}{add?.[i] > 0 && <span className="font-normal opacity-80">+{inr(add[i])}</span>}
           </button>
         ))}
       </div>
@@ -111,6 +113,11 @@ function RefillPicker({ id }) {
   );
 }
 
+function Together({ id }) {
+  const { data } = useApi(`/products/${id}/together`);
+  return data?.length ? <ProductRow compact title="Often bought together" products={data} /> : null;
+}
+
 function BuyBox({ product }) {
   const user = useAuthStore((state) => state.user);
   const [picked, setPicked] = useState({});
@@ -125,6 +132,8 @@ function BuyBox({ product }) {
       <p className={stock === 0 ? 'font-semibold text-brick' : stock < 10 ? 'font-semibold' : 'text-soft'}>{stock === 0 ? 'Sold out for now' : stock < 10 ? `Only ${stock} left` : 'In stock'}</p>
       {product.timeToDeliver && stock > 0 && <p>Arrives in {product.timeToDeliver}</p>}
       {stock > 0 && <Choices choices={choices} picked={picked} onPick={setPicked} />}
+      {!missing.length && extraFor(product, choice) > 0 && <p className="text-xl font-semibold tabular-nums"><Price product={product} extra={extraFor(product, choice)} /></p>}
+      {product.needsPrescription && <Notice><p>This needs a prescription. <Link to="/health-hub" className="link">Add yours on the health page</Link> and you can order once it is approved.</p></Notice>}
       {stock === 0 ? <TellMe id={product._id} /> : (
         <div className="flex flex-wrap items-center gap-3">
           {missing.length ? <Button variant="primary" disabled>Choose a {missing.join(' and a ')}</Button> : <AddToCart product={product} choice={choice} />}
@@ -184,7 +193,7 @@ export default function ProductDetails() {
               <Stars rating={product.rating} count={product.numReviews} />
               {product.seller?.name && <span className="text-soft">From {product.seller.name}</span>}
             </p>
-            <p className="font-semibold text-4xl tabular-nums">{inr(product.price)} {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
+            <p className="font-semibold text-4xl tabular-nums"><Price product={product} /> {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
             <p className="prose-width text-lg">{product.description}</p>
             {product.amenities?.length > 0 && <ul className="flex flex-wrap gap-2">{product.amenities.map((name) => <li key={name} className="rounded-[8px] border bg-paper px-3 py-1">{name}</li>)}</ul>}
             {loaded ? <BuyBox product={product} /> : <Skeleton className="h-36" />}
@@ -201,6 +210,7 @@ export default function ProductDetails() {
         <ReviewList key={`r${product._id}`} product={product} onChange={reload} />
         <QuestionSection key={`q${product._id}`} product={product} />
       </div>}
+      {loaded && goods && <Together key={`t${product._id}`} id={product._id} />}
       <RelatedProducts product={product} />
     </div>
   );

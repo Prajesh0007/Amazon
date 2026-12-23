@@ -24,6 +24,9 @@ const bookingSchema = new mongoose.Schema({
   nights: { type: Number },
   guests: { type: Number },
   later: { type: Boolean, default: false },
+  pin: { type: String }, // The passenger tells it to the captain, so nobody gets into the wrong car.
+  captainAt: { lat: Number, lng: Number, at: Date }, // Only while the captain is on the way or driving.
+  prefer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Offered to this captain first.
   // A home visit, or a ride booked for later
   scheduledFor: { type: Date },
   problem: { type: String, maxlength: 300 },

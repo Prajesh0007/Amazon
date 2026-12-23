@@ -3,13 +3,40 @@ const FREE_DELIVERY_FROM = 1000;
 const DELIVERY_FEE = 150;
 const TAX_RATE = 0.18;
 const MAX_TIP = 500;
+const GIFT_FEE = 40;
 
-const orderTotals = (lines, tip = 0, discount = 0) => {
+const IST = 5.5 * 3_600_000;
+const dayNumber = () => Math.floor((Date.now() + IST) / 86_400_000);
+const DEAL_SHOPS = ['Shopping', 'Grocery'];
+/** Every day at midnight a different handful of the town's own items is 15% off. Sellers' items are left alone. */
+const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType) && !seller?.id && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
+/** The product as it is sold right now. */
+const priced = (product) => (product && isDeal(product) ? { ...product, was: product.price, price: Math.round(product.price * 0.85), dealEnds: new Date((dayNumber() + 1) * 86_400_000 - IST) } : product);
+
+/** What "Large, Extra hot" adds to the price. */
+const choiceExtra = ({ choices = [] }, choice) => {
+  const picked = choice.split(', ');
+  return choices.reduce((sum, { values, add }, i) => sum + (add?.[values.indexOf(picked[i])] || 0), 0);
+};
+
+/** Minutes from "25 mins", "2 to 4 days" or whatever a seller wrote. The last number counts. */
+const minutesIn = (text = '') => {
+  const number = Number(text.match(/\d+(?=\D*$)/)?.[0] || 1);
+  return number * (/min/i.test(text) ? 1 : /hour|hr/i.test(text) ? 60 : 1440);
+};
+
+/** Points pay for at most half of the items. */
+const pointsFor = (itemsPrice, discount, balance) => Math.min(balance, Math.floor((itemsPrice - discount) / 2));
+const pointsEarned = (amount) => Math.floor(amount / 50);
+
+const orderTotals = (lines, { tip = 0, discount = 0, gift = false, points = 0 } = {}) => {
   const itemsPrice = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
   const shippingPrice = itemsPrice === 0 || itemsPrice >= FREE_DELIVERY_FROM ? 0 : DELIVERY_FEE;
   const taxPrice = Math.round((itemsPrice - discount) * TAX_RATE);
   const tipPrice = Math.min(Math.max(0, Math.round(tip)), MAX_TIP);
-  return { itemsPrice, discount, shippingPrice, taxPrice, tipPrice, totalPrice: itemsPrice - discount + shippingPrice + taxPrice + tipPrice };
+  const giftPrice = gift ? GIFT_FEE : 0;
+  const pointsUsed = pointsFor(itemsPrice, discount, points);
+  return { itemsPrice, discount, shippingPrice, taxPrice, tipPrice, giftPrice, pointsUsed, totalPrice: itemsPrice - discount + shippingPrice + taxPrice + tipPrice + giftPrice - pointsUsed };
 };
 
 /** Straight-line distance, lengthened by 30% because roads are not straight. */
@@ -28,4 +55,4 @@ const nightList = (checkIn, nights) =>
 
 const stayTotal = (product, nights) => Math.round(product.price * nights * (1 + TAX_RATE));
 
-module.exports = { orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal, MAX_TIP, FREE_DELIVERY_FROM, DELIVERY_FEE, TAX_RATE };
+module.exports = { isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal, MAX_TIP, FREE_DELIVERY_FROM, DELIVERY_FEE, TAX_RATE };

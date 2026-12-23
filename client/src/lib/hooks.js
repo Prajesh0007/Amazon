@@ -52,6 +52,13 @@ export function useAction(action) {
   return { ...state, run };
 }
 
+/** The time, kept up to date while the page is open. */
+export function useNow(every = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useInterval(() => setNow(Date.now()), every);
+  return now;
+}
+
 /** A menu that closes on Escape, on a press outside it, and when the page changes. */
 export function useMenu() {
   const box = useRef(null);

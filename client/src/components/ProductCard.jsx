@@ -1,12 +1,12 @@
 import { Link } from './Link';
 import toast from 'react-hot-toast';
 import { Heart } from 'lucide-react';
-import { inr, photoAt } from '../lib/format';
+import { photoAt } from '../lib/format';
 import { carryPhoto } from '../lib/photo';
 import { isBooked } from '../lib/services';
 import useProductStore from '../store/useProductStore';
 import AddToCart from './AddToCart';
-import { Button, Photo, Stars, VegMark } from './ui';
+import { Button, Photo, Price, Stars, VegMark } from './ui';
 
 export function SaveButton({ product, className = '' }) {
   const saved = useProductStore((state) => state.saved.some((item) => item.product._id === product._id));
@@ -24,12 +24,13 @@ const detail = (product) => {
   if (product.serviceType === 'Stay') return [product.place, product.maxGuests && `sleeps ${product.maxGuests}`].filter(Boolean).join(', ');
   if (product.serviceType === 'HomeService') return product.timeToDeliver || product.category;
   if (product.stock === 0) return 'Sold out';
+  if (product.needsPrescription) return 'Needs a prescription';
   if (product.stock < 10) return `Only ${product.stock} left`;
   return product.timeToDeliver ? `Arrives in ${product.timeToDeliver}` : product.category;
 };
 
 export default function ProductCard({ product, compact = false, place = 0 }) {
-  const { _id, name, price, images, serviceType, isVeg, rating, numReviews } = product;
+  const { _id, name, images, serviceType, isVeg, rating, numReviews } = product;
   const food = serviceType === 'Food';
   const photo = photoAt(images?.[0], compact ? 360 : 520);
   return (
@@ -45,10 +46,11 @@ export default function ProductCard({ product, compact = false, place = 0 }) {
           {numReviews > 0 && <Stars rating={rating} count={numReviews} />}
         </div>
       </Link>
+      {product.was && <span className="absolute left-2.5 top-2.5 rounded-[7px] bg-brick px-2 py-0.5 text-base font-semibold text-paper">Today only</span>}
       <SaveButton product={product} className="absolute right-2.5 top-2.5" />
       <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-3 pb-3 pt-2 sm:px-4">
         <p className="font-semibold text-xl tabular-nums">
-          {inr(price)}
+          <Price product={product} />
           {UNIT[serviceType] && <span className="ml-1 font-sans text-base font-normal text-soft">{UNIT[serviceType]}</span>}
         </p>
         {isBooked(serviceType) ? (

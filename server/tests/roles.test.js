@@ -79,11 +79,13 @@ test('a seller sees their part of an order, and the street address only when the
   const mug = (await seller.post('/api/seller/products', LISTING)).body;
   const other = await product('Shopping');
   await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 1 }, { product: String(other._id), qty: 1 }]));
-  const solo = (await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 2 }]))).body;
+  const solo = (await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 2 }], { gift: { message: 'For Aai' } }))).body;
 
   const orders = (await seller.get('/api/seller/orders')).body;
   const mixed = orders.find((o) => o._id !== solo._id);
   assert.equal(mixed.items.length, 1);
+  assert.equal(mixed.gift, undefined);
+  assert.equal(orders.find((o) => o._id === solo._id).gift, 'For Aai', 'the packer is told to wrap it');
   assert.equal(mixed.shipTo.address, undefined);
   assert.equal(mixed.canUpdate, false);
   assert.equal((await seller.patch(`/api/orders/${mixed._id}/status`, { status: 'Packed' })).status, 404);

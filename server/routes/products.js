@@ -32,6 +32,7 @@ const listQuery = z.object({
   ac: flag,
   bestSeller: flag,
   quick: flag,
+  deal: flag,
   from: optional(z.iso.date()),
   to: optional(z.iso.date()),
   sort: optional(z.enum(['newest', 'price-low', 'price-high', 'rating'])),
@@ -49,11 +50,16 @@ const productBody = z.object({
   brand: z.string().trim().max(60).optional(),
   images: z.array(imageUrl).min(1, 'Add at least one image address.').max(6),
   stock: z.coerce.number({ error: 'Enter how many you have.' }).int('Stock must be a whole number.').min(0).max(100_000),
-  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy']).optional(), // The model fills in Shopping for a new item.
+  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy', 'Stay']).optional(), // The model fills in Shopping for a new item.
+  // For a stay, stock is the number of rooms.
+  place: z.string().trim().min(2, 'Say where it is.').max(60).optional(),
+  maxGuests: z.coerce.number().int().min(1).max(30).optional(),
+  hasAC: z.boolean().optional(),
+  amenities: z.array(z.string().trim().min(2).max(30)).max(12).optional(),
   isVeg: z.boolean().optional(),
   timeToDeliver: z.string().trim().max(40).optional(),
   // Values are joined with commas in an order, so they cannot contain one.
-  choices: z.array(z.object({ name: text(2, 20, 'The choice'), values: z.array(z.string().trim().min(1).max(20).regex(/^[^,]+$/, 'A value cannot contain a comma.')).min(1).max(12) })).max(2, 'Offer up to two choices, like size and colour.').optional(),
+  choices: z.array(z.object({ name: text(2, 20, 'The choice'), values: z.array(z.string().trim().min(1).max(20).regex(/^[^,]+$/, 'A value cannot contain a comma.')).min(1).max(12), add: z.array(z.number().min(0).max(100_000)).max(12).optional() })).max(3, 'Offer up to three choices, like size and colour.').optional(),
 });
 
 router.get('/', validate({ query: listQuery }), async (req, res) => res.json(await catalogue.listProducts(req.valid.query)));
@@ -107,6 +113,19 @@ router.put('/:id', requireDb, protect, admin, validate({ params: idParam, body: 
   if (!product) throw new AppError(404, 'This product does not exist.');
   await tellWaiting(product._id);
   res.json(product);
+});
+
+/** What people ordered along with this, most often first. */
+router.get('/:id/together', validate({ params: idParam }), async (req, res) => {
+  if (!isConnected()) return res.json([]);
+  const id = req.valid.params.id.toLowerCase();
+  const orders = await Order.find({ 'orderItems.product': id, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(200).select('orderItems.product').lean();
+  const counts = {};
+  orders.forEach((order) => new Set(order.orderItems.map((line) => String(line.product))).forEach((other) => { counts[other] = (counts[other] || 0) + 1; }));
+  delete counts[id];
+  const best = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 3);
+  const found = await Promise.all(best.map(catalogue.findProduct));
+  return res.json(found.filter((product) => product?.stock > 0));
 });
 
 /** "Tell me when it is back." */

@@ -43,7 +43,7 @@ export default function ConsumerHub() {
           <Empty title="Nothing here yet" action={<Button variant="primary" to="/">Go to the town</Button>}>Your spending and anything in progress will show up here after your first order or booking.</Empty>
         ) : (
           <div className="arrives grid gap-6">
-            <Figures items={[{ name: 'Spent in total', value: total, money: true }, { name: 'Orders', value: goods.length }, { name: 'Bookings', value: booked.length }, { name: 'Saved items', value: saved }]} />
+            <Figures items={[{ name: 'Spent in total', value: total, money: true }, { name: 'Orders', value: goods.length }, { name: 'Bookings', value: booked.length }, { name: 'Town points', value: user.points || 0, note: `Worth ${inr(user.points || 0)}, ${saved} saved items` }]} />
             <div className="grid items-start gap-6 md:grid-cols-2">
               <section className="block-card p-5">
                 <h2 className="mb-3 text-2xl">Happening now</h2>

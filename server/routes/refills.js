@@ -2,6 +2,7 @@ const express = require('express');
 const Product = require('../models/Product');
 const Refill = require('../models/Refill');
 const AppError = require('../utils/AppError');
+const { priced } = require('../services/pricing');
 const { validate, z, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -10,7 +11,7 @@ router.use(protect);
 
 router.get('/', async (req, res) => {
   const refills = await Refill.find({ user: req.user._id }).sort({ nextOn: 1 }).populate('product').lean();
-  res.json(refills.filter((refill) => refill.product?.isActive));
+  res.json(refills.filter((refill) => refill.product?.isActive).map((refill) => ({ ...refill, product: priced(refill.product) })));
 });
 
 /** Zero days turns the reminder off. */

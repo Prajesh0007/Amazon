@@ -46,6 +46,9 @@ app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
 app.use('/api/notices', requireDb, require('./routes/notices'));
 app.use('/api/refills', requireDb, require('./routes/refills'));
+app.use('/api/prescriptions', requireDb, require('./routes/prescriptions'));
+app.use('/api/doses', requireDb, require('./routes/doses'));
+app.use('/api/help', requireDb, require('./routes/help'));
 app.get('/api/offers', requireDb, async (req, res) => res.json(await liveOffers()));
 app.use('/api/admin', requireDb, require('./routes/admin'));
 

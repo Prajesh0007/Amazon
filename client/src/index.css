@@ -221,6 +221,8 @@ dialog.sheet::backdrop { background: rgb(18 27 33 / 0.5); }
 }
 .map-pin > span { transform: rotate(45deg); }
 .map-pin.drop { background: #e3a497; }
+.map-car { width: 22px; height: 22px; border-radius: 50%; background: #2c6b6d; border: 4px solid #fbfcfb; outline: 2px solid #2c6b6d; }
+.leaflet-marker-icon:has(.map-car) { transition: transform 1.5s linear; }
 
 /* A receipt is the order, without the shop around it. */
 @media print {

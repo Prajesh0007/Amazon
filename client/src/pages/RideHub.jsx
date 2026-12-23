@@ -52,6 +52,8 @@ function CurrentRide({ ride, onChange }) {
       <p className="mt-1 text-soft">From {ride.pickupLocation.address}, {ride.distanceKm} km</p>
       <p className="mt-3">{NOTES[ride.status]}</p>
       {ride.captain && <p className="mt-2">Your captain is <strong>{ride.captain.name}</strong>{ride.captain.numRatings > 0 && `, rated ${ride.captain.rating.toFixed(1)}`}{ride.captain.phone && <>, <a className="link" href={`tel:${ride.captain.phone}`}>{ride.captain.phone}</a></>}.</p>}
+      {ride.pin && ['Confirmed', 'Arriving'].includes(ride.status) && <p className="stage mt-3 rounded-[10px] px-4 py-3">Tell your captain this PIN when you get in: <strong className="ml-1 text-2xl tracking-[0.18em] tabular-nums">{ride.pin}</strong></p>}
+      {ride.captainAt && <p className="mt-3 text-soft">The dot on the map is your captain, seen {dayAndTime(ride.captainAt.at)}.</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
         {['Pending', 'Confirmed'].includes(ride.status) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
@@ -174,7 +176,7 @@ export default function RideHub() {
         </div>
 
         <div className="grid gap-5 lg:sticky lg:top-24">
-          <div className="block-card h-72 overflow-hidden sm:h-96"><RideMap pickup={ride?.pickupLocation || pickup} drop={ride?.dropLocation || drop} onPick={ride ? undefined : ({ lat, lng }) => place({ address: `Map pin near ${lat.toFixed(3)}, ${lng.toFixed(3)}`, lat, lng })} /></div>
+          <div className="block-card h-72 overflow-hidden sm:h-96"><RideMap pickup={ride?.pickupLocation || pickup} drop={ride?.dropLocation || drop} car={ride?.captainAt} onPick={ride ? undefined : ({ lat, lng }) => place({ address: `Map pin near ${lat.toFixed(3)}, ${lng.toFixed(3)}`, lat, lng })} /></div>
           <div className="stage overflow-hidden rounded-[22px]">
             <Scene scene="vehicle" id={ride ? ride.serviceName : chosen?.category || kind} className="h-56 sm:h-64" />
           </div>

@@ -5,33 +5,38 @@ import api from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
 import { day, inr, photoAt, shortId, slotText } from '../lib/format';
+import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
 import useAppStore from '../store/useAppStore';
 
 const CATEGORIES = {
+  Stay: ['Rooms', 'Villas', 'Cabins', 'Suites', 'Houseboats', 'Resorts'],
   Shopping: ['Electronics', 'Computing', 'Smart Home', 'Fashion', 'Sports'],
   Food: ['Burger', 'Pizza', 'Sushi', 'Indian', 'Italian', 'Mexican', 'Salads', 'Drinks', 'Desserts'],
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
   Pharmacy: ['Medicine', 'Wellness', 'Personal Care', 'Devices'],
 };
-const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '', choices: '' };
-/** "Size: S, M, L" on each line, and back. */
-const writeChoices = (choices = []) => choices.map(({ name, values }) => `${name}: ${values.join(', ')}`).join('\n');
+const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '', choices: '', place: '', maxGuests: '', amenities: '', hasAC: false };
+/** "Size: Medium, Large +160" on each line, and back. */
+const writeChoices = (choices = []) => choices.map(({ name, values, add }) => `${name}: ${values.map((value, i) => (add?.[i] ? `${value} +${add[i]}` : value)).join(', ')}`).join('\n');
 const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((row) => {
   const [name, values = ''] = row.split(':');
-  return { name: name.trim(), values: values.split(',').map((value) => value.trim()).filter(Boolean) };
+  const parts = values.split(',').map((value) => value.trim()).filter(Boolean).map((value) => value.match(/^(.*?)(?:\s*\+\s*₹?(\d+))?$/));
+  return { name: name.trim(), values: parts.map(([, value]) => value), add: parts.map(([, , more]) => Number(more || 0)) };
 });
 const BUTTONS = { Packed: 'Mark as packed', 'Out for delivery': 'Send out', Delivered: 'Mark as delivered' };
 
 function ListingForm({ product, onClose, onSaved }) {
-  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), images: product.images.join('\n'), choices: writeChoices(product.choices) } : NEW);
+  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), images: product.images.join('\n'), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : NEW);
+  const isStay = form.serviceType === 'Stay';
   const canWrite = useAppStore((state) => state.health?.aiWriting);
   const bind = (name) => ({ value: form[name] ?? '', onChange: (event) => setForm({ ...form, [name]: event.target.value }), error: save.fields[name] });
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), stock: Number(form.stock), description: form.description,
-      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: readChoices(form.choices),
+      images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
+      ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
     };
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
@@ -61,10 +66,17 @@ function ListingForm({ product, onClose, onSaved }) {
         <Field label="Category" error={save.fields.category}>
           {(control) => <select {...control} className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{CATEGORIES[form.serviceType].map((name) => <option key={name}>{name}</option>)}</select>}
         </Field>
-        <Field label="Price in rupees" type="number" required min="1" step="0.01" inputMode="decimal" {...bind('price')} />
-        <Field label="Pieces in stock" type="number" required min="0" step="1" inputMode="numeric" {...bind('stock')} />
+        <Field label={isStay ? 'Price a night in rupees' : 'Price in rupees'} type="number" required min="1" step="0.01" inputMode="decimal" {...bind('price')} />
+        <Field label={isStay ? 'Rooms like this' : 'Pieces in stock'} type="number" required min="0" step="1" inputMode="numeric" {...bind('stock')} />
         <Field label="Brand (optional)" maxLength={60} {...bind('brand')} />
-        <Field label="Delivery time (optional)" maxLength={40} placeholder="2 days" {...bind('timeToDeliver')} />
+        {isStay ? (
+          <>
+            <Field label="Where it is" required minLength={2} maxLength={60} placeholder="Alibaug" {...bind('place')} />
+            <Field label="Sleeps" type="number" required min="1" max="30" {...bind('maxGuests')} />
+            <Field label="What it has (optional)" placeholder="Wi-Fi, Garden, Kitchen" {...bind('amenities')} />
+            <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={Boolean(form.hasAC)} onChange={(e) => setForm({ ...form, hasAC: e.target.checked })} /> Air conditioned</label>
+          </>
+        ) : <Field label="Delivery time (optional)" maxLength={40} placeholder="2 days" {...bind('timeToDeliver')} />}
         {form.serviceType === 'Food' && <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--leaf)]" checked={form.isVeg} onChange={(e) => setForm({ ...form, isVeg: e.target.checked })} /> This dish is vegetarian</label>}
         <Field className="sm:col-span-2" label="Description" error={save.fields.description || write.error}>
           {(control) => <textarea {...control} className="input" required minLength={10} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
@@ -73,9 +85,9 @@ function ListingForm({ product, onClose, onSaved }) {
         <Field className="sm:col-span-2" label="Photo links" hint="One https link per line, up to 6" error={errorOf('images')}>
           {(control) => <textarea {...control} className="input" required value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} />}
         </Field>
-        <Field className="sm:col-span-2" label="Sizes or colours (optional)" hint="One kind per line, like Size: S, M, L" error={errorOf('choices')}>
+        {!isStay && <Field className="sm:col-span-2" label="Sizes, colours or extras (optional)" hint="One kind per line, like Size: Medium, Large +160" error={errorOf('choices')}>
           {(control) => <textarea {...control} className="input" value={form.choices} onChange={(e) => setForm({ ...form, choices: e.target.value })} />}
-        </Field>
+        </Field>}
         {save.error && !Object.keys(save.fields).length && <Notice tone="error" className="sm:col-span-2">{save.error}</Notice>}
         <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" variant="primary" busy={save.busy}>{product ? 'Save listing' : 'Publish listing'}</Button><Button onClick={onClose}>Cancel</Button></div>
       </form>
@@ -117,6 +129,7 @@ function OrderCard({ order, onChange }) {
       <ul className="my-3 grid gap-2">{order.items.map((line) => <li key={line.product + line.choice} className="flex items-center gap-3"><Photo src={photoAt(line.image, 100)} className="size-10 rounded-[8px]" /><span className="min-w-0 flex-1 truncate">{line.name}{line.choice && `, ${line.choice}`}</span><span className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</span></li>)}</ul>
       <p>Send to {[order.shipTo.address, order.shipTo.city, order.shipTo.postalCode].filter(Boolean).join(', ')}</p>
       {order.slot && <p className="mt-1">Deliver {slotText(order.slot)}</p>}
+      {order.gift !== undefined && <p className="mt-1 font-semibold">Gift: wrap it and leave the prices out.{order.gift && ` Card: “${order.gift}”`}</p>}
       {order.note && <p className="mt-1 font-semibold">“{order.note}”</p>}
       {order.returnRequest?.status === 'asked' && <Notice className="mt-3"><p>Return asked: {order.returnRequest.reason}</p><div className="mt-2 flex gap-2"><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(true)}>Accept return</Button><Button small busy={decide.busy} onClick={() => decide.run(false)}>Decline</Button></div></Notice>}
       {decide.error && <Notice tone="error" className="mt-3">{decide.error}</Notice>}
@@ -158,6 +171,8 @@ export default function SellerDashboard() {
   const products = useApi('/seller/products');
   const orders = useApi('/seller/orders');
   const questions = useApi('/seller/questions');
+  const guests = useApi('/seller/bookings');
+  const saveOrders = () => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Item', 'Choice', 'Pieces', 'Price', 'City'], ...orders.data.flatMap((order) => order.items.map((line) => [shortId(order._id), day(order.createdAt), order.status, line.name, line.choice, line.qty, line.price, order.shipTo.city]))]);
   const error = summary.error || products.error || orders.error;
   if (!summary.data || !products.data || !orders.data) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
   const refresh = () => [summary, products, orders, questions].forEach(({ reload }) => reload());
@@ -168,7 +183,7 @@ export default function SellerDashboard() {
       <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
       <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
       <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
-      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length]]} /></div>
+      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : [])]} /></div>
 
       <div key={tab} className="turn-over">
         {tab === 'listings' && (products.data.length === 0
@@ -187,6 +202,8 @@ export default function SellerDashboard() {
             </ul>
           ))}
         {tab === 'questions' && (questions.data?.length ? <ul className="roll grid gap-4 md:grid-cols-2">{questions.data.map((question) => <QuestionCard key={question._id} question={question} onChange={questions.reload} />)}</ul> : <Empty title="No open questions">When someone asks about your items, you can answer here.</Empty>)}
+        {tab === 'guests' && <ul className="roll grid gap-4 md:grid-cols-2">{guests.data.map((stay) => <li key={stay._id} className="block-card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">{stay.guest}</h3><Status value={stay.status} /></div><p>{stay.serviceName}</p><p className="text-soft">{day(stay.dates.checkIn)} to {day(stay.dates.checkOut)}, {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}{stay.phone && `, ${stay.phone}`}</p><p className="mt-2 text-xl font-semibold tabular-nums">{inr(stay.totalPrice)}</p></li>)}</ul>}
+        {tab === 'orders' && orders.data.length > 0 && <Button small className="mb-4" onClick={saveOrders}>Download as a spreadsheet</Button>}
         {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
       </div>
       {editing && <ListingForm product={editing._id ? editing : null} onClose={() => setEditing(null)} onSaved={refresh} />}

@@ -20,6 +20,7 @@ const useAppStore = create((set, get) => ({
       set({ health: (await api.get('/health')).data });
     } catch {
       set({ health: { status: 'unreachable', database: 'offline', signIn: false, aiWriting: false } });
+      setTimeout(get().start, 10_000); // One lost request must not leave the page saying there are no accounts.
     }
   },
   toggleTheme: () => {

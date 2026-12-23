@@ -38,6 +38,11 @@ const orderSchema = new mongoose.Schema({
   tipPrice: { type: Number, default: 0, min: 0 },
   discount: { type: Number, default: 0, min: 0 },
   offer: { type: String },
+  pointsUsed: { type: Number, default: 0, min: 0 },
+  pointsEarned: { type: Number, default: 0, min: 0 },
+  gift: { message: { type: String, maxlength: 150 } },
+  giftPrice: { type: Number, default: 0, min: 0 },
+  eta: { type: Date },
   note: { type: String, maxlength: 200 },
   slot: { type: Date }, // The start of a two-hour delivery time. Empty means as soon as possible.
   returnRequest: { reason: String, at: Date, status: { type: String, enum: ['asked', 'accepted', 'declined'] } },
