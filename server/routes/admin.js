@@ -6,8 +6,11 @@ const Product = require('../models/Product');
 const RoleApplication = require('../models/RoleApplication');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
+const Offer = require('../models/Offer');
 const { endAllSessions } = require('../utils/tokens');
-const { validate, z, idParam } = require('../middleware/validate');
+const { weekAgo, byDay, lastDays } = require('../utils/days');
+const { notify } = require('../services/notices');
+const { validate, z, text, idParam } = require('../middleware/validate');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -21,20 +24,17 @@ const releaseJobs = async (captain) => {
   await Booking.updateMany({ captain, status: 'In-Progress' }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
 };
 
-const DAYS = 7;
-const inIndia = (field) => ({ $dateToString: { date: field, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } });
-
 router.get('/stats', async (req, res) => {
-  const since = new Date(Date.now() - DAYS * 86_400_000);
-  const live = { status: { $ne: 'Cancelled' } };
+  const since = weekAgo();
+  const live = { status: { $nin: ['Cancelled', 'Returned'] } };
   const [orders, bookings, users, pendingApplications, lowStock, dailyOrders, dailyBookings, byService] = await Promise.all([
     Order.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     Booking.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     User.countDocuments({ status: 'active' }),
     RoleApplication.countDocuments({ status: 'pending' }),
     Product.find({ isActive: true, serviceType: { $in: ['Shopping', 'Food', 'Grocery', 'Pharmacy'] }, stock: { $lt: 10 } }).sort({ stock: 1 }).limit(6).select('name stock serviceType').lean(),
-    Order.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: inIndia('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
-    Booking.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: inIndia('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
+    Order.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
+    Booking.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
     Order.aggregate([
       { $match: live },
       { $unwind: '$orderItems' },
@@ -43,12 +43,6 @@ router.get('/stats', async (req, res) => {
     ]),
   ]);
 
-  const daily = Array.from({ length: DAYS }, (_, i) => {
-    const date = new Date(Date.now() + 5.5 * 3_600_000 - (DAYS - 1 - i) * 86_400_000).toISOString().slice(0, 10);
-    const revenueOn = (rows) => rows.find((row) => row._id === date)?.revenue || 0;
-    return { date, orders: revenueOn(dailyOrders), bookings: revenueOn(dailyBookings) };
-  });
-
   res.json({
     revenue: (orders[0]?.revenue || 0) + (bookings[0]?.revenue || 0),
     orders: orders[0]?.count || 0,
@@ -56,7 +50,7 @@ router.get('/stats', async (req, res) => {
     users,
     pendingApplications,
     lowStock,
-    daily,
+    daily: lastDays({ orders: dailyOrders, bookings: dailyBookings }),
     byService: byService.map((row) => ({ name: row._id, revenue: row.revenue })),
   });
 });
@@ -109,7 +103,32 @@ router.post('/applications/:id/decision', validate({ params: idParam, body: z.ob
   // Only an ordinary account is promoted, so an approval can never lower an admin's access.
   if (approve) await User.updateOne({ _id: application.user, role: 'user' }, { $set: { role: application.role } });
   await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
+  await notify(application.user, approve ? `You are approved as a ${application.role}. Sign out and in again to open your desk.` : 'Your application was not accepted this time.', '/partner');
   res.json(application);
+});
+
+const offerBody = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4,20}$/, 'Use 4 to 20 letters and digits for the code.'),
+  text: text(5, 120, 'The description'),
+  percent: z.coerce.number().int().min(1).max(80, 'An offer can take off up to 80%.'),
+  maxOff: z.coerce.number().int().min(1).max(100_000),
+  minSpend: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Pharmacy']).optional(),
+});
+
+router.get('/offers', async (req, res) => res.json(await Offer.find().sort({ createdAt: -1 }).limit(50).lean()));
+
+router.post('/offers', validate({ body: offerBody }), async (req, res) => {
+  const offer = await Offer.create(req.valid.body);
+  await audit(req, 'offer.create', offer.code, offer.text);
+  res.status(201).json(offer);
+});
+
+router.patch('/offers/:id', validate({ params: idParam, body: z.object({ active: z.boolean() }) }), async (req, res) => {
+  const offer = await Offer.findByIdAndUpdate(req.valid.params.id, { $set: req.valid.body }, { returnDocument: 'after' });
+  if (!offer) throw new AppError(404, 'We could not find that offer.');
+  await audit(req, offer.active ? 'offer.start' : 'offer.stop', offer.code, offer.text);
+  res.json(offer);
 });
 
 router.get('/audit', async (req, res) => res.json(await AuditLog.find().sort({ createdAt: -1 }).limit(30).select('-actor').lean()));

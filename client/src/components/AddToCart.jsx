@@ -2,13 +2,15 @@ import useCartStore, { MAX_QTY } from '../store/useCartStore';
 import { Button, Stepper } from './ui';
 
 /** The button turns into a counter once the item is in the cart, so the result is visible where you tapped. */
-export default function AddToCart({ product, small, className = '' }) {
-  const qty = useCartStore((state) => state.items.find((item) => item.product._id === product._id)?.qty || 0);
+export default function AddToCart({ product, choice, small, className = '' }) {
+  const qty = useCartStore((state) => state.items.find((item) => item.product._id === product._id && (item.choice || '') === (choice || ''))?.qty || 0);
   const { setQty } = useCartStore.getState();
-  if (qty > 0) return <Stepper value={qty} max={Math.min(MAX_QTY, product.stock ?? MAX_QTY)} onChange={(next) => setQty(product, next)} label={product.name} />;
+  // On a card there is no room to pick a size, so the button leads to the page that has it.
+  if (product.choices?.length && choice === undefined && product.stock !== 0) return <Button small={small} to={`/product/${product._id}`} aria-label={`Choose options for ${product.name}`}>Choose</Button>;
+  if (qty > 0) return <Stepper value={qty} max={Math.min(MAX_QTY, product.stock ?? MAX_QTY)} onChange={(next) => setQty(product, next, choice)} label={product.name} />;
   const soldOut = product.stock === 0;
   return (
-    <Button variant="primary" small={small} disabled={soldOut} className={className} onClick={() => setQty(product, 1)} aria-label={soldOut ? undefined : `Add ${product.name} to cart`}>
+    <Button variant="primary" small={small} disabled={soldOut} className={className} onClick={() => setQty(product, 1, choice)} aria-label={soldOut ? undefined : `Add ${product.name} to cart`}>
       {soldOut ? 'Sold out' : small ? 'Add' : 'Add to cart'}
     </Button>
   );

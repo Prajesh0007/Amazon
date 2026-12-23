@@ -37,7 +37,7 @@ export default function Catalogue({ serviceType, search = 'Search this shop', to
     setText('');
     const kept = new URLSearchParams();
     if (get('q')) kept.set('q', get('q'));
-    setParams(kept, { replace: true });
+    setParams(kept, { replace: true, preventScrollReset: true });
   };
 
   const query = { serviceType, keyword: get('find'), category: get('category'), brand: get('brand'), maxPrice: get('max'), sort: get('sort'), page: get('page') || 1, limit: 24, ...extra };
@@ -121,7 +121,6 @@ export default function Catalogue({ serviceType, search = 'Search this shop', to
             const updated = new URLSearchParams(params);
             updated.set('page', page);
             setParams(updated);
-            window.scrollTo({ top: 0 });
           }}
         />
       )}

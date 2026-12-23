@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { useGo } from './Link';
 import { Search } from 'lucide-react';
 import { inr, photoAt } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
 import { serviceById } from '../lib/services';
+
+const RECENT = 'searches';
+const recentSearches = () => JSON.parse(localStorage.getItem(RECENT) || '[]');
+const remember = (text) => localStorage.setItem(RECENT, JSON.stringify([text, ...recentSearches().filter((old) => old !== text)].slice(0, 5)));
 
 /** Search box with live suggestions. Arrow keys move, Enter opens, Escape closes. */
 export default function SearchSuggestions() {
@@ -13,7 +18,7 @@ export default function SearchSuggestions() {
   const [text, setText] = useState(current);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
-  const navigate = useNavigate();
+  const navigate = useGo();
   if (seen !== current) {
     setSeen(current);
     setText(current);
@@ -23,6 +28,11 @@ export default function SearchSuggestions() {
   const { data } = useApi(open && term.length > 1 ? '/products' : null, { keyword: term, limit: 6 });
   const list = open && term.length > 1 ? data?.products || [] : [];
   const showing = list.length > 0;
+  const recent = open && !text.trim() ? recentSearches() : [];
+  const search = (words) => {
+    remember(words);
+    go(`/search?q=${encodeURIComponent(words)}`);
+  };
 
   const go = (path) => {
     setOpen(false);
@@ -45,7 +55,7 @@ export default function SearchSuggestions() {
       onSubmit={(event) => {
         event.preventDefault();
         if (index >= 0 && list[index]) go(`/product/${list[index]._id}`);
-        else if (text.trim()) go(`/search?q=${encodeURIComponent(text.trim())}`);
+        else if (text.trim()) search(text.trim());
       }}
       onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setOpen(false)}
     >
@@ -73,6 +83,13 @@ export default function SearchSuggestions() {
       <button type="submit" className="absolute right-1 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-[8px] bg-taxi text-[#12263a]" aria-label="Search">
         <Search size={20} strokeWidth={2.5} aria-hidden="true" />
       </button>
+      {recent.length > 0 && (
+        <div className="block-card absolute inset-x-0 top-[calc(100%+6px)] z-40 p-1.5">
+          <p className="px-2 pb-1 pt-1.5 text-base text-soft">You searched for</p>
+          {recent.map((words) => <button key={words} type="button" onClick={() => search(words)} className="block w-full rounded-[8px] px-2 py-2 text-left font-semibold hover:bg-haze">{words}</button>)}
+          <button type="button" onClick={() => { localStorage.removeItem(RECENT); setOpen(false); }} className="link px-2 py-2">Clear these</button>
+        </div>
+      )}
       {showing && (
         <ul id="search-options" role="listbox" aria-label="Suggestions" className="block-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5">
           {list.map((product, i) => (

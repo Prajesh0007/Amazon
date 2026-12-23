@@ -46,7 +46,7 @@ export default function QuestionSection({ product }) {
       {data?.length === 0 && <p className="mt-3 text-soft">No questions yet.</p>}
       <ul className="mt-4 grid max-w-3xl gap-4">
         {data?.map((question) => (
-          <li key={question._id} className="border-t-[1.5px] pt-3 [overflow-wrap:anywhere]">
+          <li key={question._id} className="border-t pt-3 [overflow-wrap:anywhere]">
             <p className="font-semibold">{question.question}</p>
             {question.answer ? <p className="mt-1">{question.answer} <span className="text-soft">Answered by {question.answeredBy}</span></p> : mayAnswer ? <Answer productId={product._id} question={question} onDone={reload} /> : <p className="mt-1 text-soft">Waiting for an answer.</p>}
           </li>

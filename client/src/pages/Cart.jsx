@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { Link } from '../components/Link';
 import AddToCart from '../components/AddToCart';
 import { DeliveryMeter } from '../components/CartBar';
 import { Button, Empty, PageHead, Photo } from '../components/ui';
@@ -6,8 +7,19 @@ import { inr, photoAt } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
+import { SaveAsList } from '../components/Lists';
+import { linePrice } from '../lib/price';
 import useCartStore, { sumItems } from '../store/useCartStore';
+import useProductStore from '../store/useProductStore';
 import Scene from '../three/Scene';
+
+/** Out of the cart, but not forgotten. */
+const keepForLater = (product, choice) => {
+  const { saved, toggleSaved } = useProductStore.getState();
+  if (!saved.some((item) => item.product._id === product._id)) toggleSaved(product);
+  useCartStore.getState().remove(product._id, choice);
+  toast('Moved to your saved items');
+};
 
 export default function Cart() {
   useTitle('Cart');
@@ -28,23 +40,23 @@ export default function Cart() {
   const groups = SERVICES.map((service) => ({ ...service, lines: items.filter((item) => item.product.serviceType === service.id) })).filter(({ lines }) => lines.length);
   return (
     <div className="wrap py-8">
-      <PageHead title="Your cart" />
+      <PageHead title="Your cart" scene={{ scene: 'parcel', id: 'open' }}>From several shops, delivered as one order.</PageHead>
       <div className="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
-        <div className="grid gap-6">
+        <div className="arrives grid gap-6">
           {groups.map(({ id, name, lines }) => (
             <section key={id} data-hue={id} className="block-card px-4 sm:px-5">
-              <h2 className="border-b-[1.5px] py-3 text-xl">{name}</h2>
+              <h2 className="border-b py-3 text-xl">{name}</h2>
               <ul>
-                {lines.map(({ product, qty }) => (
-                  <li key={product._id} className="grid grid-cols-[4.5rem_1fr] gap-x-4 gap-y-3 border-b-[1.5px] py-4 last:border-0 sm:grid-cols-[4.5rem_1fr_auto_5.5rem] sm:items-center">
+                {lines.map(({ product, qty, choice = '' }) => (
+                  <li key={product._id + choice} className="grid grid-cols-[4.5rem_1fr] gap-x-4 gap-y-3 border-b py-4 last:border-0 sm:grid-cols-[4.5rem_1fr_auto_5.5rem] sm:items-center">
                     <Photo src={photoAt(product.images?.[0], 180)} className="size-18 rounded-[10px]" />
                     <div className="min-w-0">
                       <Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link>
-                      <p className="tabular-nums text-soft">{inr(product.price)} each</p>
-                      <button type="button" className="link" onClick={() => useCartStore.getState().remove(product._id)}>Remove<span className="sr-only"> {product.name}</span></button>
+                      <p className="tabular-nums text-soft">{choice && `${choice}, `}{inr(linePrice({ product, choice }))} each</p>
+                      <p className="flex flex-wrap gap-x-4"><button type="button" className="link" onClick={() => useCartStore.getState().remove(product._id, choice)}>Remove<span className="sr-only"> {product.name}</span></button><button type="button" className="link" onClick={() => keepForLater(product, choice)}>Save for later<span className="sr-only">, {product.name}</span></button></p>
                     </div>
-                    <div className="col-start-2 sm:col-start-auto"><AddToCart product={product} small /></div>
-                    <p className="col-start-2 font-display text-lg font-bold tabular-nums sm:col-start-auto sm:text-right">{inr(product.price * qty)}</p>
+                    <div className="col-start-2 sm:col-start-auto"><AddToCart product={product} choice={choice} small /></div>
+                    <p className="col-start-2 font-semibold text-lg tabular-nums sm:col-start-auto sm:text-right">{inr(linePrice({ product, choice }) * qty)}</p>
                   </li>
                 ))}
               </ul>
@@ -53,9 +65,10 @@ export default function Cart() {
         </div>
         <aside className="block-card grid gap-4 p-5 lg:sticky lg:top-24">
           <DeliveryMeter sum={sum} />
-          <p className="flex justify-between font-display text-2xl font-bold"><span>Items</span><span className="tabular-nums">{inr(sum)}</span></p>
+          <p className="flex justify-between font-display text-2xl"><span>Items</span><span className="font-sans font-semibold tabular-nums">{inr(sum)}</span></p>
           <p className="text-soft">Tax and delivery are added on the next page.</p>
           {demo ? <p className="font-semibold">Orders are switched off in this preview.</p> : <Button variant="primary" to="/checkout">Go to checkout</Button>}
+          <SaveAsList />
         </aside>
       </div>
     </div>

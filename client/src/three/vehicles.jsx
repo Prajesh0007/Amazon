@@ -260,14 +260,17 @@ function van(b) {
   b.tube('rubber', [[-l / 2 - 0.0015, 0.12, 0], [-l / 2 - 0.0015, 0.3, 0], [-l / 2 + 0.002, 0.44, 0]], 0.0016, '#050607', { n: 8 });
 }
 
-export function Van({ speed = 0, ...rest }) {
+const VAN_NAMES = { repair: ['Nut & Bolt', 'Home Services', '#e2701b'], delivery: ['Town Post', 'Every shop, one van', '#2c6b6d'] };
+
+export function Van({ speed = 0, delivery, ...rest }) {
+  const [name, line, ink] = VAN_NAMES[delivery ? 'delivery' : 'repair'];
   const { l, w, r, axles } = VAN;
   return (
     <group {...rest}>
       <Contact size={[l * 1.16, w * 1.55]} />
       <Model id="van" make={van} />
       <Wheels places={axles.flatMap((x) => [[x, w / 2 - 0.017], [x, -w / 2 + 0.017]])} r={r} speed={speed} />
-      {[1, -1].map((side) => <Sign key={side} id="van-side" w={0.48} h={0.11} at={[-0.24, 0.345, side * 0.2265]} turn={side > 0 ? 0 : Math.PI} tilt={0} glow={false} parts={[{ text: 'Nut & Bolt', y: 0.34, size: 0.6, ink: '#e2701b', font: 'round' }, { text: 'Home Services', y: 0.8, size: 0.32, ink: '#22384f' }]} />)}
+      {[1, -1].map((side) => <Sign key={side} id={`van-side-${name}`} w={0.48} h={0.11} at={[-0.24, 0.345, side * 0.2265]} turn={side > 0 ? 0 : Math.PI} tilt={0} glow={false} parts={[{ text: name, y: 0.34, size: 0.6, ink, font: 'round' }, { text: line, y: 0.8, size: 0.32, ink: '#22384f' }]} />)}
       <Sign {...plate('MH 02 NB 4410', '#f4c21c')} at={[l / 2 + 0.004, 0.09, 0]} turn={Math.PI / 2} />
     </group>
   );
@@ -416,7 +419,7 @@ const Motorcycle = ({ speed = 0, ...rest }) => (
 export function Vehicle({ kind, ...rest }) {
   if (kind === 'Bike') return <Motorcycle {...rest} />;
   if (kind === 'Auto') return <Rickshaw {...rest} />;
-  if (kind === 'Van') return <Van {...rest} />;
+  if (kind === 'Van') return <Van delivery {...rest} />;
   return <Car kind={CARS[kind] ? kind : 'Taxi'} {...rest} />;
 }
 

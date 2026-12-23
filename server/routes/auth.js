@@ -1,9 +1,17 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Product = require('../models/Product');
+const Session = require('../models/Session');
+const Order = require('../models/Order');
+const Booking = require('../models/Booking');
+const Review = require('../models/Review');
+const crypto = require('crypto');
+const env = require('../config/env');
+const { priced } = require('../services/pricing');
 const AppError = require('../utils/AppError');
-const { validate, z, objectId, text } = require('../middleware/validate');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { signInLimiter, accountLimiter, writeLimiter } = require('../middleware/security');
 const tokens = require('../utils/tokens');
@@ -56,6 +64,11 @@ router.post('/login', signInLimiter, validate({ body: z.object({ email, password
   const matches = await bcrypt.compare(req.valid.body.password, user ? user.password : DUMMY_HASH);
   if (!user || !matches) throw new AppError(401, 'That email and password do not match.');
   if (user.status !== 'active') throw new AppError(403, 'This account is suspended. Contact support.');
+  // ADMIN_EMAIL is set by whoever runs the site, after signing up, instead of using the create-admin command.
+  if (env.adminEmail && user.email === env.adminEmail && user.role === 'user') {
+    user.role = 'admin';
+    await user.save();
+  }
   await respondSignedIn(res, req, user);
 });
 
@@ -118,9 +131,66 @@ router.post('/logout-all', protect, async (req, res) => {
   res.status(204).end();
 });
 
+router.post('/addresses', protect, validate({ body: addressSchema.extend({ label: text(2, 30, 'The name') }) }), async (req, res) => {
+  if (req.user.addresses.length >= 5) throw new AppError(409, 'You can keep up to 5 addresses. Remove one first.');
+  req.user.addresses.push(req.valid.body);
+  await req.user.save();
+  res.status(201).json({ user: req.user.toPublic() });
+});
+
+router.delete('/addresses/:id', protect, validate({ params: idParam }), async (req, res) => {
+  req.user.addresses.pull(req.valid.params.id);
+  await req.user.save();
+  res.json({ user: req.user.toPublic() });
+});
+
+/** Everything the site keeps about this person, in one file. */
+router.get('/export', protect, async (req, res) => {
+  const user = req.user._id;
+  const mine = (name, hide = '') => mongoose.model(name).find({ user }).select(`-user -__v ${hide}`).lean();
+  const [orders, bookings, reviews, questions, reminders, medicines, prescriptions, help] = await Promise.all([mine('Order', '-idempotencyKey'), mine('Booking', '-captain -captainAt'), mine('Review'), mine('Question'), mine('Refill'), mine('Dose'), mine('Prescription'), mine('Ticket')]);
+  res.attachment('my-town-data.json').json({ account: req.user.toPublic(), orders, bookings, reviews, questions, reminders, medicines, prescriptions, help });
+});
+
+/** Deletes what is personal. Past orders stay for the shops' books, without a name on them. */
+router.post('/delete', protect, signInLimiter, validate({ body: z.object({ password: z.string().min(1, 'Enter your password.').max(200) }) }), async (req, res) => {
+  const user = await User.findById(req.user._id).select('+password');
+  if (!(await user.comparePassword(req.valid.body.password))) throw new AppError(400, 'That password is not right.');
+  if (user.role === 'admin') throw new AppError(409, 'An admin account cannot be deleted here. Ask another admin to change your role first.');
+  const listings = await Product.find({ 'seller.id': user._id }).distinct('_id');
+  const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } };
+  if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
+    throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
+  }
+  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
+  await Review.updateMany({ user: user._id }, { $set: { name: 'Deleted account' } });
+  await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1 } });
+  await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, pickupLocation: 1, dropLocation: 1 } });
+  await Product.updateMany({ 'seller.id': user._id }, { $set: { isActive: false } });
+  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, address: undefined, addresses: [], wishlist: [], lists: [], points: 0 });
+  user.tokenVersion += 1;
+  await user.save();
+  await tokens.endAllSessions(user._id);
+  tokens.clearRefreshCookie(res);
+  res.status(204).end();
+});
+
+/** Where this account is signed in. The family id cannot be used to sign in. */
+router.get('/sessions', protect, async (req, res) => {
+  const here = await tokens.familyOf(req.cookies[tokens.COOKIE]);
+  const rows = await Session.find({ user: req.user._id, usedAt: null, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).lean();
+  const newest = [...new Map(rows.reverse().map((row) => [row.family, row])).values()].reverse();
+  res.json(newest.map(({ family, userAgent, createdAt }) => ({ id: family, userAgent, lastSeen: createdAt, here: family === here })));
+});
+
+router.delete('/sessions/:family', protect, validate({ params: z.object({ family: z.uuid() }) }), async (req, res) => {
+  await Session.deleteMany({ user: req.user._id, family: req.valid.params.family });
+  res.status(204).end();
+});
+
 const readWishlist = async (user) => {
   await user.populate('wishlist.product');
-  return user.wishlist.filter((item) => item.product?.isActive).map((item) => ({ product: item.product, list: item.list }));
+  return user.wishlist.filter((item) => item.product?.isActive).map((item) => ({ product: priced(item.product.toObject()), list: item.list, price: item.price }));
 };
 
 router.get('/wishlist', protect, async (req, res) => res.json({ items: await readWishlist(req.user) }));
@@ -132,8 +202,9 @@ router.put(
   validate({ body: z.object({ items: z.array(z.object({ product: objectId, list: text(1, 40, 'The list name').default('General') })).max(200, 'A wishlist can hold up to 200 items.') }) }),
   async (req, res) => {
     const unique = [...new Map(req.valid.body.items.map((item) => [item.product, item])).values()];
-    const known = new Set((await Product.find({ _id: { $in: unique.map((item) => item.product) } }).distinct('_id')).map(String));
-    req.user.wishlist = unique.filter((item) => known.has(item.product));
+    const prices = new Map((await Product.find({ _id: { $in: unique.map((item) => item.product) } }).select('price').lean()).map((p) => [String(p._id), p.price]));
+    const before = new Map(req.user.wishlist.map((item) => [String(item.product), item.price]));
+    req.user.wishlist = unique.filter((item) => prices.has(item.product)).map((item) => ({ ...item, price: before.get(item.product) ?? prices.get(item.product) }));
     await req.user.save();
     res.json({ items: await readWishlist(req.user) });
   },

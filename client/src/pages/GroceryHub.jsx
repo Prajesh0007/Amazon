@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { Truck } from 'lucide-react';
+import BuyAgain from '../components/BuyAgain';
 import CartBar from '../components/CartBar';
 import Catalogue from '../components/Catalogue';
-import HubHero from '../components/HubHero';
+import HubHero, { Sheet } from '../components/HubHero';
+import Deals from '../components/Deals';
+import { SavedLists } from '../components/Lists';
+import Offers from '../components/Offers';
 import { Button, Photo } from '../components/ui';
-import { inr, photoAt } from '../lib/format';
+import { inr, photoAt, slotText } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 import useCartStore from '../store/useCartStore';
 
@@ -24,7 +29,7 @@ function Baskets() {
   return (
     <section className="wrap mt-8">
       <h2 className="mb-3 text-2xl">Add a whole list</h2>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="roll grid gap-4 md:grid-cols-3">
         {baskets.map(({ name, items }) => (
           <div key={name} className="block-card p-4">
             <div className="mb-3 flex -space-x-3">
@@ -51,12 +56,22 @@ function Baskets() {
 
 export default function GroceryHub() {
   useTitle('Grocery');
+  const slots = useApi('/orders/slots');
+  const free = slots.data?.find(({ left }) => left > 0);
   return (
     <div data-hue="Grocery">
-      <HubHero id="Grocery" title="The market is open" text="Fruit, vegetables, dairy and staples. Fill the basket to ₹1,000 and delivery is free." />
-      <Baskets />
-      <Catalogue serviceType="Grocery" search="Search the market" compact />
-      <CartBar />
+      <HubHero id="Grocery" title="The market is open" text="Fruit, vegetables, dairy and staples. Fill the basket to ₹1,000 and delivery is free.">
+        {free && <p className="inline-flex items-center gap-2.5 font-semibold"><Truck size={21} strokeWidth={1.75} className="text-hue" aria-hidden="true" /> Next free delivery: {slotText(free.start)}</p>}
+      </HubHero>
+      <Sheet>
+        <Offers serviceType="Grocery" />
+        <SavedLists />
+        <Baskets />
+        <Deals serviceType="Grocery" />
+        <Catalogue serviceType="Grocery" search="Search the market" compact />
+        <BuyAgain serviceType="Grocery" />
+        <CartBar />
+      </Sheet>
     </div>
   );
 }

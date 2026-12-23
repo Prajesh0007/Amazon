@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from './Link';
 import { MessageCircle, SendHorizontal, X } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
 import { inr, photoAt } from '../lib/format';
@@ -12,7 +12,7 @@ const Message = ({ message, onLeave }) => {
     <div className="mr-6 grid gap-2">
       <p className={`justify-self-start rounded-[12px] rounded-bl-[3px] bg-haze px-3.5 py-2 ${message.failed ? 'font-semibold text-brick' : ''}`}>{message.text}</p>
       {message.products?.map((product) => (
-        <Link key={product._id} to={`/product/${product._id}`} onClick={onLeave} className="flex items-center gap-3 rounded-[10px] border-[1.5px] p-2 hover:border-teal">
+        <Link key={product._id} to={`/product/${product._id}`} onClick={onLeave} className="flex items-center gap-3 rounded-[10px] border p-2 hover:border-teal">
           <img src={photoAt(product.images?.[0], 120)} alt="" className="size-13 rounded-[8px] object-cover" />
           <span className="min-w-0"><span className="block truncate font-semibold">{product.name}</span><span className="tabular-nums">{inr(product.price)}</span></span>
         </Link>
@@ -62,12 +62,12 @@ export default function ShopBotChat() {
 
   return (
     <>
-      <button ref={opener} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="shopbot" className="btn btn-primary fixed bottom-4 right-4 z-30">
+      <button ref={opener} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="shopbot" className="keep-chat btn btn-primary fixed bottom-4 right-4 z-30">
         {open ? <X size={20} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />} <span className="sr-only sm:not-sr-only">{open ? 'Close' : 'Ask ShopBot'}</span>
       </button>
       {open && (
         <section id="shopbot" aria-label="ShopBot" onKeyDown={(event) => event.key === 'Escape' && close()} className="block-card fixed inset-x-3 bottom-20 z-30 flex h-[min(34rem,calc(100dvh-7rem))] flex-col overflow-hidden sm:left-auto sm:right-4 sm:w-96">
-          <h2 className="border-b-[1.5px] px-4 py-3 text-xl">ShopBot</h2>
+          <h2 className="border-b px-4 py-3 text-xl">ShopBot</h2>
           <div ref={log} role="log" aria-live="polite" className="grid flex-1 content-start gap-3 overflow-y-auto p-4">
             {messages.map((message) => <Message key={message.id} message={message} onLeave={onLeave} />)}
             {busy && <p className="text-soft">Looking through the shops</p>}
@@ -78,7 +78,7 @@ export default function ShopBotChat() {
             )}
           </div>
           <form
-            className="flex gap-2 border-t-[1.5px] p-3"
+            className="flex gap-2 border-t p-3"
             onSubmit={(event) => {
               event.preventDefault();
               send(text);

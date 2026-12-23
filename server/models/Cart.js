@@ -6,6 +6,7 @@ const cartSchema = new mongoose.Schema({
     _id: false,
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     qty: { type: Number, required: true, default: 1, min: 1, max: 20 },
+    choice: { type: String, default: '' },
   }],
 }, { timestamps: true });
 

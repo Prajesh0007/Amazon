@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import api from '../api/apiClient';
 
-const snapshot = ({ _id, name, price, images, serviceType, category, stock, isVeg, rating, numReviews, place }) => ({
-  _id, name, price, images: images?.slice(0, 1), serviceType, category, stock, isVeg, rating, numReviews, place,
+const snapshot = ({ _id, name, price, images, serviceType, category, stock, isVeg, rating, numReviews, place, choices }) => ({
+  _id, name, price, images: images?.slice(0, 1), serviceType, category, stock, isVeg, rating, numReviews, place, choices,
 });
 
 /** Saved items and recently viewed items. Lists of products come straight from the API instead. */
@@ -14,13 +14,13 @@ const useProductStore = create(
         if (get().owner) api.put('/auth/wishlist', { items: get().saved.map(({ product, list }) => ({ product: product._id, list })) }).catch(() => {});
       };
       return {
-        saved: [], // [{ product, list }]
+        saved: [], // [{ product, list, price }], where price is what it cost when it was saved
         viewed: [],
         owner: null,
 
         toggleSaved: (product) => {
           const exists = get().saved.some((item) => item.product._id === product._id);
-          set({ saved: exists ? get().saved.filter((item) => item.product._id !== product._id) : [{ product: snapshot(product), list: 'General' }, ...get().saved] });
+          set({ saved: exists ? get().saved.filter((item) => item.product._id !== product._id) : [{ product: snapshot(product), list: 'General', price: product.price }, ...get().saved] });
           save();
           return !exists;
         },
@@ -37,7 +37,7 @@ const useProductStore = create(
           const local = returning ? [] : get().saved;
           try {
             const { data } = await api.get('/auth/wishlist');
-            const merged = new Map([...local, ...data.items].map((item) => [item.product._id, { product: snapshot(item.product), list: item.list }]));
+            const merged = new Map([...local, ...data.items].map((item) => [item.product._id, { product: snapshot(item.product), list: item.list, price: item.price }]));
             set({ saved: [...merged.values()], owner: userId });
             if (local.length) save();
           } catch {

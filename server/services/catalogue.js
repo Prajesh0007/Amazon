@@ -1,5 +1,7 @@
 const Product = require('../models/Product');
 const Business = require('../models/Business');
+const StayNight = require('../models/StayNight');
+const { nightsBetween, nightList, isDeal, priced } = require('./pricing');
 const { isConnected } = require('../config/db');
 const { PRODUCTS, BUSINESSES } = require('../data/catalog');
 
@@ -9,6 +11,8 @@ const { PRODUCTS, BUSINESSES } = require('../data/catalog');
  */
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const words = (keyword) => (keyword || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+
+const QUICK_MINUTES = 15;
 
 const SORTS = {
   newest: { createdAt: -1, _id: 1 },
@@ -25,6 +29,7 @@ const toMongo = (q) => {
   if (q.veg) filter.isVeg = true;
   if (q.ac) filter.hasAC = true;
   if (q.bestSeller) filter.isBestSeller = true;
+  if (q.quick) filter.cookingTime = { $lte: QUICK_MINUTES };
   if (q.guests) filter.maxGuests = { $gte: q.guests };
   if (q.minRating) filter.rating = { $gte: q.minRating };
   if (q.minPrice !== undefined || q.maxPrice !== undefined) {
@@ -51,6 +56,7 @@ const matches = (q) => {
     (!q.veg || p.isVeg === true) &&
     (!q.ac || p.hasAC === true) &&
     (!q.bestSeller || p.isBestSeller) &&
+    (!q.quick || p.cookingTime <= QUICK_MINUTES) &&
     (!q.guests || p.maxGuests >= q.guests) &&
     (!q.minRating || p.rating >= q.minRating) &&
     (q.minPrice === undefined || p.price >= q.minPrice) &&
@@ -63,6 +69,14 @@ const demoSort = {
   'price-high': (a, b) => b.price - a.price,
 };
 
+/** Stays with no room left on at least one of these nights. */
+async function fullStays(from, to) {
+  const start = new Date(`${from}T00:00:00Z`);
+  const nights = nightList(start, Math.min(30, Math.max(0, nightsBetween(start, new Date(`${to}T00:00:00Z`)))));
+  const taken = await StayNight.find({ night: { $in: nights } }).populate('product', 'stock').lean();
+  return taken.filter((row) => row.product && row.booked >= row.product.stock).map((row) => row.product._id);
+}
+
 async function listProducts(q) {
   const page = q.page || 1;
   const limit = q.limit || 24;
@@ -70,20 +84,22 @@ async function listProducts(q) {
   let total;
   if (isConnected()) {
     const filter = toMongo(q);
+    if (q.serviceType === 'Stay' && q.from && q.to) filter._id = { $nin: await fullStays(q.from, q.to) };
+    if (q.deal) filter._id = { $in: (await Product.find(filter).select('serviceType seller').lean()).filter(isDeal).map((p) => p._id) };
     [total, products] = await Promise.all([
       Product.countDocuments(filter),
       Product.find(filter).sort(SORTS[q.sort] || SORTS.newest).skip((page - 1) * limit).limit(limit).lean(),
     ]);
   } else {
-    const found = PRODUCTS.filter(matches(q));
+    const found = PRODUCTS.filter(matches(q)).filter((p) => !q.deal || isDeal(p));
     if (demoSort[q.sort]) found.sort(demoSort[q.sort]);
     total = found.length;
     products = found.slice((page - 1) * limit, page * limit);
   }
-  return { products, page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
+  return { products: products.map(priced), page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
 }
 
-const findProduct = (id) => (isConnected() ? Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
+const findProduct = async (id) => priced(isConnected() ? await Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
 async function facets(serviceType) {

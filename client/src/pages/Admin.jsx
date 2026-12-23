@@ -4,18 +4,21 @@ import api, { messageFrom } from '../api/apiClient';
 import { BarList, DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Status, Tabs } from '../components/ui';
 import { day, dayAndTime, inr, plural, shortId } from '../lib/format';
+import Conversation from '../components/Conversation';
+import { PrescriptionPhoto } from '../components/Prescriptions';
+import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
 import useAuthStore from '../store/useAuthStore';
 
 const ROLES = { user: 'Customer', seller: 'Seller', captain: 'Captain', admin: 'Admin' };
-const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled'];
-const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [] };
+const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled', 'Returned'];
+const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [], Returned: [] };
 const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>;
 
 function Overview({ stats }) {
   return (
-    <div className="grid gap-6">
+    <div className="arrives grid gap-6">
       <Figures items={[{ name: 'Sales', value: stats.revenue, money: true }, { name: 'Orders', value: stats.orders }, { name: 'Bookings', value: stats.bookings }, { name: 'Active accounts', value: stats.users }]} />
       <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <DailySales days={stats.daily} />
@@ -24,7 +27,7 @@ function Overview({ stats }) {
       <section className="block-card p-5">
         <h2 className="mb-2 text-2xl">Running low</h2>
         {stats.lowStock.length === 0 && <p className="text-soft">Every item has at least 10 in stock.</p>}
-        <ul className="divide-y-[1.5px]">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
+        <ul className="divide-y">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
       </section>
     </div>
   );
@@ -34,11 +37,11 @@ function Orders({ onChange }) {
   const [filter, setFilter] = useState({ status: '', page: 1 });
   const list = useApi('/orders', { page: filter.page, ...(filter.status && { status: filter.status }) });
   const [busy, setBusy] = useState(null);
-  const move = async (order, status) => {
+  const change = async (order, path, body, done) => {
     setBusy(order._id);
     try {
-      await api.patch(`/orders/${order._id}/status`, { status });
-      toast.success(`Order ${shortId(order._id)}: ${status.toLowerCase()}`);
+      await api.patch(`/orders/${order._id}/${path}`, body);
+      toast.success(`Order ${shortId(order._id)}: ${done}`);
     } catch (error) {
       toast.error(messageFrom(error));
     }
@@ -52,16 +55,18 @@ function Orders({ onChange }) {
       {list.error && <Problem api={list} />}
       {!list.data && !list.error && <Loading />}
       {list.data?.orders.length === 0 && <Empty title="No orders here">Choose another status to see more.</Empty>}
-      <ul className="grid gap-3">
+      <ul className="roll grid gap-3">
         {list.data?.orders.map((order) => (
           <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
-            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p></div>
+            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
             <Status value={order.status} />
-            <p className="font-display text-lg font-bold tabular-nums">{inr(order.totalPrice)}</p>
-            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => move(order, status)}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
+            <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
+            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => change(order, 'status', { status }, status.toLowerCase())}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
+            {order.returnRequest?.status === 'asked' && <div className="flex w-full flex-wrap items-center gap-3 border-t pt-3"><p className="min-w-0 flex-1 basis-60"><strong>Return asked:</strong> {order.returnRequest.reason}</p><Button small variant="primary" disabled={busy === order._id} onClick={() => change(order, 'return', { accept: true }, 'return accepted')}>Accept return</Button><Button small disabled={busy === order._id} onClick={() => change(order, 'return', { accept: false }, 'return declined')}>Decline</Button></div>}
           </li>
         ))}
       </ul>
+      {list.data?.orders.length > 0 && <Button small className="mt-4" onClick={() => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Customer', 'City', 'Items', 'Discount', 'Total'], ...list.data.orders.map((order) => [shortId(order._id), day(order.createdAt), order.status, order.user?.name, order.shippingAddress.city, order.orderItems.map((line) => `${line.qty} x ${line.name}`).join('; '), order.discount, order.totalPrice])])}>Download this page as a spreadsheet</Button>}
       {list.data && <Pager page={list.data.page} pages={list.data.pages} onPage={(page) => setFilter({ ...filter, page })} />}
     </>
   );
@@ -99,7 +104,7 @@ function People() {
       {list.data && (
         <>
           <p className="mb-2 text-soft" role="status">{plural(list.data.total, 'account')}</p>
-          <ul className="block-card divide-y-[1.5px]">
+          <ul className="block-card divide-y">
             {list.data.users.map((person) => (
               <li key={person._id} className="flex flex-wrap items-center gap-x-5 gap-y-3 p-4">
                 <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{person.name}{person._id === me && ' (you)'}{person.status === 'suspended' && <span className="text-brick"> Suspended</span>}</p><p className="truncate text-soft">{person.email}, joined {day(person.createdAt)}</p></div>
@@ -137,7 +142,7 @@ function Applications({ onChange }) {
   if (!list.data) return <Loading />;
   if (!list.data.length) return <Empty title="No applications waiting">New sellers and captains apply from their account menu.</Empty>;
   return (
-    <ul className="grid gap-4 md:grid-cols-2">
+    <ul className="roll grid gap-4 md:grid-cols-2">
       {list.data.map((application) => (
         <li key={application._id} className="block-card p-5 [overflow-wrap:anywhere]">
           <h2 className="text-2xl">{application.businessName}</h2>
@@ -151,7 +156,85 @@ function Applications({ onChange }) {
   );
 }
 
-const ACTIONS = { 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+function CheckPrescriptions() {
+  const list = useApi('/prescriptions/waiting');
+  const [shown, setShown] = useState(null);
+  const [notes, setNotes] = useState({});
+  const decide = useAction(async (id, approve) => {
+    await api.patch(`/prescriptions/${id}`, { approve, note: notes[id] || undefined });
+    toast.success(approve ? 'Approved for 90 days' : 'Declined');
+    list.reload();
+  });
+  if (list.error && !list.data) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  if (!list.data.length) return <Empty title="No prescriptions waiting">New photos appear here. Only a registered pharmacist should approve them.</Empty>;
+  return (
+    <>
+      <p className="mb-4">Only a registered pharmacist should approve these. Check the name, the date and the doctor's signature.</p>
+      <ul className="roll grid gap-4 md:grid-cols-2">
+        {list.data.map((item) => (
+          <li key={item._id} className="block-card grid gap-3 p-5">
+            <div><h2 className="text-2xl">{item.user?.name}</h2><p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p></div>
+            <Field label="Note for the customer (optional)" maxLength={200} value={notes[item._id] || ''} onChange={(event) => setNotes({ ...notes, [item._id]: event.target.value })} />
+            <div className="flex flex-wrap gap-2"><Button small onClick={() => setShown(item._id)}>Open the photo</Button><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(item._id, true)}>Approve</Button><Button small busy={decide.busy} onClick={() => decide.run(item._id, false)}>Decline</Button></div>
+          </li>
+        ))}
+      </ul>
+      {decide.error && <Notice tone="error" className="mt-4">{decide.error}</Notice>}
+      {shown && <PrescriptionPhoto id={shown} onClose={() => setShown(null)} />}
+    </>
+  );
+}
+
+function HelpDesk() {
+  const list = useApi('/help/all');
+  if (list.error && !list.data) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  if (!list.data.length) return <Empty title="Nobody is waiting">Questions from customers appear here, oldest first.</Empty>;
+  return <div className="arrives grid gap-4">{list.data.map((ticket) => <Conversation key={ticket._id} ticket={ticket} side="team" title={<p className="text-soft">{ticket.user?.name}, {ticket.user?.email}{ticket.order && `, order ${shortId(ticket.order)}`}</p>} onChange={list.reload} />)}</div>;
+}
+
+const NEW_OFFER = { code: '', text: '', percent: '', maxOff: '', minSpend: '', serviceType: '' };
+
+function Offers() {
+  const list = useApi('/admin/offers');
+  const [form, setForm] = useState(NEW_OFFER);
+  const bind = (name) => ({ value: form[name], error: create.fields[name], onChange: (event) => setForm({ ...form, [name]: event.target.value }) });
+  const create = useAction(async () => {
+    await api.post('/admin/offers', { ...form, minSpend: form.minSpend || 0, serviceType: form.serviceType || undefined });
+    toast.success(`${form.code.toUpperCase()} is live`);
+    setForm(NEW_OFFER);
+    list.reload();
+  });
+  const flip = useAction(async (offer) => {
+    await api.patch(`/admin/offers/${offer._id}`, { active: !offer.active });
+    list.reload();
+  });
+  if (list.error && !list.data) return <Problem api={list} />;
+  if (!list.data) return <Loading />;
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[1fr_24rem]">
+      <ul className="roll grid gap-3">
+        {list.data.map((offer) => <li key={offer._id} data-hue={offer.serviceType} className="block-card flex flex-wrap items-center justify-between gap-3 p-4"><span className={offer.active ? '' : 'opacity-60'}><strong className="tracking-wide">{offer.code}</strong><span className="block text-soft">{offer.text}</span></span><Button small busy={flip.busy} onClick={() => flip.run(offer)}>{offer.active ? 'Stop' : 'Start again'}<span className="sr-only"> {offer.code}</span></Button></li>)}
+      </ul>
+      <form className="block-card grid gap-4 p-5" onSubmit={(event) => { event.preventDefault(); create.run(); }}>
+        <h2 className="text-2xl">New offer</h2>
+        <Field label="Code" required minLength={4} maxLength={20} pattern="[A-Za-z0-9]+" title="Letters and digits only" autoComplete="off" placeholder="DIWALI25" {...bind('code')} />
+        <Field label="What people read" required minLength={5} maxLength={120} placeholder="25% off shopping over ₹1,500" {...bind('text')} />
+        <Field label="Shop">{(control) => <select {...control} className="input" value={form.serviceType} onChange={(event) => setForm({ ...form, serviceType: event.target.value })}><option value="">Every shop</option>{['Shopping', 'Food', 'Grocery', 'Pharmacy'].map((id) => <option key={id} value={id}>{serviceById(id).name}</option>)}</select>}</Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Percent" type="number" required min="1" max="80" {...bind('percent')} />
+          <Field label="Up to ₹" type="number" required min="1" {...bind('maxOff')} />
+          <Field label="Over ₹" type="number" min="0" {...bind('minSpend')} />
+        </div>
+        {create.error && !Object.keys(create.fields).length && <Notice tone="error">{create.error}</Notice>}
+        <Button type="submit" variant="primary" busy={create.busy}>Start this offer</Button>
+      </form>
+    </div>
+  );
+}
+
+const ACTIONS = { 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');
@@ -159,7 +242,7 @@ function History() {
   if (!list.data) return <Loading />;
   if (!list.data.length) return <Empty title="Nothing recorded yet">Role changes, suspensions and decisions are written down here and cannot be edited.</Empty>;
   return (
-    <ul className="block-card divide-y-[1.5px]">
+    <ul className="block-card divide-y">
       {list.data.map((entry) => <li key={entry._id} className="flex flex-wrap justify-between gap-x-6 p-4"><span><strong>{entry.actorName}</strong> {ACTIONS[entry.action] || entry.action} {entry.action.startsWith('user') ? entry.target : ''} <span className="block text-soft">{entry.detail}</span></span><span className="text-soft">{dayAndTime(entry.createdAt)}</span></li>)}
     </ul>
   );
@@ -171,13 +254,18 @@ export default function Admin() {
   const stats = useApi('/admin/stats');
   return (
     <div className="wrap py-8">
-      <PageHead title="Admin desk" />
-      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['people', 'People'], ['history', 'History']]} />
-      {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
-      {tab === 'orders' && <Orders onChange={stats.reload} />}
-      {tab === 'applications' && <Applications onChange={stats.reload} />}
-      {tab === 'people' && <People />}
-      {tab === 'history' && <History />}
+      <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
+      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['people', 'People'], ['history', 'History']]} />
+      <div key={tab} className="turn-over">
+        {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
+        {tab === 'orders' && <Orders onChange={stats.reload} />}
+        {tab === 'applications' && <Applications onChange={stats.reload} />}
+        {tab === 'prescriptions' && <CheckPrescriptions />}
+        {tab === 'help' && <HelpDesk />}
+        {tab === 'offers' && <Offers />}
+        {tab === 'people' && <People />}
+        {tab === 'history' && <History />}
+      </div>
     </div>
   );
 }

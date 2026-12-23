@@ -151,6 +151,8 @@ Antacid tablets, 10 pack|Medicine|42|Arogya|blister|Chewable tablets for acidity
 Cetirizine 10 mg, 10 tablets|Medicine|35|Arogya|pills|For sneezing and seasonal allergies. May cause drowsiness.|Form=Tablet;Pack=10;Prescription=Not needed
 Multivitamin capsules, 60 pack|Wellness|549|Poshan|capsules|One a day with food. A supplement, not a replacement for meals.|Form=Capsule;Pack=60;Diet=Vegetarian
 Whey protein, 1 kg|Wellness|2199|Poshan|powder|Unflavoured whey with 24 g of protein in each scoop.|Form=Powder;Quantity=1 kg;Protein=24 g per serving
+Amoxicillin 500 mg, 10 capsules|Medicine|96|Arogya|capsules|An antibiotic. Take it only for the illness it was prescribed for, and finish the course.|Form=Capsule;Pack=10;Prescription=Needed
+Metformin 500 mg, 20 tablets|Medicine|58|Arogya|blister|For type 2 diabetes, taken with food as your doctor told you.|Form=Tablet;Pack=20;Prescription=Needed
 Vitamin D3, 8 capsules|Wellness|120|Poshan|capsules|Weekly capsules. Ask your doctor whether you need them.|Form=Capsule;Pack=8;Diet=Vegetarian
 Daily face moisturiser, 50 g|Personal Care|399|Nirmal|skincare|A light cream that sinks in quickly and has no perfume.|Quantity=50 g;Skin=All types
 Overnight repair cream, 75 ml|Personal Care|649|Nirmal|cream|A thicker cream for dry skin, used at night.|Quantity=75 ml;Skin=Dry
@@ -233,6 +235,31 @@ const HUB_BUSINESS = {
 
 const DELIVERY = { Shopping: '1 to 2 days', Grocery: '12 mins', Pharmacy: '30 mins', Stay: 'Instant confirmation', HomeService: 'Next available slot' };
 
+const SIZES = { name: 'Size', values: ['S', 'M', 'L', 'XL'] };
+const PIZZA = { name: 'Size', values: ['Medium', 'Large'], add: [0, 160] };
+const SPICE = { name: 'Spice', values: ['Mild', 'Medium', 'Hot'] };
+const CHOICES = {
+  'Running shoes': [{ name: 'Size', values: ['UK 6', 'UK 7', 'UK 8', 'UK 9', 'UK 10'] }],
+  'Heavyweight cotton T-shirt': [SIZES, { name: 'Colour', values: ['White', 'Black', 'Navy', 'Sand'] }],
+  'Leather biker jacket': [SIZES],
+  '20 litre commuter backpack': [{ name: 'Colour', values: ['Navy', 'Olive', 'Charcoal'] }],
+  'Farmhouse pizza': [PIZZA, SPICE],
+  'Smoked chicken pizza': [PIZZA, SPICE],
+  'Double cheese smash burger': [{ name: 'Patties', values: ['Double', 'Triple'], add: [0, 90] }, { name: 'Side', values: ['No side', 'Fries', 'Salad'], add: [0, 79, 99] }],
+  'Paneer tikka burger': [{ name: 'Side', values: ['No side', 'Fries', 'Salad'], add: [0, 79, 99] }],
+  'Chicken dum biryani': [{ name: 'Portion', values: ['For one', 'For two'], add: [0, 310] }, SPICE],
+  'Butter chicken with naan': [{ name: 'Naan', values: ['Two', 'Four'], add: [0, 60] }, SPICE],
+  'Masala chai': [{ name: 'Sugar', values: ['Regular', 'Less', 'None'] }],
+  'Flat white': [{ name: 'Milk', values: ['Dairy', 'Oat'], add: [0, 40] }],
+  'Non-slip yoga mat': [{ name: 'Colour', values: ['Teal', 'Plum', 'Graphite'] }],
+};
+
+const OFFERS = [
+  { code: 'FRESH10', text: '10% off groceries over ₹300, up to ₹150', percent: 10, maxOff: 150, minSpend: 300, serviceType: 'Grocery' },
+  { code: 'DINNER20', text: '20% off dinner over ₹400, up to ₹120', percent: 20, maxOff: 120, minSpend: 400, serviceType: 'Food' },
+  { code: 'HARBOUR15', text: '15% off shopping over ₹2,000, up to ₹750', percent: 15, maxOff: 750, minSpend: 2000, serviceType: 'Shopping' },
+].map((offer) => ({ ...offer, _id: makeId(`offer:${offer.code}`) }));
+
 const toProduct = (row) => {
   const { details, serviceType } = row;
   const business = serviceType === 'Food' ? row.brand : HUB_BUSINESS[serviceType];
@@ -255,6 +282,7 @@ const toProduct = (row) => {
     isActive: true,
     timeToDeliver: DELIVERY[serviceType],
     specifications: {},
+    ...(CHOICES[row.name] && { choices: CHOICES[row.name] }),
   };
 
   if (serviceType === 'Food') {
@@ -275,6 +303,7 @@ const toProduct = (row) => {
     base.timeToDeliver = `${details.Eta} mins`;
   } else {
     base.specifications = details;
+    if (details.Prescription === 'Needed') base.needsPrescription = true;
   }
   return base;
 };
@@ -289,4 +318,4 @@ const PRODUCTS = [
   ...parseRows(HOME, 'HomeService'),
 ].map(toProduct);
 
-module.exports = { PRODUCTS, BUSINESSES, PHOTOS, makeId, photo };
+module.exports = { PRODUCTS, BUSINESSES, OFFERS, PHOTOS, makeId, photo };

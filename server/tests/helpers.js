@@ -19,6 +19,7 @@ const { connectDB } = require('../config/db');
 const seed = require('../seed');
 const User = require('../models/User');
 const Product = require('../models/Product');
+const { isDeal } = require('../services/pricing');
 
 const start = async () => {
   if (!(await connectDB())) throw new Error(`No test database at ${base}. See the README.`);
@@ -55,8 +56,8 @@ const person = async (role = 'user', extra = {}) => {
   return { id: String(user._id), email, ip, token: login.body.accessToken, cookie: login.headers['set-cookie'][0].split(';')[0], get: send('get'), post: send('post'), put: send('put'), patch: send('patch'), del: send('delete') };
 };
 
-/** An item from the sample catalogue, never one that a test seller listed or hid. */
-const product = (serviceType, where = {}) => Product.findOne({ serviceType, isActive: true, 'seller.id': null, stock: { $gt: 0 }, ...where }).lean();
+/** An ordinary item from the sample catalogue: no sizes, no prescription, not today's deal, not a test seller's. */
+const product = async (serviceType, where = {}) => (await Product.find({ serviceType, isActive: true, 'seller.id': null, choices: null, needsPrescription: null, stock: { $gt: 0 }, ...where }).lean()).find((item) => !isDeal(item));
 
 const ADDRESS = { address: '12 Hill Road', city: 'Mumbai', postalCode: '400050', country: 'India' };
 const orderBody = (items, extra = {}) => ({ items, shippingAddress: ADDRESS, paymentMethod: 'Cash on delivery', idempotencyKey: crypto.randomUUID(), ...extra });

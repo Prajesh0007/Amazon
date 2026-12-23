@@ -14,10 +14,17 @@ const userSchema = new mongoose.Schema({
   onDuty: { type: Boolean, default: false },
   phone: { type: String, trim: true, maxlength: 20 },
   address: { address: String, city: String, postalCode: String, country: { type: String, default: 'India' } },
+  addresses: [{ label: String, address: String, city: String, postalCode: String }],
+  points: { type: Number, default: 0, min: 0 }, // One point is worth one rupee at checkout.
+  lists: [{ name: { type: String, maxlength: 40 }, items: [{ _id: false, product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' }, qty: Number, choice: { type: String, default: '' } }] }],
+  // How passengers and customers rated a captain.
+  rating: { type: Number, default: 0 },
+  numRatings: { type: Number, default: 0 },
   wishlist: [{
     _id: false,
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     list: { type: String, default: 'General', maxlength: 40 },
+    price: Number, // What it cost when it was saved, to show a price drop.
   }],
 }, { timestamps: true });
 
@@ -38,6 +45,8 @@ userSchema.methods.toPublic = function toPublic() {
     role: this.role,
     phone: this.phone || '',
     address: this.address?.address ? this.address : null,
+    addresses: this.addresses,
+    points: this.points,
     onDuty: this.onDuty,
     createdAt: this.createdAt,
   };

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.1",
+    "@fontsource/marcellus": "^5.3.1",
     "@fontsource/mukta": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "axios": "^1.14.0",

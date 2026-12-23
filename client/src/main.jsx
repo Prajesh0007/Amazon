@@ -1,11 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/baloo-2/wght.css'
+import '@fontsource/marcellus/latin-400.css'
+import '@fontsource/marcellus/latin-ext-400.css'
+import '@fontsource-variable/baloo-2/wght.css' // Only for signs on the 3D buildings.
 import '@fontsource/mukta/400.css'
 import '@fontsource/mukta/600.css'
 import '@fontsource/mukta/700.css'
 import './index.css'
 import App from './App.jsx'
+import { startTilt } from './lib/tilt'
 import useAppStore from './store/useAppStore'
 import useAuthStore, { onSignedOutAtStart } from './store/useAuthStore'
 import useCartStore from './store/useCartStore'
@@ -25,6 +28,10 @@ onSignedOutAtStart(() => {
   for (const store of [useCartStore, useProductStore]) if (store.getState().owner) store.getState().detach()
 })
 
+// Reloading or going back returns to the same place on the page. Opening an address starts at the top.
+if (performance.getEntriesByType('navigation')[0]?.type === 'navigate') sessionStorage.removeItem('react-router-scroll-positions')
+
+startTilt()
 useAppStore.getState().start()
 useAuthStore.getState().start()
 

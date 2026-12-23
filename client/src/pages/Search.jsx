@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../components/Link';
 import api, { messageFrom } from '../api/apiClient';
 import Catalogue from '../components/Catalogue';
 import ProductGrid from '../components/ProductGrid';
@@ -36,8 +37,8 @@ function Results({ query }) {
   const service = serviceById(data?.params.serviceType);
   const understood = data && describe(data.params);
   return (
-    <div className="wrap py-8">
-      <PageHead title={`Results for “${query}”`}>
+    <div data-hue={data?.params.serviceType} className="wrap py-8">
+      <PageHead title={`Results for “${query}”`} scene={{ scene: 'hub', id: data?.params.serviceType || 'Shopping' }}>
         {data && <span role="status">{plural(data.total, 'item')}{understood && `: ${understood}`}. {service && <Link className="link" to={service.path}>Open {service.name.toLowerCase()}</Link>}</span>}
       </PageHead>
       <ProductGrid data={data} loading={state.query !== query} error={error} onRetry={() => setRound(round + 1)} />
@@ -52,7 +53,7 @@ export default function Search() {
   if (query) return <Results query={query} />;
   return (
     <div className="py-8">
-      <div className="wrap"><PageHead title="Everything in town">Look through all seven shops at once.</PageHead></div>
+      <div className="wrap"><PageHead title="Everything in town" scene={{ scene: 'hub', id: 'Shopping' }}>Look through all seven shops at once.</PageHead></div>
       <Catalogue brands />
     </div>
   );

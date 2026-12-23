@@ -371,6 +371,15 @@ const lit = (material, color = '#ffe6c2') => {
   return material;
 };
 
+/** Walls get darker towards the pavement, where less light reaches them. It is what makes them stand on it. */
+const grounded = (material) => {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vStand;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvStand = vec2((modelMatrix * vec4(position, 1.0)).y, abs(normal.y));');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vStand;').replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb *= mix(1.0, mix(0.58, 1.0, smoothstep(0.0, 0.26, vStand.x)), 1.0 - smoothstep(0.3, 0.7, vStand.y));');
+  };
+  return material;
+};
+
 const plain = (options) => new MeshStandardMaterial({ vertexColors: true, ...options });
 const textured = (name, options = {}) => plain({ roughness: 0.9, bumpScale: 1.2, ...surface(name, 512, SURFACES[name]), ...options });
 
@@ -380,17 +389,18 @@ const MAKERS = {
   metal: () => plain({ roughness: 0.3, metalness: 1 }),
   frame: () => plain({ roughness: 0.4, metalness: 0.65 }),
   fabric: () => plain({ roughness: 0.96, side: DoubleSide }),
-  plaster: () => textured('plaster'),
+  plaster: () => grounded(textured('plaster')),
   concrete: () => textured('concrete'),
-  stone: () => textured('stone', { roughness: 0.6 }),
-  brick: () => textured('brick', { bumpScale: 2.2 }),
-  wood: () => textured('wood', { roughness: 0.62 }),
+  stone: () => grounded(textured('stone', { roughness: 0.6 })),
+  brick: () => grounded(textured('brick', { bumpScale: 2.2 })),
+  wood: () => grounded(textured('wood', { roughness: 0.62 })),
+  water: () => new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, normalMap: ripples(), normalScale: { x: 0.22, y: 0.22 }, transparent: true, opacity: 0.82, envMapIntensity: 1.2 }),
   pavers: () => textured('pavers', { roughness: 0.82 }),
   asphalt: () => textured('asphalt', { roughness: 0.94 }),
   grass: () => textured('grass', { roughness: 1, bumpScale: 3 }),
   hedge: () => textured('hedge', { roughness: 0.9, bumpScale: 4 }),
   ribs: () => textured('ribs', { roughness: 0.5, metalness: 0.2, bumpScale: 1.6 }),
-  tiles: () => textured('tiles', { roughness: 0.16 }),
+  tiles: () => grounded(textured('tiles', { roughness: 0.16 })),
   card: () => textured('card', { roughness: 0.88 }),
   flats: () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffffff', ...flats() }),
   // Thin shop glass: mostly see-through, but it picks up the sky.
@@ -410,14 +420,14 @@ const MAKERS = {
 /** How much wall one repeat of the pattern covers. One unit is about four metres. */
 export const TILE = {
   plaster: [1.1, 1.1], concrete: [0.9, 0.9], stone: [0.9, 0.72], brick: [0.52, 0.4], wood: [0.8, 0.34], pavers: [0.95, 0.95], asphalt: [0.9, 0.9],
-  grass: [0.8, 0.8], hedge: [0.42, 0.42], ribs: [0.5, 0.42], tiles: [0.5, 0.5], card: [0.7, 0.7], flats: [1.7, 1.9], bark: [0.3, 0.6],
+  grass: [0.8, 0.8], hedge: [0.42, 0.42], ribs: [0.5, 0.42], tiles: [0.5, 0.5], card: [0.7, 0.7], flats: [1.7, 1.9], bark: [0.3, 0.6], water: [3, 3],
 };
 export const KEEPS_UV = new Set(['leaves', 'palm']);
-export const NO_SHADOW = new Set(['glass', 'inside', 'lamp']);
+export const NO_SHADOW = new Set(['glass', 'water', 'inside', 'lamp']);
 
 export const materialFor = (name) => once(`material:${name}`, MAKERS[name]);
 
-const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: 'Georgia, "Times New Roman", serif' };
+const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: '"Marcellus", Georgia, serif' };
 
 /**
  * A printed or illuminated sign. `parts` are lines of text placed by fraction of the board.
@@ -515,6 +525,6 @@ export function makeSky(gl, night) {
 
 /** Signs are drawn once, so the shop fonts have to be there first. */
 export const fontsReady = () => Promise.race([
-  Promise.all([document.fonts.load('700 64px "Mukta"'), document.fonts.load('700 64px "Baloo 2 Variable"')]),
+  Promise.all([document.fonts.load('700 64px "Mukta"'), document.fonts.load('700 64px "Baloo 2 Variable"'), document.fonts.load('400 64px "Marcellus"')]),
   new Promise((carryOn) => setTimeout(carryOn, 2500)),
 ]).catch(() => {});

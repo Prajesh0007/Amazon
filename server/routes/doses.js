@@ -1,0 +1,42 @@
+const express = require('express');
+const Dose = require('../models/Dose');
+const AppError = require('../utils/AppError');
+const { validate, z, text, idParam } = require('../middleware/validate');
+const { protect } = require('../middleware/authMiddleware');
+
+const router = express.Router();
+router.use(protect);
+
+const TIMES = ['morning', 'noon', 'evening', 'night'];
+const dayInIndia = (back = 0) => new Date(Date.now() + 5.5 * 3_600_000 - back * 86_400_000).toISOString().slice(0, 10);
+
+router.get('/', async (req, res) => {
+  const doses = await Dose.find({ user: req.user._id }).lean();
+  const today = dayInIndia();
+  res.json(doses.map(({ _id, name, times, taken }) => ({ _id, name, times, taken: taken.filter((mark) => mark.startsWith(today)).map((mark) => mark.slice(11)) })));
+});
+
+router.post('/', validate({ body: z.object({ name: text(2, 60, 'The name'), times: z.array(z.enum(TIMES)).min(1, 'Choose at least one time of day.') }) }), async (req, res) => {
+  if ((await Dose.countDocuments({ user: req.user._id })) >= 20) throw new AppError(409, 'The checklist holds up to 20 medicines.');
+  const { name, times } = req.valid.body;
+  const { _id } = await Dose.create({ user: req.user._id, name, times: TIMES.filter((time) => times.includes(time)) });
+  res.status(201).json({ _id });
+});
+
+router.put('/:id/taken', validate({ params: idParam, body: z.object({ time: z.enum(TIMES), taken: z.boolean() }) }), async (req, res) => {
+  const { time, taken } = req.valid.body;
+  const dose = await Dose.findOne({ _id: req.valid.params.id, user: req.user._id });
+  if (!dose) throw new AppError(404, 'We could not find that medicine.');
+  const mark = `${dayInIndia()} ${time}`;
+  const oldest = dayInIndia(14);
+  dose.taken = [...dose.taken.filter((old) => old !== mark && old >= oldest), ...(taken ? [mark] : [])];
+  await dose.save();
+  res.status(204).end();
+});
+
+router.delete('/:id', validate({ params: idParam }), async (req, res) => {
+  await Dose.deleteOne({ _id: req.valid.params.id, user: req.user._id });
+  res.status(204).end();
+});
+
+module.exports = router;

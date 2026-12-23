@@ -6,12 +6,12 @@ import CountUp from './reactbits/CountUp';
 export function Figures({ items }) {
   return (
     <dl className="block-card grid grid-cols-2 lg:grid-cols-4">
-      {items.map(({ name, value, money, note }, i) => (
-        <div key={name} className={`p-4 sm:p-5 ${i % 2 ? 'border-l-[1.5px]' : ''} ${i > 1 ? 'border-t-[1.5px] lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l-[1.5px]' : ''}`}>
+      {items.map(({ name, value, money, note, decimals = 0 }, i) => (
+        <div key={name} className={`p-4 sm:p-5 ${i % 2 ? 'border-l' : ''} ${i > 1 ? 'border-t lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l' : ''}`}>
           <dt className="text-soft">{name}</dt>
-          <dd className="font-display text-3xl font-bold tabular-nums sm:text-4xl">
+          <dd className="font-semibold text-3xl tabular-nums sm:text-4xl">
             <span className="sr-only">{money ? inr(value) : value.toLocaleString('en-IN')}</span>
-            <span aria-hidden="true"><CountUp key={value} to={value} duration={1} separator="," prefix={money ? '₹' : ''} decimals={0} /></span>
+            <span aria-hidden="true"><CountUp key={value} to={value} duration={1} separator="," prefix={money ? '₹' : ''} decimals={decimals} /></span>
           </dd>
           {note && <dd className="text-soft">{note}</dd>}
         </div>
@@ -30,26 +30,28 @@ const dayName = (date, options) => new Date(`${date}T12:00:00Z`).toLocaleDateStr
 
 const Key = ({ color, children }) => <span className="inline-flex items-center gap-2"><span className="size-3 rounded-[3px]" style={{ background: color }} aria-hidden="true" />{children}</span>;
 
-/** Two kinds of sales per day, stacked, so the full height is the day's total. */
-export function DailySales({ days }) {
+const SALES = [['orders', 'Orders'], ['bookings', 'Bookings']];
+
+/** Money per day for a week. Two kinds are stacked, so the full height is the day's total. */
+export function DailySales({ days, title = 'Sales in the last 7 days', series = SALES }) {
   const [active, setActive] = useState(null);
   const [table, setTable] = useState(false);
-  const top = niceTop(Math.max(...days.map((d) => d.orders + d.bookings)));
+  const top = niceTop(Math.max(...days.map((d) => series.reduce((sum, [id]) => sum + d[id], 0))));
   const ticks = [top, top / 2, 0];
   const share = (value) => `${(value / top) * 100}%`;
   return (
     <section className="block-card p-5" aria-labelledby="daily">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="daily" className="text-2xl">Sales in the last 7 days</h2>
-          <p className="mt-1 flex flex-wrap gap-x-5"><Key color="var(--chart-1)">Orders</Key><Key color="var(--chart-2)">Bookings</Key></p>
+          <h2 id="daily" className="text-2xl">{title}</h2>
+          {series.length > 1 && <p className="mt-1 flex flex-wrap gap-x-5">{series.map(([id, name], n) => <Key key={id} color={`var(--chart-${n + 1})`}>{name}</Key>)}</p>}
         </div>
         <button type="button" className="link" onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show table'}</button>
       </div>
       {table ? (
         <table className="w-full text-left tabular-nums">
-          <thead><tr className="border-b-[1.5px]"><th scope="col" className="py-2">Day</th><th scope="col" className="py-2 text-right">Orders</th><th scope="col" className="py-2 text-right">Bookings</th></tr></thead>
-          <tbody>{days.map((d) => <tr key={d.date} className="border-b-[1.5px] last:border-0"><th scope="row" className="py-2 font-normal">{dayName(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</th><td className="py-2 text-right">{inr(d.orders)}</td><td className="py-2 text-right">{inr(d.bookings)}</td></tr>)}</tbody>
+          <thead><tr className="border-b"><th scope="col" className="py-2">Day</th>{series.map(([id, name]) => <th key={id} scope="col" className="py-2 text-right">{name}</th>)}</tr></thead>
+          <tbody>{days.map((d) => <tr key={d.date} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{dayName(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</th>{series.map(([id]) => <td key={id} className="py-2 text-right">{inr(d[id])}</td>)}</tr>)}</tbody>
         </table>
       ) : (
         <div className="grid grid-cols-[auto_1fr] gap-x-3">
@@ -64,19 +66,18 @@ export function DailySales({ days }) {
                   key={d.date}
                   tabIndex={0}
                   className={`relative flex h-full flex-col items-center justify-end rounded-t-[6px] ${active === i ? 'bg-haze/70' : ''}`}
-                  aria-label={`${dayName(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}: orders ${inr(d.orders)}, bookings ${inr(d.bookings)}`}
+                  aria-label={`${dayName(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}: ${series.map(([id, name]) => `${name.toLowerCase()} ${inr(d[id])}`).join(', ')}`}
                   onPointerEnter={() => setActive(i)}
                   onPointerLeave={() => setActive(null)}
                   onFocus={() => setActive(i)}
                   onBlur={() => setActive(null)}
                 >
-                  {d.bookings > 0 && <span className="w-6 max-w-[60%] rounded-t-[4px]" style={{ height: share(d.bookings), background: 'var(--chart-2)' }} />}
-                  {d.orders > 0 && <span className={`w-6 max-w-[60%] ${d.bookings > 0 ? 'border-t-2 border-paper' : 'rounded-t-[4px]'}`} style={{ height: share(d.orders), background: 'var(--chart-1)' }} />}
+                  {/* The last kind sits on top. A gap of paper separates it from the one below. */}
+                  {series.map(([id], n) => [id, n]).reverse().filter(([id]) => d[id] > 0).map(([id, n], at) => <span key={id} className={`grow-up w-6 max-w-[60%] ${at ? 'border-t-2 border-paper' : 'rounded-t-[4px]'}`} style={{ height: share(d[id]), background: `var(--chart-${n + 1})` }} />)}
                   {active === i && (
                     <div className={`block-card pointer-events-none absolute bottom-full z-10 mb-1 w-max px-3 py-2 ${i < 2 ? 'left-0' : i > 4 ? 'right-0' : 'left-1/2 -translate-x-1/2'}`} aria-hidden="true">
                       <p className="font-semibold">{dayName(d.date, { weekday: 'long', day: 'numeric', month: 'short' })}</p>
-                      <p className="flex justify-between gap-6"><Key color="var(--chart-2)">Bookings</Key><span className="tabular-nums">{inr(d.bookings)}</span></p>
-                      <p className="flex justify-between gap-6"><Key color="var(--chart-1)">Orders</Key><span className="tabular-nums">{inr(d.orders)}</span></p>
+                      {series.map(([id, name], n) => <p key={id} className="flex justify-between gap-6"><Key color={`var(--chart-${n + 1})`}>{name}</Key><span className="tabular-nums">{inr(d[id])}</span></p>)}
                     </div>
                   )}
                 </li>
@@ -102,7 +103,7 @@ export function BarList({ title, rows, empty }) {
         {rows.map((row) => (
           <li key={row.name}>
             <p className="mb-1 flex justify-between gap-4"><span>{row.name}</span><span className="font-semibold tabular-nums">{inr(row.value)}</span></p>
-            <div className="h-3 rounded-r-[4px]" style={{ width: `${Math.max(1, (row.value / top) * 100)}%`, background: 'var(--chart-1)' }} />
+            <div className="grow-out h-3 rounded-r-[4px]" style={{ width: `${Math.max(1, (row.value / top) * 100)}%`, background: 'var(--chart-1)' }} />
           </li>
         ))}
       </ul>

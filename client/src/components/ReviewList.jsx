@@ -7,9 +7,7 @@ import { useAction, useApi } from '../lib/hooks';
 import AIReviewSummarizer from './AIReviewSummarizer';
 import RatingBreakdown from './RatingBreakdown';
 import SignInGate from './SignInGate';
-import { Button, Field, Notice, Skeleton } from './ui';
-
-const WORDS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
+import { Button, Field, Notice, Skeleton, StarPicker } from './ui';
 
 function ReviewForm({ productId, onDone }) {
   const [rating, setRating] = useState(0);
@@ -29,19 +27,7 @@ function ReviewForm({ productId, onDone }) {
         send.run();
       }}
     >
-      <fieldset>
-        <legend className="mb-1 font-semibold">Your rating</legend>
-        <div className="flex items-center">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <label key={star} className="cursor-pointer rounded-[8px] p-1.5 has-focus-visible:outline-3 has-focus-visible:outline-hue">
-              <input type="radio" name="rating" value={star} checked={rating === star} onChange={() => setRating(star)} className="sr-only" />
-              <Star size={28} className={star <= rating ? 'fill-taxi text-[#c48a00]' : 'text-soft'} aria-hidden="true" />
-              <span className="sr-only">{star} of 5, {WORDS[star]}</span>
-            </label>
-          ))}
-          <span className="ml-2 text-soft" aria-hidden="true">{WORDS[rating]}</span>
-        </div>
-      </fieldset>
+      <StarPicker value={rating} onChange={setRating} />
       <Field label="What was it like?" error={send.fields.comment}>
         {(control) => <textarea {...control} className="input" required minLength={5} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />}
       </Field>
@@ -67,12 +53,12 @@ export default function ReviewList({ product, onChange }) {
           <ReviewForm productId={product._id} onDone={() => { reload(); onChange(); }} />
         </SignInGate>
         {data.reviews.length === 0 && <p className="text-soft">Nobody has reviewed this yet. Yours would be the first.</p>}
-        <ul className="grid gap-5">
+        <ul className="roll grid gap-5">
           {data.reviews.map((review) => (
-            <li key={review._id} className="border-t-[1.5px] pt-4">
+            <li key={review._id} className="border-t pt-4">
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <strong>{review.name}</strong>
-                <span className="inline-flex" role="img" aria-label={`${review.rating} out of 5`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={16} className={star <= review.rating ? 'fill-taxi text-[#c48a00]' : 'text-line'} aria-hidden="true" />)}</span>
+                <span className="inline-flex" role="img" aria-label={`${review.rating} out of 5`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={16} className={star <= review.rating ? 'fill-taxi text-[#a98a45]' : 'text-line'} aria-hidden="true" />)}</span>
                 {review.isVerified && <span className="inline-flex items-center gap-1 font-semibold text-leaf"><BadgeCheck size={17} aria-hidden="true" /> Bought here</span>}
                 <span className="text-soft">{day(review.createdAt)}</span>
               </p>

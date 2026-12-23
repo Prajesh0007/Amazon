@@ -86,8 +86,10 @@ async function endSession(token) {
   if (session) await Session.deleteMany({ family: session.family });
 }
 
+const familyOf = async (token) => (typeof token === 'string' ? (await Session.findOne({ tokenHash: hash(token) }).lean())?.family : undefined);
+
 const endAllSessions = (userId) => Session.deleteMany({ user: userId });
 
 module.exports = {
-  COOKIE, signAccessToken, verifyAccessToken, setRefreshCookie, clearRefreshCookie, startSession, rotateSession, endSession, endAllSessions,
+  COOKIE, signAccessToken, verifyAccessToken, setRefreshCookie, clearRefreshCookie, startSession, rotateSession, endSession, endAllSessions, familyOf,
 };

@@ -10,7 +10,8 @@ const env = require('./config/env');
 const { connectDB } = require('./config/db');
 const Product = require('./models/Product');
 const Business = require('./models/Business');
-const { PRODUCTS, BUSINESSES } = require('./data/catalog');
+const Offer = require('./models/Offer');
+const { PRODUCTS, BUSINESSES, OFFERS } = require('./data/catalog');
 
 const upsertAll = (Model, docs) =>
   Model.bulkWrite(
@@ -18,16 +19,18 @@ const upsertAll = (Model, docs) =>
       updateOne: {
         filter: { _id: new mongoose.Types.ObjectId(_id) },
         // Ratings and stock change through real use, so they are only set the first time.
-        update: { $set: fields, $setOnInsert: { rating, numReviews, ...(stock !== undefined && { stock }) } },
+        update: { $set: fields, $setOnInsert: { ...(rating !== undefined && { rating, numReviews }), ...(stock !== undefined && { stock }) } },
         upsert: true,
       },
     })),
   );
 
 async function seed({ prune = false } = {}) {
-  await Promise.all(Object.values(mongoose.models).map((model) => model.createIndexes()));
+  // Also drops indexes that an earlier version made and this one has replaced.
+  await Promise.all(Object.values(mongoose.models).map((model) => model.syncIndexes()));
   const businesses = await upsertAll(Business, BUSINESSES);
   const products = await upsertAll(Product, PRODUCTS);
+  await upsertAll(Offer, OFFERS);
   let hidden = 0;
   if (prune) {
     const result = await Product.updateMany({ _id: { $nin: PRODUCTS.map((p) => p._id) }, 'seller.id': null, isActive: { $ne: false } }, { $set: { isActive: false } });
