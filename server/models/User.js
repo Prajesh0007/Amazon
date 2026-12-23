@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   password: { type: String, required: true, select: false },
+  emailVerified: { type: Boolean, default: false },
   role: { type: String, enum: ROLES, default: 'user', index: true },
   status: { type: String, enum: ['active', 'suspended'], default: 'active' },
   // Raising this number signs the person out everywhere.
@@ -38,6 +39,7 @@ userSchema.methods.toPublic = function toPublic() {
     _id: this._id,
     name: this.name,
     email: this.email,
+    emailVerified: this.emailVerified,
     role: this.role,
     phone: this.phone || '',
     address: this.usualAddress || null,

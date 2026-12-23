@@ -138,6 +138,11 @@ Set `TEST_MONGO_URI` to use another address. GitHub runs all of this on every pu
 After an update that changes the database, run `npm run seed` with the same connection string.
 `server/.env.example` lists the optional settings.
 
+### Emails
+
+Forgotten passwords, email confirmation and order news need an account at [Resend](https://resend.com) and a domain verified
+there. Set `RESEND_API_KEY` and `MAIL_FROM`, then redeploy. Without them the site works and sends nothing.
+
 `/api/health` shows whether the database is `connected`, `offline` (with the setting and what is wrong with it) or
 `missing` (no address is set for this deployment).
 
@@ -146,7 +151,6 @@ After an update that changes the database, run `npm run seed` with the same conn
 Only a registered pharmacist should approve prescriptions. The site keeps the photo and the decision, and checks nothing
 else about them, so follow your local rules before selling real medicines.
 
-Online payment, password reset by email, and Google or GitHub sign-in need accounts with outside providers, so they
-are left out. Orders are cash on delivery.
+Online payment and Google or GitHub sign-in need accounts with outside providers, so they are left out. Orders are cash on delivery.
 
 Map data © OpenStreetMap contributors. Photos from Unsplash.

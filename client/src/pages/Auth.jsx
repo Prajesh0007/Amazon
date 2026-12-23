@@ -8,7 +8,7 @@ import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import Scene from '../three/Scene';
 
-const LANDING = { admin: '/admin', seller: '/seller', captain: '/captain-dashboard' };
+const LANDING = { admin: '/admin', seller: '/seller', captain: '/captain-dashboard', pharmacist: '/pharmacy-desk' };
 
 /** Only addresses inside this app, so a crafted link cannot send someone elsewhere after signing in. */
 const safePath = (path) => (typeof path === 'string' && /^\/(?!\/)/.test(path) && !/^\/(login|register)/.test(path) ? path : null);
@@ -18,6 +18,7 @@ export default function Auth({ register = false }) {
   const { state } = useLocation();
   const { user, ready } = useAuthStore();
   const demo = useAppStore(isDemo);
+  const canMail = useAppStore((state) => state.health?.email);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [shown, setShown] = useState(false);
   const bind = (name) => ({ value: form[name], onChange: (event) => setForm({ ...form, [name]: event.target.value }) });
@@ -65,6 +66,7 @@ export default function Auth({ register = false }) {
               {register ? 'Already have an account?' : 'New here?'}{' '}
               <Link className="link" to={register ? '/login' : '/register'} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
             </p>
+            {!register && canMail && <p><Link className="link" to="/forgot">Forgot your password?</Link></p>}
           </form>
         )}
       </div>

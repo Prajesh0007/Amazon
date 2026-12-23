@@ -7,6 +7,7 @@ import { Button, Dialog, Field, Notice, PageHead } from '../components/ui';
 import { saveFile } from '../lib/csv';
 import { day, dayAndTime } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
+import useAppStore from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 
 const ROLE_WORDS = { user: 'Customer', seller: 'Seller', captain: 'Captain', admin: 'Admin' };
@@ -115,6 +116,16 @@ function Devices({ children }) {
   );
 }
 
+function ConfirmEmail({ user }) {
+  const canMail = useAppStore((state) => state.health?.email);
+  const send = useAction(async () => {
+    await api.post('/auth/verify/send');
+    toast.success(`Sent to ${user.email}`);
+  });
+  if (!canMail || user.emailVerified) return null;
+  return <Notice><p>Your email is not confirmed yet. Until it is, we cannot send you order news.</p><Button small className="mt-2" busy={send.busy} onClick={send.run}>Send me the link</Button>{send.error && <p className="mt-2">{send.error}</p>}</Notice>;
+}
+
 function YourData() {
   const [leaving, setLeaving] = useState(false);
   const [password, setPassword] = useState('');
@@ -163,6 +174,7 @@ export default function Profile() {
         <AddressBook addresses={user.addresses || []} />
         <Password />
         <div className="grid content-start gap-6">
+          <ConfirmEmail user={user} />
           <Devices>
             <p className="mb-4 text-soft">Lost a phone or used a shared computer? Sign out of every browser, including this one.</p>
             {leave.error && <Notice tone="error" className="mb-3">{leave.error}</Notice>}
