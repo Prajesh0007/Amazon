@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import BuyAgain from '../components/BuyAgain';
 import ProductRow from '../components/ProductRow';
 import RecentlyViewed from '../components/RecentlyViewed';
@@ -7,6 +7,7 @@ import TiltedCard from '../components/reactbits/TiltedCard';
 import { Button } from '../components/ui';
 import { inr, photoAt } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
+import { SERVICES } from '../lib/services';
 import useAppStore from '../store/useAppStore';
 import Scene from '../three/Scene';
 
@@ -63,16 +64,27 @@ const Invite = ({ title, children, action, color }) => {
   );
 };
 
+/** The way into each shop when the browser cannot draw the town. */
+const ShopDoors = () => (
+  <ul className="wrap grid grid-cols-2 gap-3 py-8 sm:grid-cols-4">
+    {SERVICES.map(({ id, name, path, icon: Icon }) => (
+      <li key={id} data-hue={id}>
+        <Link to={path} className="block-card block-lift grid justify-items-start gap-3 p-4 font-display text-xl font-bold"><Icon size={34} className="text-hue" aria-hidden="true" /> {name}</Link>
+      </li>
+    ))}
+  </ul>
+);
+
 export default function Home() {
   useTitle();
   return (
     <>
-      <section className="relative overflow-hidden bg-[#cfe6ee] dark:bg-[#0a1522]">
-        <div className="wrap relative z-10 pt-7 sm:pt-9 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:pt-10">
-          <h1 className="max-w-[12ch] text-[2.7rem] leading-[0.98] sm:text-6xl lg:text-7xl">Seven shops in one small town</h1>
-          <p className="mt-3 max-w-[34ch] text-lg sm:text-xl">Order dinner, fill the fridge, book a room or call a cab. Pick a building to go in.</p>
+      <section className="relative overflow-hidden bg-[#cfe0ea] dark:bg-[#0d1826]">
+        <div className="wrap flex flex-col justify-between gap-x-10 gap-y-3 pt-7 sm:pt-9 lg:flex-row lg:items-end">
+          <h1 className="text-[2.7rem] leading-[0.98] sm:text-6xl lg:text-[4.1rem]">Seven shops in one small town</h1>
+          <p className="max-w-[36ch] text-lg lg:pb-1.5">Order dinner, fill the fridge, book a room or call a cab. Pick a building to go in.</p>
         </div>
-        <Scene scene="town" className="h-[19rem] sm:h-[30rem] lg:h-[min(47rem,82vh)]" />
+        <Scene scene="town" className="h-[19rem] sm:h-[30rem] lg:h-[min(44rem,70vh)]" fallback={<ShopDoors />} />
       </section>
 
       <ProductRow title="Popular in the shopping centre" params={{ serviceType: 'Shopping', bestSeller: 1, limit: 8 }} more={['See all shopping', '/shopping-hub']} />

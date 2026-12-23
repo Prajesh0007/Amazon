@@ -63,7 +63,7 @@ export default function ShopBotChat() {
   return (
     <>
       <button ref={opener} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="shopbot" className="btn btn-primary fixed bottom-4 right-4 z-30">
-        {open ? <X size={20} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />} {open ? 'Close' : 'Ask ShopBot'}
+        {open ? <X size={20} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />} <span className="sr-only sm:not-sr-only">{open ? 'Close' : 'Ask ShopBot'}</span>
       </button>
       {open && (
         <section id="shopbot" aria-label="ShopBot" onKeyDown={(event) => event.key === 'Escape' && close()} className="block-card fixed inset-x-3 bottom-20 z-30 flex h-[min(34rem,calc(100dvh-7rem))] flex-col overflow-hidden sm:left-auto sm:right-4 sm:w-96">

@@ -1,218 +1,255 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { CanvasTexture, SRGBColorSpace, Vector3 } from 'three';
+import { BoxGeometry, CanvasTexture, MeshBasicMaterial, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { SERVICES } from '../lib/services';
-import { Building } from './buildings';
-import { Ball, Box, Cyl, Lamp, PAINT as P, Tree } from './kit';
+import { Contact, Model } from './Model';
+import { once } from './materials';
+import { Outlet } from './outlets';
+import { LampPost, LightPool, Sea, Tree } from './street';
 import { Vehicle } from './vehicles';
 
+/** Where each outlet stands: x, z, and the height its name tag floats at. */
 const PLOTS = {
-  Stay: [-4.5, -1.85],
-  Pharmacy: [-1.5, -1.85],
-  Shopping: [1.5, -1.85],
-  HomeService: [4.5, -1.85],
-  Grocery: [-3.6, 1.75],
-  Food: [0, 1.75],
-  Ride: [3.6, 1.75],
+  Stay: [-4.45, -1.95, 3.42],
+  Pharmacy: [-1.5, -1.9, 2.42],
+  Shopping: [1.5, -1.9, 2.5],
+  HomeService: [4.45, -1.9, 2.3],
+  Grocery: [-3.7, 1.45, 1.62],
+  Food: [0, 1.45, 1.78],
+  Ride: [3.75, 1.4, 1.62],
 };
 
-/** A name board drawn with the site's own heading font. */
-function useBoard(text) {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    document.fonts.load('700 64px "Baloo 2 Variable"').finally(() => alive && setReady(true));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return useMemo(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 144;
-    const pen = canvas.getContext('2d');
-    pen.font = `700 78px ${ready ? '"Baloo 2 Variable", ' : ''}sans-serif`;
-    const width = Math.min(500, pen.measureText(text).width + 84);
-    const left = (512 - width) / 2;
-    pen.fillStyle = '#c48a00';
-    pen.beginPath();
-    pen.roundRect(left, 14, width, 122, 30);
-    pen.fill();
-    pen.fillStyle = '#ffbf1f';
-    pen.beginPath();
-    pen.roundRect(left, 6, width, 116, 30);
-    pen.fill();
-    pen.fillStyle = '#12263a';
-    pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
-    pen.fillText(text, 256, 70);
-    const texture = new CanvasTexture(canvas);
-    texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 4;
-    return texture;
-  }, [text, ready]);
-}
+/* ---------- Name tags ---------- */
 
-function Plot({ service, onOpen, height }) {
+const tag = (text, active) => once(`tag:${text}${active}`, () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 168;
+  const pen = canvas.getContext('2d');
+  pen.font = '700 74px "Baloo 2 Variable", "Mukta", sans-serif';
+  const width = pen.measureText(text).width + 76;
+  const left = (512 - width) / 2;
+  pen.fillStyle = active ? '#ffbf1f' : '#ffffff';
+  pen.strokeStyle = active ? '#c48a00' : '#c6d5dd';
+  pen.lineWidth = 4;
+  pen.beginPath();
+  pen.roundRect(left, 6, width, 114, 26);
+  pen.fill();
+  pen.stroke();
+  pen.beginPath();
+  pen.moveTo(236, 118);
+  pen.lineTo(256, 150);
+  pen.lineTo(276, 118);
+  pen.closePath();
+  pen.fill();
+  pen.fillStyle = '#12263a';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillText(text, 256, 69);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return new SpriteMaterial({ map: texture, transparent: true, depthTest: false, toneMapped: false, fog: false });
+});
+
+const hitBox = () => once('hit-box', () => new BoxGeometry(1, 1, 1));
+const unseen = () => once('unseen', () => new MeshBasicMaterial());
+
+function Plot({ service, onOpen, large }) {
   const [active, setActive] = useState(false);
-  const lift = useRef();
-  const board = useRef();
-  const texture = useBoard(service.name);
-  const [x, z] = PLOTS[service.id];
+  const label = useRef();
+  const [x, z, height] = PLOTS[service.id];
   useEffect(() => () => {
     document.body.style.cursor = '';
   }, []);
-
+  const base = large ? 0.86 : 0.62;
   useFrame((_, dt) => {
-    const k = 1 - Math.exp(-10 * dt);
-    lift.current.position.y += ((active ? 0.28 : 0) - lift.current.position.y) * k;
-    const size = board.current.scale.y + ((active ? 0.72 : 0.58) - board.current.scale.y) * k;
-    board.current.scale.set(size * (512 / 144), size, 1);
+    const size = label.current.scale.y + (base * (active ? 1.18 : 1) - label.current.scale.y) * (1 - Math.exp(-10 * dt));
+    label.current.scale.set(size * (512 / 168), size, 1);
   });
-
   const point = (on) => (event) => {
     event.stopPropagation();
     setActive(on);
     document.body.style.cursor = on ? 'pointer' : '';
   };
-
   return (
     <group position={[x, 0, z]}>
-      <Box s={[2.55, 0.1, 2.25]} p={[0, 0.02, 0.1]} c={P.sand} r={0.05} />
-      <group
-        ref={lift}
-        onPointerOver={onOpen && point(true)}
-        onPointerOut={onOpen && point(false)}
-        onClick={
-          onOpen &&
-          ((event) => {
+      <Contact size={[3.1, 2.3]} at={[0, 0.003, -0.05]} strength={0.45} />
+      <Outlet id={service.id} />
+      <LightPool at={[0, 0.02, 0.86]} size={[2.7, 1.3]} strength={0.55} />
+      <sprite ref={label} material={tag(service.name, active)} position={[0, height, 0.35]} center={[0.5, 0.1]} scale={[base * (512 / 168), base, 1]} renderOrder={5} />
+      {onOpen && (
+        <mesh
+          visible={false}
+          geometry={hitBox()}
+          material={unseen()}
+          position={[0, (height + 0.4) / 2, 0]}
+          scale={[2.5, height + 0.4, 2.1]}
+          onPointerOver={point(true)}
+          onPointerOut={point(false)}
+          onClick={(event) => {
             event.stopPropagation();
             onOpen(service);
-          })
-        }
-      >
-        <group position={[0, 0.07, 0]}><Building id={service.id} active={active} /></group>
-        <sprite ref={board} position={[0, height, 0.3]} scale={[2.06, 0.58, 1]} renderOrder={5}>
-          <spriteMaterial map={texture} transparent depthTest={false} toneMapped={false} />
-        </sprite>
-      </group>
+          }}
+        />
+      )}
     </group>
   );
 }
 
-/** Bandra-Worli Sea Link, seen across the bay. */
-function SeaLink() {
-  const pylons = [-2.6, 2.6];
-  return (
-    <group position={[0, 0, -5.7]}>
-      <Box s={[13.4, 0.1, 0.55]} p={[0, 0.62, 0]} c={P.steel} r={0.03} />
-      {[-6, -4.4, 4.4, 6].map((x) => <Cyl key={x} a={0.1} h={0.75} p={[x, 0.25, 0]} c={P.steel} n={12} />)}
-      {pylons.map((x) => (
-        <group key={x} position={[x, 0, 0]}>
-          {[-1, 1].map((side) => <Box key={side} s={[0.14, 3.5, 0.14]} p={[0, 1.7, side * 0.27]} rotation={[-side * 0.14, 0, 0]} c={P.white} r={0.04} />)}
-          <Box s={[0.18, 0.5, 0.2]} p={[0, 3.35, 0]} c={P.white} r={0.05} />
-          {[-1, 1].flatMap((side) =>
-            [0.55, 1, 1.45, 1.9, 2.35].map((reach, i) => {
-              const top = 3.3 - i * 0.2;
-              const rise = top - 0.66;
-              const length = Math.hypot(reach, rise);
-              return <Cyl key={`${side}${reach}`} a={0.013} h={length} p={[(side * reach) / 2, 0.66 + rise / 2, 0]} rotation={[0, 0, side * Math.atan2(reach, rise)]} c={P.white} n={6} />;
-            }),
-          )}
-        </group>
-      ))}
-    </group>
-  );
-}
+/* ---------- Streets ---------- */
 
-function Boat() {
-  const ref = useRef();
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    ref.current.position.x = Math.sin(t * 0.12) * 5;
-    ref.current.position.y = -0.08 + Math.sin(t * 1.6) * 0.025;
-    ref.current.rotation.z = Math.sin(t * 1.1) * 0.05;
-    ref.current.rotation.y = Math.cos(t * 0.12) > 0 ? 0 : Math.PI;
+const EDGE = { x: 6.25, z: 3.5 };
+const BLOCKS = [
+  [-5.82, 5.82, -3.1, -0.4],
+  [-5.82, 5.82, 0.2, 3.08],
+  [-46, -6.68, -3.1, 3.08],
+  [6.68, 46, -3.1, 3.08],
+  [-46, 46, 3.92, 13],
+  [-46, 46, -4.55, -3.9],
+];
+
+function streets(b) {
+  b.box('asphalt', [92, 0.04, 18], [0, -0.056, 4.45], '#ffffff');
+  BLOCKS.forEach(([x0, x1, z0, z1]) => {
+    const [w, d, cx, cz] = [x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2];
+    b.box('pavers', [w - 0.09, 0.06, d - 0.09], [cx, -0.03, cz], '#d6d0c5');
+    [-1, 1].forEach((side) => {
+      b.box('concrete', [w, 0.062, 0.05], [cx, -0.03, cz + side * (d / 2 - 0.025)], '#c9c6bf');
+      b.box('concrete', [0.05, 0.062, d], [cx + side * (w / 2 - 0.025), -0.03, cz], '#c9c6bf');
+    });
   });
-  return (
-    <group ref={ref} position={[0, -0.08, -4.75]}>
-      <Box s={[0.8, 0.18, 0.34]} p={[0, 0.1, 0]} c={P.brick} r={0.08} />
-      <Cyl a={0.02} h={0.75} p={[0, 0.5, 0]} c={P.wood} n={8} />
-      <Box s={[0.36, 0.48, 0.02]} p={[0.2, 0.55, 0]} c={P.white} r={0.01} />
-    </group>
-  );
+  // Lane lines, stop lines and crossings.
+  const white = '#ecece6';
+  const paint = (w, d, x, z) => b.box('matte', [w, 0.002, d], [x, -0.0345, z], white);
+  for (let x = -44; x < 44; x += 0.62) [EDGE.z, -EDGE.z].forEach((z) => Math.abs(Math.abs(x) - EDGE.x) > 0.7 && paint(0.3, 0.022, x, z));
+  for (let x = -5.4; x < 5.5; x += 0.62) paint(0.3, 0.02, x, -0.1);
+  for (let z = -2.7; z < 2.8; z += 0.62) [-EDGE.x, EDGE.x].forEach((x) => Math.abs(z + 0.1) > 0.45 && paint(0.022, 0.3, x, z));
+  [[-1.9, EDGE.z], [1.9, EDGE.z]].forEach(([x, z]) => {
+    for (let i = 0; i < 8; i += 1) paint(0.34, 0.05, x, z - 0.35 + i * 0.1);
+  });
+  [-5.5, 5.5].forEach((x) => {
+    for (let i = 0; i < 6; i += 1) paint(0.3, 0.05, x, -0.35 + i * 0.1);
+  });
+
+  // Lawns and hedges between the outlets.
+  [[-3, -2.05, 0.42, 1.7], [0, -2.05, 0.42, 1.7], [3, -2.05, 0.42, 1.7], [-1.86, 1.35, 0.9, 1.7], [1.86, 1.35, 0.7, 1.7], [-5.48, 1.4, 0.42, 2.1], [5.5, -2, 0.36, 1.6]].forEach(([x, z, w, d]) => {
+    b.box('grass', [w, 0.03, d], [x, 0.004, z], '#ffffff');
+    [-1, 1].forEach((side) => {
+      b.box('concrete', [w + 0.05, 0.042, 0.025], [x, 0.004, z + side * (d / 2 + 0.0125)], '#c9c6bf');
+      b.box('concrete', [0.025, 0.042, d], [x + side * (w / 2 + 0.0125), 0.004, z], '#c9c6bf');
+    });
+  });
+  // Promenade in the foreground.
+  for (let x = -21; x <= 21; x += 3) {
+    b.box('concrete', [1.9, 0.12, 0.3], [x, 0.06, 4.75], '#bdb9b0', { r: 0.01 });
+    b.box('hedge', [1.8, 0.14, 0.24], [x, 0.18, 4.75], '#ffffff', { r: 0.05 });
+  }
+  // Sea wall and railing.
+  b.box('concrete', [92, 0.5, 0.12], [0, -0.2, -4.6], '#b7b3aa');
+  for (let x = -24; x <= 24; x += 0.5) b.cyl('metal', 0.008, 0.2, [x, 0.13, -4.58], '#cdd3d6', { n: 6 });
+  [0.13, 0.225].forEach((y) => b.cyl('metal', 0.007, 48, [0, y, -4.58], '#cdd3d6', { turn: [0, 0, Math.PI / 2], n: 6 }));
 }
 
-const HALF_X = 6.25;
-const HALF_Z = 3.55;
-const SIDES = [[HALF_X * 2, [1, 0], [-HALF_X, HALF_Z]], [HALF_Z * 2, [0, -1], [HALF_X, HALF_Z]], [HALF_X * 2, [-1, 0], [HALF_X, -HALF_Z]], [HALF_Z * 2, [0, 1], [-HALF_X, -HALF_Z]]];
-const LOOP = SIDES.reduce((sum, [length]) => sum + length, 0);
+/** Ordinary city blocks on both sides, so the view does not end at the last outlet. */
+function neighbours(b) {
+  const paints = ['#e7dcc8', '#d3d8da', '#ead9c4', '#cbbfae', '#dfe0da', '#d9c7b8'];
+  [-1, 1].forEach((side) => {
+    for (let column = 0; column < 7; column += 1) {
+      [-1.75, 0.95].forEach((z, row) => {
+        const [w, d] = [1.7 + b.random() * 0.8, 1.7 + b.random() * 0.5];
+        const h = 1.4 + b.random() * (row ? 1.1 : 2.6) + column * 0.16;
+        const x = side * (8.2 + column * 2.75 + b.random() * 0.4);
+        b.box('flats', [w, h, d], [x, h / 2, z], paints[Math.floor(b.random() * paints.length)]);
+        b.box('concrete', [w + 0.06, 0.05, d + 0.06], [x, h + 0.02, z], '#aaa69d');
+        b.box('concrete', [0.5, 0.26, 0.42], [x - w * 0.2, h + 0.15, z - d * 0.2], '#c9c4b9');
+        b.cyl('satin', 0.13, 0.26, [x + w * 0.22, h + 0.17, z], '#1d2023', { n: 16 });
+        b.box('satin', [w * 0.94, 0.42, 0.05], [x, 0.24, z + d / 2 + 0.01], ['#30434f', '#6d3a2d', '#4e5b3a', '#3a3f45'][Math.floor(b.random() * 4)]);
+      });
+    }
+  });
+}
 
-/** Drives round the ring road, turning smoothly at each corner. */
-function Traffic({ kind, start, pace = 1.15, k = 0.62 }) {
+/** The cable-stayed bridge across the bay. */
+function bridge(b) {
+  const deck = 0.95;
+  b.box('concrete', [60, 0.1, 0.62], [0, deck, 0], '#cfcdc7');
+  [-0.32, 0.32].forEach((z) => b.box('concrete', [60, 0.07, 0.03], [0, deck + 0.08, z], '#e0deda'));
+  for (let x = -29.4; x <= 29.4; x += 0.98) {
+    b.cyl('frame', 0.008, 0.24, [x, deck + 0.2, 0.3], '#8d9498', { n: 5 });
+    b.ball('lamp', 0.028, [x, deck + 0.33, 0.3], '#fff0d0', { n: 6 });
+  }
+  for (let x = -29; x <= 29; x += 2.4) {
+    if (Math.abs(Math.abs(x) - 4.4) > 3.4) b.box('concrete', [0.18, 1.5, 0.42], [x, deck - 0.75, 0], '#c2c0ba');
+  }
+  [-4.4, 4.4].forEach((x) => {
+    [-1, 1].forEach((side) => b.tube('concrete', [[x, -0.5, side * 0.62], [x, deck, side * 0.46], [x, 4.2, side * 0.1], [x, 5.1, side * 0.06]], 0.085, '#e3e1dc', { n: 20, sides: 10 }));
+    b.box('concrete', [0.16, 0.14, 0.9], [x, deck - 0.05, 0], '#d3d1cb');
+    [-1, 1].forEach((way) => [-0.3, 0.3].forEach((z) => {
+      for (let i = 0; i < 15; i += 1) b.tube('metal', [[x, 4.95 - i * 0.1, z * 0.25], [x + way * (3.75 - i * 0.235), deck + 0.05, z]], 0.0075, '#eceff0', { n: 1, sides: 4 });
+    }));
+  });
+}
+
+/* ---------- Traffic ---------- */
+
+/** Cars keep to the left, as they do in India, so the two directions use different lanes. */
+function loopOf(inset, reverse) {
+  const [x, z] = [EDGE.x - inset, EDGE.z - inset];
+  const corners = [[-x, z], [x, z], [x, -z], [-x, -z]];
+  if (reverse) corners.reverse();
+  const sides = corners.map((from, i) => {
+    const to = corners[(i + 1) % 4];
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    return { from, length, way: [(to[0] - from[0]) / length, (to[1] - from[1]) / length] };
+  });
+  return { sides, total: sides.reduce((sum, side) => sum + side.length, 0) };
+}
+const LANES = { inner: loopOf(0.2, false), outer: loopOf(-0.2, true) };
+
+function Traffic({ kind, start, lane = 'inner', pace = 0.95, k = 0.78 }) {
   const ref = useRef();
   const travelled = useRef(start);
   const at = useRef(new Vector3());
   useFrame((_, dt) => {
-    travelled.current = (travelled.current + Math.min(dt, 0.1) * pace) % LOOP;
+    const { sides, total } = LANES[lane];
+    travelled.current = (travelled.current + Math.min(dt, 0.1) * pace) % total;
     let left = travelled.current;
-    let side = 0;
-    while (left > SIDES[side][0]) {
-      left -= SIDES[side][0];
-      side += 1;
+    let i = 0;
+    while (left > sides[i].length) {
+      left -= sides[i].length;
+      i += 1;
     }
-    const [, [dx, dz], [ox, oz]] = SIDES[side];
-    at.current.set(ox + dx * left, 0.08, oz + dz * left);
+    const { from, way } = sides[i];
+    at.current.set(from[0] + way[0] * left, -0.035, from[1] + way[1] * left);
     ref.current.position.copy(at.current);
-    const target = Math.atan2(-dz, dx);
-    let turn = target - ref.current.rotation.y;
-    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    ref.current.rotation.y += turn * (1 - Math.exp(-7 * dt));
+    const goal = Math.atan2(-way[1], way[0]);
+    const turn = Math.atan2(Math.sin(goal - ref.current.rotation.y), Math.cos(goal - ref.current.rotation.y));
+    ref.current.rotation.y += turn * (1 - Math.exp(-5 * dt));
   });
-  return <group ref={ref}><Vehicle kind={kind} k={k} speed={pace * 5} /></group>;
+  return <group ref={ref}><Vehicle kind={kind} scale={k} speed={pace * 14} /></group>;
 }
 
-const Cloud = ({ p, pace }) => {
-  const ref = useRef();
-  useFrame((_, dt) => {
-    ref.current.position.x += dt * pace;
-    if (ref.current.position.x > 9) ref.current.position.x = -9;
-  });
-  return (
-    <group ref={ref} position={p}>
-      <Ball r={0.42} c={P.white} castShadow={false} />
-      <Ball r={0.3} p={[0.45, -0.08, 0]} c={P.white} castShadow={false} />
-      <Ball r={0.28} p={[-0.42, -0.1, 0.05]} c={P.white} castShadow={false} />
-    </group>
-  );
-};
+const TREES = [[-2.98, -1.5], [0.02, -1.55], [3, -1.5], [-2.98, -2.6], [0.02, -2.65], [3, -2.65], [-1.95, 1.75], [-1.72, 0.85], [1.85, 0.85], [-5.48, 0.75], [-5.45, 2.1], [5.5, -2.45], [7.05, 2.6], [-7.05, 2.6], [7.05, -0.4], [-7.05, -0.4], [9.8, 2.75], [-9.8, 2.75], [12.6, 2.75], [-12.6, 2.75], [5.55, -1.35]];
+const LAMPS = [[-1.7, 2.92, 0], [1.72, 2.92, 0], [-5.5, 2.92, 0], [5.5, 2.92, 0], [-3, -0.52, 0], [0, -0.52, 0], [3, -0.52, 0], [-8.6, 2.92, 0], [8.6, 2.92, 0]];
+const SEA = [130, 62];
 
-const BOARD_HEIGHTS = { Stay: 3.35, Pharmacy: 2.95, Shopping: 2.95, HomeService: 2.95, Grocery: 2.15, Food: 2.35, Ride: 2.3 };
-
-export function Town({ onOpen }) {
+export function Town({ onOpen, large }) {
   return (
     <group dispose={null}>
-      <Box s={[14.2, 0.55, 8.7]} p={[0, -0.31, 0.1]} c={P.board} r={0.14} />
-      <Box s={[14.2, 0.4, 2.4]} p={[0, -0.42, -5.3]} c={P.sea} r={0.12} />
-      <Box s={[13.4, 0.05, 7.9]} p={[0, -0.02, 0.02]} c="#a9cf8f" r={0.02} />
-
-      {[-1, 1].map((side) => <Box key={side} s={[13.2, 0.05, 0.82]} p={[0, 0.02, side * HALF_Z]} c={P.road} r={0.02} />)}
-      {[-1, 1].map((side) => <Box key={side} s={[0.82, 0.05, 7.8]} p={[side * HALF_X, 0.021, 0]} c={P.road} r={0.02} />)}
-      <Box s={[12, 0.05, 0.62]} p={[0, 0.019, -0.12]} c={P.road} r={0.02} />
-      {Array.from({ length: 17 }, (_, i) => -5.6 + i * 0.7).flatMap((x) => [-HALF_Z, HALF_Z, -0.12].map((z) => <Box key={`${x}${z}`} s={[0.3, 0.02, 0.05]} p={[x, 0.05, z]} c={P.white} r={0.005} castShadow={false} />))}
-
-      {SERVICES.map((service) => <Plot key={service.id} service={service} onOpen={onOpen} height={BOARD_HEIGHTS[service.id]} />)}
-
-      {[[-5.6, 1.1], [-5.55, 2.5], [-1.8, 2.6], [1.85, 1.1], [1.8, 2.65], [5.6, 2.6], [-3, -2.6], [3, -2.7], [0, -2.8]].map(([x, z], i) => <Tree key={`${x}${z}`} p={[x, 0, z]} k={0.85 + (i % 3) * 0.14} />)}
-      {[[-5.4, 0.35], [-1.85, 0.4], [1.85, 0.4], [5.4, 0.35]].map(([x, z]) => <Lamp key={x} p={[x, 0, z]} />)}
-
+      <Model id="streets" make={streets} />
+      <Model id="neighbours" make={neighbours} />
+      <Sea at={[0, -0.32, -35.6]} size={SEA} />
+      <Model id="bridge" make={bridge} position={[0, -0.3, -11.5]} />
+      {SERVICES.map((service) => <Plot key={service.id} service={service} onOpen={onOpen} large={large} />)}
+      {TREES.map(([x, z], i) => <Tree key={`${x},${z}`} at={[x, 0.01, z]} k={0.88 + (i % 4) * 0.09} turn={i * 1.7} />)}
+      {LAMPS.map(([x, z, turn]) => <LampPost key={`${x},${z}`} at={[x, 0, z]} turn={turn} />)}
       <Traffic kind="Taxi" start={3} />
-      <Traffic kind="Auto" start={17} />
-      <Traffic kind="Mini" start={28} />
-      <SeaLink />
-      <Boat />
-      <Cloud p={[-6, 4.6, -4.6]} pace={0.14} />
-      <Cloud p={[2.5, 5.1, -5]} pace={0.1} />
+      <Traffic kind="Auto" start={18} pace={0.8} />
+      <Traffic kind="Mini" start={29} />
+      <Traffic kind="SUV" start={6} lane="outer" pace={1.05} />
+      <Traffic kind="Taxi" start={21} lane="outer" />
+      <Traffic kind="Bike" start={33} lane="outer" pace={1.2} />
     </group>
   );
 }

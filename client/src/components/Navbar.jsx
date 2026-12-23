@@ -78,8 +78,8 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b-[1.5px] bg-paper">
-      <div className="wrap flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 lg:flex-nowrap lg:gap-x-6">
-        <Link to="/" className="flex items-center gap-2 font-display text-[1.35rem] font-bold leading-none">
+      <div className="wrap flex flex-wrap items-center gap-x-2 gap-y-2 py-2.5 sm:gap-x-3 lg:flex-nowrap lg:gap-x-6">
+        <Link to="/" className="flex items-center gap-2 font-display text-[1.15rem] font-bold leading-none sm:text-[1.35rem]">
           <span className="grid size-9 grid-cols-2 gap-[3px] rounded-[9px] bg-ink p-[7px]" aria-hidden="true">
             <span className="rounded-[2px] bg-taxi" /><span className="rounded-[2px] bg-[#67d0d3]" /><span className="rounded-[2px] bg-[#ff8a73]" /><span className="rounded-[2px] bg-white" />
           </span>
@@ -91,18 +91,18 @@ export default function Navbar() {
         </div>
 
         <nav className="ml-auto flex items-center gap-0.5" aria-label="Your things">
-          <button type="button" onClick={toggleTheme} className="grid size-11 place-items-center rounded-[10px] hover:bg-haze" aria-label={dark ? 'Switch to day' : 'Switch to night'}>
+          <button type="button" onClick={toggleTheme} className="grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11" aria-label={dark ? 'Switch to day' : 'Switch to night'}>
             {dark ? <Sun size={21} aria-hidden="true" /> : <Moon size={21} aria-hidden="true" />}
           </button>
           <Link to="/wishlist" className="hidden size-11 place-items-center rounded-[10px] hover:bg-haze sm:grid" aria-label="Saved items"><Heart size={21} aria-hidden="true" /></Link>
-          <Link to="/cart" className="relative grid size-11 place-items-center rounded-[10px] hover:bg-haze" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
+          <Link to="/cart" className="relative grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
             <ShoppingCart size={21} aria-hidden="true" />
             {count > 0 && <span key={count} className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-[6px] bg-taxi px-1 text-sm font-bold leading-none text-[#12263a]">{count > 99 ? '99+' : count}</span>}
           </Link>
           {user ? (
             <AccountMenu user={user} />
           ) : (
-            ready && !demo && <Link to="/login" state={{ from: location.pathname }} className="btn btn-primary btn-small ml-1.5">Sign in</Link>
+            ready && !demo && <Link to="/login" state={{ from: location.pathname }} className="btn btn-primary btn-small ml-1 sm:ml-1.5">Sign in</Link>
           )}
         </nav>
       </div>

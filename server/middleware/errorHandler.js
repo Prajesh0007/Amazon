@@ -21,7 +21,8 @@ const errorHandler = (err, req, res, next) => {
   if (err.type === 'entity.too.large') return res.status(413).json({ message: 'The request is too large.' });
 
   const status = err.status || 500;
-  if (status >= 500) console.error('[error]', req.method, req.path, err);
+  // 503 is the planned answer while the database is away, and the connection failure is already logged once.
+  if (status >= 500 && status !== 503) console.error('[error]', req.method, req.path, err);
 
   // Unexpected errors can contain hostnames, paths or queries, so they stay in the server log.
   const body = { message: status >= 500 && !err.status ? 'Something went wrong on our side. Try again in a moment.' : err.message };

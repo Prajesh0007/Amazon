@@ -17,14 +17,22 @@ const useCartStore = create(
       const save = () => {
         clearTimeout(timer);
         if (!get().owner) return;
-        timer = setTimeout(() => {
-          api.post('/cart', { items: get().items.map(({ product, qty }) => ({ product: product._id, qty })) }).catch(() => {});
+        set({ unsaved: true });
+        timer = setTimeout(async () => {
+          const { items } = get();
+          try {
+            await api.post('/cart', { items: items.map(({ product, qty }) => ({ product: product._id, qty })) });
+            if (get().items === items) set({ unsaved: false });
+          } catch {
+            // Still marked as unsaved, so the next visit sends it again.
+          }
         }, 600);
       };
 
       return {
         items: [],
         owner: null, // The account this cart belongs to, or null for a visitor.
+        unsaved: false, // True until the account has the latest change.
 
         setQty: (product, qty) => {
           const next = limit(product, qty);
@@ -44,14 +52,18 @@ const useCartStore = create(
         },
         clear: () => {
           clearTimeout(timer);
-          set({ items: [] });
+          set({ items: [], unsaved: false });
         },
 
         /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
         attach: async (userId) => {
-          const local = get().owner === userId ? [] : get().items;
+          const returning = get().owner === userId;
+          // The page was closed or reloaded before the last change was sent: this device has the newer cart.
+          if (returning && get().unsaved) return save();
           try {
             const { data } = await api.get('/cart');
+            if (returning && get().unsaved) return undefined; // Changed while waiting, and already on its way.
+            const local = returning ? [] : get().items;
             const merged = new Map(data.items.map((item) => [item.product._id, { product: snapshot(item.product), qty: item.qty }]));
             local.forEach((item) => {
               const saved = merged.get(item.product._id);
@@ -62,15 +74,16 @@ const useCartStore = create(
           } catch {
             set({ owner: userId });
           }
+          return undefined;
         },
         /** Runs after sign-out, so the next person on this device does not see the cart. */
         detach: () => {
           clearTimeout(timer);
-          set({ items: [], owner: null });
+          set({ items: [], owner: null, unsaved: false });
         },
       };
     },
-    { name: 'cart', version: 2, partialize: ({ items, owner }) => ({ items, owner }), migrate: () => ({ items: [], owner: null }) },
+    { name: 'cart', version: 2, partialize: ({ items, owner, unsaved }) => ({ items, owner, unsaved }), migrate: () => ({ items: [], owner: null }) },
   ),
 );
 

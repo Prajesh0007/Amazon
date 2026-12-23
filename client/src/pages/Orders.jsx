@@ -13,7 +13,7 @@ const OrderRow = ({ order }) => (
       <p className="text-soft">{day(order.createdAt)}</p>
     </div>
     <div className="mt-3 flex items-center gap-4">
-      <div className="flex -space-x-4">{order.orderItems.slice(0, 4).map((line) => <Photo key={line.product} src={photoAt(line.image, 140)} className="size-16 rounded-[10px] border-2 border-paper" />)}</div>
+      <div className={`flex flex-none -space-x-4 ${order.orderItems.length > 2 ? 'max-sm:pr-4' : ''}`}>{order.orderItems.slice(0, 4).map((line, i) => <Photo key={line.product} src={photoAt(line.image, 140)} className={`size-14 flex-none rounded-[10px] border-2 border-paper sm:size-16 ${i > 1 ? 'hidden sm:block' : ''}`} />)}</div>
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-xl"><Link to={`/orders/${order._id}`} className="after:absolute after:inset-0">{order.orderItems[0].name}</Link></h2>
         <p className="text-soft">{order.orderItems.length > 1 ? `and ${plural(order.orderItems.length - 1, 'other item')}` : plural(order.orderItems[0].qty, 'piece')}</p>

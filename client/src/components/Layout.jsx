@@ -1,8 +1,9 @@
 import { Suspense } from 'react';
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import Navbar from './Navbar';
+import PageBoundary from './PageBoundary';
 import ServiceHubHeader from './ServiceHubHeader';
 import ShopBotChat from './ShopBotChat';
 import { Loading } from './ui';
@@ -18,6 +19,7 @@ const FooterList = ({ title, links }) => (
 
 export default function Layout() {
   const demo = useAppStore(isDemo);
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-24 focus:translate-y-0">Skip to the page</a>
@@ -29,9 +31,11 @@ export default function Layout() {
       <Navbar />
       <ServiceHubHeader />
       <main id="main" tabIndex={-1} className="flex-1 outline-none">
-        <Suspense fallback={<Loading />}>
-          <Outlet />
-        </Suspense>
+        <PageBoundary key={pathname}>
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
+        </PageBoundary>
       </main>
       <footer className="mt-16 border-t-[1.5px] bg-paper">
         <div className="wrap grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">

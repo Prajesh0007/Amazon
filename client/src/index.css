@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Toy-town Mumbai. Everything you can press is a painted wooden block: flat colour, a solid
+ * A small Mumbai street. Everything you can press is a solid block: flat colour, a solid
  * lower edge, and it goes down when pressed. No soft grey shadows, no gradients.
  */
 :root {
@@ -73,6 +73,10 @@
 }
 
 @layer base {
+  /* Browsers stop fieldsets from shrinking, which pushes long rows out of dialogs. */
+  fieldset { min-width: 0; }
+  /* Lets long names shorten inside a grid instead of making the page wider than the phone. */
+  :where(.grid) > * { min-width: 0; }
   * { border-color: var(--line); }
   html { scroll-behavior: smooth; }
   body {
@@ -180,7 +184,8 @@
   .scroll-row::-webkit-scrollbar { display: none; }
   .scroll-row > * { flex: none; }
 
-  .grid-cards { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
+  .grid-cards { display: grid; gap: 0.7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (width >= 40rem) { .grid-cards { gap: 1.1rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); } }
   .prose-width { max-width: 68ch; }
 }
 

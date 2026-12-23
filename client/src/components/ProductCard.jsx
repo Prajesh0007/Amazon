@@ -34,7 +34,7 @@ export default function ProductCard({ product, compact = false }) {
     <article data-hue={serviceType} className="block-card block-lift relative flex flex-col overflow-hidden">
       <Link to={`/product/${_id}`} className="flex flex-1 flex-col focus-visible:outline-offset-[-3px]">
         <Photo src={photoAt(images?.[0], compact ? 360 : 520)} className={`w-full ${compact ? 'aspect-[5/3]' : 'aspect-[4/3]'}`} />
-        <div className="flex flex-1 flex-col gap-1 px-4 pt-3">
+        <div className="flex flex-1 flex-col gap-1 px-3 pt-3 sm:px-4">
           <h3 className="flex items-start gap-2 text-lg leading-snug">
             {food && <span className="mt-1"><VegMark veg={isVeg} /></span>}
             {name}
@@ -44,7 +44,7 @@ export default function ProductCard({ product, compact = false }) {
         </div>
       </Link>
       <SaveButton product={product} className="absolute right-2.5 top-2.5" />
-      <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2">
+      <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-3 pb-3 pt-2 sm:px-4">
         <p className="font-display text-xl font-bold tabular-nums">
           {inr(price)}
           {UNIT[serviceType] && <span className="ml-1 font-sans text-base font-normal text-soft">{UNIT[serviceType]}</span>}
