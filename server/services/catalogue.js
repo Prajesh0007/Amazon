@@ -1,5 +1,6 @@
 const Product = require('../models/Product');
 const Business = require('../models/Business');
+const User = require('../models/User');
 const StayNight = require('../models/StayNight');
 const { nightsBetween, nightList, isDeal, priced } = require('./pricing');
 const { isConnected } = require('../config/db');
@@ -99,7 +100,17 @@ async function listProducts(q) {
   return { products: products.map(priced), page, pages: Math.max(1, Math.ceil(total / limit)), total, demo: !isConnected() };
 }
 
-const findProduct = async (id) => priced(isConnected() ? await Product.findOne({ _id: id, isActive: true }).lean() : PRODUCTS.find((p) => p._id === id) || null);
+/** One item, with the name of whoever sells it: a person, or one of the town's own shops. */
+async function findProduct(id) {
+  if (!isConnected()) {
+    const found = PRODUCTS.find((p) => p._id === id);
+    return found ? { ...priced(found), seller: { name: BUSINESSES.find((b) => b._id === found.business)?.name } } : null;
+  }
+  const found = await Product.findOne({ _id: id, isActive: true }).lean();
+  if (!found) return null;
+  const from = found.seller ? await User.findById(found.seller).select('name').lean() : await Business.findById(found.business).select('name').lean();
+  return { ...priced(found), seller: { id: found.seller, name: from?.name } };
+}
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
 async function facets(serviceType) {

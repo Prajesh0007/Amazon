@@ -11,6 +11,8 @@ const { isDeal, priced, minutesIn } = require('../services/pricing');
 before(start);
 after(stop);
 
+const PointsEntry = require('../models/PointsEntry');
+
 const line = (p, qty = 1, choice) => ({ product: String(p._id), qty, choice });
 const pointsOf = async (who) => (await User.findById(who.id)).points;
 const deliver = async (admin, id) => {
@@ -38,7 +40,7 @@ test('today\'s deals cost the same everywhere, and sellers are left alone', asyn
   }
   const deal = products.find((p) => !p.choices);
   if (deal) assert.equal((await user.post('/api/orders/quote', { items: [line(deal)] })).body.itemsPrice, deal.price);
-  const own = { _id: products[0]._id, serviceType: 'Shopping', price: 100, seller: { id: user.id } };
+  const own = { _id: products[0]._id, serviceType: 'Shopping', price: 100, seller: user.id };
   assert.equal(isDeal(own), false);
   assert.equal(priced(own).price, 100);
 });
@@ -65,6 +67,9 @@ test('points are earned on delivery, spent once, and given back', async () => {
   await user.post(`/api/orders/${first._id}/return`, { reason: 'It does not fit.' });
   await admin.patch(`/api/orders/${first._id}/return`, { accept: true });
   assert.equal(await pointsOf(user), 0, 'a returned order takes its points back');
+  const entries = await PointsEntry.find({ user: user.id }).lean();
+  assert.equal(entries.reduce((sum, entry) => sum + entry.amount, 0), 0, 'the history adds up to the balance');
+  assert.deepEqual([...new Set(entries.map((entry) => entry.reason))].sort(), ['earned', 'returned', 'spent']);
 
   await User.updateOne({ _id: user.id }, { points: 1_000_000 });
   const capped = (await user.post('/api/orders/quote', { items: [line(item)], usePoints: true })).body;
@@ -238,7 +243,7 @@ test('people can take their data with them and leave', async () => {
 test('a new database sets itself up', async () => {
   const env = require('../config/env');
   const Setting = require('../models/Setting');
-  assert.equal(await Setting.countDocuments(), 0, 'a secret from the settings is never copied to the database');
+  assert.equal(await Setting.countDocuments({ _id: 'jwt' }), 0, 'a secret from the settings is never copied to the database');
   assert.ok(env.jwtSecret.length >= 32);
   assert.ok((await Product.countDocuments()) > 90);
 });

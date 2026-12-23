@@ -9,7 +9,7 @@ const IST = 5.5 * 3_600_000;
 const dayNumber = () => Math.floor((Date.now() + IST) / 86_400_000);
 const DEAL_SHOPS = ['Shopping', 'Grocery'];
 /** Every day at midnight a different handful of the town's own items is 15% off. Sellers' items are left alone. */
-const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType) && !seller?.id && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
+const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType) && !seller && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
 /** The product as it is sold right now. */
 const priced = (product) => (product && isDeal(product) ? { ...product, was: product.price, price: Math.round(product.price * 0.85), dealEnds: new Date((dayNumber() + 1) * 86_400_000 - IST) } : product);
 

@@ -9,7 +9,7 @@ const { validate, z, objectId, text, idParam } = require('../middleware/validate
 const { protect } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter } = require('../middleware/security');
 const crypto = require('crypto');
-const User = require('../models/User');
+const Captain = require('../models/Captain');
 const { notify } = require('../services/notices');
 
 const router = express.Router();
@@ -160,16 +160,21 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
 const present = (booking) => {
   const result = booking.toObject ? booking.toObject() : booking;
   if (result.bookingType === 'Stay' && result.status === 'Confirmed' && result.dates?.checkOut < new Date()) result.status = 'Completed';
+  if (result.captain?.name) {
+    const { desk, ...captain } = result.captain;
+    result.captain = { ...captain, rating: desk?.rating || 0, numRatings: desk?.numRatings || 0 };
+  }
   return result;
 };
+const withCaptain = { path: 'captain', select: 'name phone', populate: { path: 'desk', select: 'user rating numRatings' } };
 
 router.get('/', async (req, res) => {
-  const bookings = await Booking.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).populate('captain', 'name phone rating numRatings').lean();
+  const bookings = await Booking.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).populate(withCaptain).lean();
   res.json(bookings.map(present));
 });
 
 router.get('/:id', validate({ params: idParam }), async (req, res) => {
-  const booking = await Booking.findOne({ _id: req.valid.params.id, user: req.user._id }).populate('captain', 'name phone rating numRatings').lean();
+  const booking = await Booking.findOne({ _id: req.valid.params.id, user: req.user._id }).populate(withCaptain).lean();
   if (!booking) throw new AppError(404, 'We could not find that booking.');
   res.json(present(booking));
 });
@@ -211,7 +216,7 @@ router.post('/:id/rating', validate({ params: idParam, body: z.object({ stars: z
   const booking = await Booking.findOneAndUpdate({ _id: req.valid.params.id, user: req.user._id, status: 'Completed', captain: { $ne: null }, rating: null }, { $set: { rating: req.valid.body.stars } }, { returnDocument: 'after' });
   if (!booking) throw new AppError(409, 'You can rate a finished ride or visit once.');
   const [all] = await Booking.aggregate([{ $match: { captain: booking.captain, rating: { $ne: null } } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);
-  await User.updateOne({ _id: booking.captain }, { $set: { rating: Math.round(all.average * 10) / 10, numRatings: all.count } });
+  await Captain.updateOne({ user: booking.captain }, { $set: { rating: Math.round(all.average * 10) / 10, numRatings: all.count } }, { upsert: true });
   res.json(booking);
 });
 

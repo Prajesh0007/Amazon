@@ -57,7 +57,7 @@ const person = async (role = 'user', extra = {}) => {
 };
 
 /** An ordinary item from the sample catalogue: no sizes, no prescription, not today's deal, not a test seller's. */
-const product = async (serviceType, where = {}) => (await Product.find({ serviceType, isActive: true, 'seller.id': null, choices: null, needsPrescription: null, stock: { $gt: 0 }, ...where }).lean()).find((item) => !isDeal(item));
+const product = async (serviceType, where = {}) => (await Product.find({ serviceType, isActive: true, seller: null, choices: null, needsPrescription: null, stock: { $gt: 0 }, ...where }).lean()).find((item) => !isDeal(item));
 
 const ADDRESS = { address: '12 Hill Road', city: 'Mumbai', postalCode: '400050', country: 'India' };
 const orderBody = (items, extra = {}) => ({ items, shippingAddress: ADDRESS, paymentMethod: 'Cash on delivery', idempotencyKey: crypto.randomUUID(), ...extra });

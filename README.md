@@ -76,6 +76,25 @@ The bell shows what changed with your orders, bookings and questions.
 - Roles are `user`, `seller`, `captain` and `admin`. The API checks them on every request; the website only hides links.
 - Admin actions are written to a history that the admin desk shows.
 
+### The database
+
+Everything is in the MongoDB database named `town`. Each fact is kept in one place, and records point to each other by id.
+
+| Records | Kept in |
+|---|---|
+| People, and what only some of them have | `users`, `captains`, `saveditems`, `shoppinglists`, `pointsentries`, `sessions` |
+| Things for sale | `products`, `businesses`, `offers`, `stockalerts`, `staynights` |
+| Buying and booking | `carts`, `orders`, `bookings` |
+| Health | `prescriptions`, `doses`, `refills` |
+| Talking and running the site | `reviews`, `questions`, `tickets`, `notices`, `roleapplications`, `auditlogs`, `settings`, `ratehits` |
+
+A few things are repeated on purpose. An order keeps the name and price of what was bought, so an old receipt never
+changes. A rating average and a points balance are kept next to the thing they describe, so pages stay quick; both can be
+worked out again from `reviews`, `bookings` and `pointsentries`. Addresses stay inside the person, because there are at
+most six and they are always read together.
+
+`server/migrate.js` moves records from the earlier design. It runs once, by itself, when the site connects.
+
 ### Rules the server keeps
 
 - Prices, tax and delivery are worked out on the server. The browser sends only product ids and quantities.

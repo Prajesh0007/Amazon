@@ -15,7 +15,7 @@ const router = express.Router();
 router.use(protect, requireRole('seller'));
 
 const SOLD = { $nin: ['Cancelled', 'Returned'] };
-const mine = (req) => ({ 'seller.id': req.user._id, isActive: true });
+const mine = (req) => ({ seller: req.user._id, isActive: true });
 
 router.get('/summary', async (req, res) => {
   const [listings, soldOut, week, [sales]] = await Promise.all([
@@ -39,7 +39,7 @@ router.get('/summary', async (req, res) => {
 
 /** Who is coming to this host's places, soonest first. */
 router.get('/bookings', async (req, res) => {
-  const stays = await Product.find({ 'seller.id': req.user._id, serviceType: 'Stay' }).distinct('_id');
+  const stays = await Product.find({ seller: req.user._id, serviceType: 'Stay' }).distinct('_id');
   const bookings = await Booking.find({ service: { $in: stays }, 'dates.checkOut': { $gte: new Date() } }).sort({ 'dates.checkIn': 1 }).limit(100).populate('user', 'name phone').lean();
   res.json(bookings.map(({ _id, serviceName, status, dates, nights, guests, totalPrice, user }) => ({ _id, serviceName, status, dates, nights, guests, totalPrice, guest: user?.name, phone: user?.phone })));
 });
@@ -54,7 +54,7 @@ router.get('/products', async (req, res) => res.json(await Product.find(mine(req
 router.post('/products', writeLimiter, validate({ body: productBody }), async (req, res) => {
   const { serviceType, place, maxGuests } = req.valid.body;
   if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
-  const product = await Product.create({ ...req.valid.body, manufacturer: req.valid.body.brand || req.user.name, seller: { name: req.user.name, id: req.user._id } });
+  const product = await Product.create({ ...req.valid.body, seller: req.user._id });
   res.status(201).json(product);
 });
 

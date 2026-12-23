@@ -13,11 +13,7 @@ const productSchema = new mongoose.Schema({
   stock: { type: Number, default: 0, min: 0 }, // For stays this is the number of identical rooms.
   rating: { type: Number, default: 0, min: 0, max: 5 },
   numReviews: { type: Number, default: 0, min: 0 },
-  manufacturer: { type: String, default: 'Unknown' },
-  seller: {
-    name: { type: String, default: 'Amazon Clone' },
-    id: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  },
+  seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Empty for what the town's own shops sell.
   business: { type: mongoose.Schema.Types.ObjectId, ref: 'Business' },
   aiSummary: {
     type: new mongoose.Schema({ summary: String, pros: [String], cons: [String], reviewCount: Number }, { _id: false }),
@@ -28,8 +24,6 @@ const productSchema = new mongoose.Schema({
   // Sizes, colours, spice: [{ name: 'Size', values: ['Regular', 'Large'], add: [0, 120] }]. They share one stock count.
   choices: { type: [{ _id: false, name: String, values: [String], add: { type: [Number], default: undefined } }], default: undefined },
   needsPrescription: { type: Boolean },
-  // People to tell when it is back in stock. Never part of a public answer.
-  waiting: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined, select: false },
   isActive: { type: Boolean, default: true }, // Removed listings are hidden, so old orders still link to them.
   isBestSeller: { type: Boolean, default: false },
   timeToDeliver: { type: String, default: '2 to 4 days' },
@@ -49,7 +43,7 @@ const productSchema = new mongoose.Schema({
 productSchema.index({ serviceType: 1, isActive: 1, category: 1, price: 1 });
 productSchema.index({ serviceType: 1, isActive: 1, rating: -1 });
 productSchema.index({ isActive: 1, createdAt: -1 });
-productSchema.index({ 'seller.id': 1, createdAt: -1 });
+productSchema.index({ seller: 1, createdAt: -1 });
 productSchema.index({ business: 1 });
 
 module.exports = mongoose.model('Product', productSchema);

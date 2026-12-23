@@ -33,7 +33,7 @@ async function seed({ prune = false } = {}) {
   await upsertAll(Offer, OFFERS);
   let hidden = 0;
   if (prune) {
-    const result = await Product.updateMany({ _id: { $nin: PRODUCTS.map((p) => p._id) }, 'seller.id': null, isActive: { $ne: false } }, { $set: { isActive: false } });
+    const result = await Product.updateMany({ _id: { $nin: PRODUCTS.map((p) => p._id) }, seller: null, isActive: { $ne: false } }, { $set: { isActive: false } });
     hidden = result.modifiedCount;
   }
   return { businesses: businesses.upsertedCount, productsAdded: products.upsertedCount, productsUpdated: products.modifiedCount, hidden };

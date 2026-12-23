@@ -1,5 +1,6 @@
 const express = require('express');
 const User = require('../models/User');
+const Captain = require('../models/Captain');
 const Order = require('../models/Order');
 const Booking = require('../models/Booking');
 const Product = require('../models/Product');
@@ -78,9 +79,9 @@ router.patch(
     const before = `${user.role}, ${user.status}`;
     const wasCaptain = user.role === 'captain';
     Object.assign(user, req.valid.body);
-    if (user.role !== 'captain') user.onDuty = false;
     user.tokenVersion += 1; // The change applies at once, on every device.
     await user.save();
+    if (user.role !== 'captain') await Captain.updateOne({ user: user._id }, { $set: { onDuty: false } });
     if (user.status === 'suspended') await endAllSessions(user._id);
     if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
     await audit(req, 'user.update', user.email, `${before} to ${user.role}, ${user.status}`);

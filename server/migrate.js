@@ -1,0 +1,51 @@
+/**
+ * Moves records written before the database was split up into their new places. Runs once, by itself, when the site
+ * connects. Every step only adds what is missing and removes the old copy last, so it is safe to run twice or be cut off.
+ */
+const mongoose = require('mongoose');
+const Captain = require('./models/Captain');
+const SavedItem = require('./models/SavedItem');
+const ShoppingList = require('./models/ShoppingList');
+const StockAlert = require('./models/StockAlert');
+const PointsEntry = require('./models/PointsEntry');
+const Product = require('./models/Product');
+
+const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
+const addOnce = (filter, fields) => ({ updateOne: { filter, update: { $setOnInsert: { ...fields, ...stamp() } }, upsert: true, timestamps: false } });
+const save = (Model, steps) => (steps.length ? Model.bulkWrite(steps, { ordered: false }) : null);
+
+async function moveUser(users, user) {
+  const { _id } = user;
+  if (user.role === 'captain' || user.numRatings > 0) await save(Captain, [addOnce({ user: _id }, { onDuty: Boolean(user.onDuty), rating: user.rating || 0, numRatings: user.numRatings || 0 })]);
+  await save(SavedItem, (user.wishlist || []).filter((item) => item.product).map(({ product, list = 'General', price }) => addOnce({ user: _id, product }, { list, price })));
+  await save(ShoppingList, (user.lists || []).map((list) => addOnce({ _id: list._id }, { user: _id, name: list.name, items: list.items || [] })));
+  if (user.points > 0 && !(await PointsEntry.exists({ user: _id }))) await PointsEntry.create({ user: _id, amount: user.points, reason: 'opening' });
+  if (user.address?.address) {
+    const usual = { _id: new mongoose.Types.ObjectId(), label: 'Usual', ...user.address, isDefault: true };
+    await users.updateOne({ _id, 'addresses.isDefault': { $ne: true } }, { $push: { addresses: { $each: [usual], $position: 0 } } });
+  }
+  await users.updateOne({ _id }, { $unset: { address: 1, wishlist: 1, lists: 1, onDuty: 1, rating: 1, numRatings: 1 } });
+}
+
+async function migrate() {
+  // The unique indexes come first: they are what makes a second run add nothing. This also drops the one on the old seller field.
+  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product].map((Model) => Model.syncIndexes()));
+  const [users, products, reviews] = ['users', 'products', 'reviews'].map((name) => mongoose.connection.collection(name));
+  let moved = 0;
+  for await (const user of users.find({ $or: ['address', 'wishlist', 'lists', 'onDuty', 'rating', 'numRatings'].map((field) => ({ [field]: { $exists: true } })) })) {
+    await moveUser(users, user);
+    moved += 1;
+  }
+  for await (const { _id, waiting } of products.find({ waiting: { $exists: true } }, { projection: { waiting: 1 } })) {
+    await save(StockAlert, (waiting || []).map((user) => addOnce({ product: _id, user }, {})));
+    await products.updateOne({ _id }, { $unset: { waiting: 1 } });
+  }
+  // "seller" was a name and an id. Now it is only the id, and items the town sells itself have none.
+  await products.updateMany({ 'seller.id': { $type: 'objectId' } }, [{ $set: { seller: '$seller.id' } }]);
+  await products.updateMany({ seller: { $type: 'object' } }, { $unset: { seller: 1 } });
+  await products.updateMany({ manufacturer: { $exists: true } }, { $unset: { manufacturer: 1 } });
+  await reviews.updateMany({ name: { $exists: true } }, { $unset: { name: 1 } });
+  return { people: moved };
+}
+
+module.exports = migrate;
