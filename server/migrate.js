@@ -9,6 +9,8 @@ const ShoppingList = require('./models/ShoppingList');
 const StockAlert = require('./models/StockAlert');
 const PointsEntry = require('./models/PointsEntry');
 const Product = require('./models/Product');
+const Booking = require('./models/Booking');
+const StayNight = require('./models/StayNight');
 
 const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
 const addOnce = (filter, fields) => ({ updateOne: { filter, update: { $setOnInsert: { ...fields, ...stamp() } }, upsert: true, timestamps: false } });
@@ -29,7 +31,7 @@ async function moveUser(users, user) {
 
 async function migrate() {
   // The unique indexes come first: they are what makes a second run add nothing. This also drops the one on the old seller field.
-  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product].map((Model) => Model.syncIndexes()));
+  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product, Booking, StayNight].map((Model) => Model.syncIndexes()));
   const [users, products, reviews] = ['users', 'products', 'reviews'].map((name) => mongoose.connection.collection(name));
   let moved = 0;
   for await (const user of users.find({ $or: ['address', 'wishlist', 'lists', 'onDuty', 'rating', 'numRatings'].map((field) => ({ [field]: { $exists: true } })) })) {
@@ -45,6 +47,14 @@ async function migrate() {
   await products.updateMany({ seller: { $type: 'object' } }, { $unset: { seller: 1 } });
   await products.updateMany({ manufacturer: { $exists: true } }, { $unset: { manufacturer: 1 } });
   await reviews.updateMany({ name: { $exists: true } }, { $unset: { name: 1 } });
+  // Medicines from sellers skipped the prescription rule. Only the town's own pharmacy sells them now.
+  await products.updateMany({ serviceType: 'Pharmacy', seller: { $type: 'objectId' } }, { $set: { isActive: false } });
+  const planned = mongoose.connection.collection('bookings');
+  for await (const { _id, scheduledFor } of planned.find({ scheduledFor: { $type: 'date' }, hours: { $exists: false } }, { projection: { scheduledFor: 1 } })) {
+    // Two jobs a captain already holds for the same hour both stay. Only new clashes are refused.
+    await planned.updateOne({ _id }, { $set: { hours: Booking.hoursOf(scheduledFor) } }).catch((error) => { if (error.code !== 11000) throw error; });
+  }
+  await mongoose.connection.collection('staynights').updateMany({ endsAt: { $exists: false } }, [{ $set: { endsAt: { $dateFromString: { dateString: '$night' } } } }]);
   return { people: moved };
 }
 

@@ -132,6 +132,18 @@ test('a profile update cannot change the role or email', async () => {
   assert.equal(res.body.user.email, user.email);
 });
 
+test('ADMIN_EMAIL makes the first admin only', async () => {
+  const env = require('../config/env');
+  const signIn = async (who) => (await request(app).post('/api/auth/login').set('X-Forwarded-For', who.ip).send({ email: who.email, password: PASSWORD })).body.user.role;
+  await User.updateMany({ role: 'admin' }, { role: 'user' });
+  const [owner, next] = [await person(), await person()];
+  env.adminEmail = owner.email;
+  assert.equal(await signIn(owner), 'admin');
+  env.adminEmail = next.email;
+  assert.equal(await signIn(next), 'user', 'there is an admin already');
+  env.adminEmail = '';
+});
+
 test('the wishlist keeps real products and drops duplicates and unknown ids', async () => {
   const user = await person();
   const { body } = await request(app).get('/api/products?limit=2');

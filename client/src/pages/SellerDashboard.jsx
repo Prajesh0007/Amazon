@@ -15,7 +15,6 @@ const CATEGORIES = {
   Shopping: ['Electronics', 'Computing', 'Smart Home', 'Fashion', 'Sports'],
   Food: ['Burger', 'Pizza', 'Sushi', 'Indian', 'Italian', 'Mexican', 'Salads', 'Drinks', 'Desserts'],
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
-  Pharmacy: ['Medicine', 'Wellness', 'Personal Care', 'Devices'],
 };
 const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: '', choices: '', place: '', maxGuests: '', amenities: '', hasAC: false };
 /** "Size: Medium, Large +160" on each line, and back. */
@@ -34,10 +33,12 @@ function ListingForm({ product, onClose, onSaved }) {
   const bind = (name) => ({ value: form[name] ?? '', onChange: (event) => setForm({ ...form, [name]: event.target.value }), error: save.fields[name] });
   const save = useAction(async () => {
     const body = {
-      name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), stock: Number(form.stock), description: form.description,
+      name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), description: form.description,
       images: form.images.split(/\s+/).filter(Boolean), brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
       ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
     };
+    // Left out when unchanged, so saving a new description cannot bring back stock sold in the meantime.
+    if (!product || Number(form.stock) !== product.stock) Object.assign(body, { stock: Number(form.stock), stockWas: product?.stock });
     if (product) await api.put(`/seller/products/${product._id}`, body);
     else await api.post('/seller/products', body);
     toast.success(product ? 'Listing saved' : 'Listing published');

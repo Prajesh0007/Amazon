@@ -29,6 +29,7 @@ const bookingSchema = new mongoose.Schema({
   prefer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Offered to this captain first.
   // A home visit, or a ride booked for later
   scheduledFor: { type: Date },
+  hours: { type: [Number], default: undefined }, // The two hours, counted since 1970, that a planned job keeps its captain busy.
   problem: { type: String, maxlength: 300 },
   address: { type: String },
   totalPrice: { type: Number, required: true, min: 0 },
@@ -43,6 +44,12 @@ bookingSchema.index({ captain: 1, status: 1, createdAt: -1 });
 // One ride at a time per passenger and per captain, even if two requests arrive together. Rides for later do not count.
 bookingSchema.index({ user: 1 }, { name: 'one_ride_now', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } } });
 bookingSchema.index({ captain: 1 }, { name: 'one_ride_now_per_captain', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
+// Planned jobs less than two hours apart share an hour, so one captain cannot hold both.
+bookingSchema.index({ captain: 1, hours: 1 }, { name: 'one_job_an_hour', unique: true, partialFilterExpression: { hours: { $exists: true }, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
+
+const hourOf = (time) => Math.floor(time / 3_600_000);
 
 module.exports = mongoose.model('Booking', bookingSchema);
+module.exports.hourOf = hourOf;
+module.exports.hoursOf = (time) => [hourOf(time), hourOf(time) + 1];
 module.exports.CAPTAIN_FLOW = CAPTAIN_FLOW;

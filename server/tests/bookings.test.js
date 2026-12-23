@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { app, request, start, stop, person, product } = require('./helpers');
+const { app, request, start, stop, person, product, PASSWORD } = require('./helpers');
 const Product = require('../models/Product');
 const StayNight = require('../models/StayNight');
 const Booking = require('../models/Booking');
@@ -169,6 +169,32 @@ test('when a captain is suspended, their customer is not left stuck', async () =
   assert.equal(ride.status, 'Pending');
   assert.equal(ride.captain, undefined);
   assert.equal((await rider.post(`/api/bookings/${body._id}/cancel`)).status, 200);
+});
+
+test('a captain cannot hold two visits less than two hours apart, even with two quick taps', async () => {
+  const [captain, user] = [await person('captain'), await person()];
+  await captain.put('/api/captain/duty', { onDuty: true });
+  const service = String((await product('HomeService'))._id);
+  const at = async (hours) => (await user.post('/api/bookings/home-service', { service, scheduledFor: new Date(Date.parse(noonInIndia(9)) + hours * 3_600_000).toISOString(), address: '4 Carter Road, Bandra' })).body._id;
+  const [noon, same, one, two] = [await at(0), await at(0), await at(1), await at(2)];
+  const accept = (id) => captain.post(`/api/captain/jobs/${id}/accept`);
+  assert.deepEqual((await Promise.all([accept(noon), accept(same)])).map((r) => r.status).sort(), [200, 409]);
+  const refused = await accept(one);
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.message, /within two hours/);
+  assert.equal((await accept(two)).status, 200);
+  const held = String((await Booking.findOne({ captain: captain.id, _id: { $in: [noon, same] } }))._id);
+  await user.post(`/api/bookings/${held}/cancel`);
+  assert.match((await captain.get('/api/notices')).body.notices[0].text, /was cancelled by the customer/);
+  assert.equal((await accept(held === noon ? same : noon)).status, 200, 'cancelling frees the hour');
+});
+
+test('a visit nobody took in time says so, and does not stop someone leaving', async () => {
+  const user = await person();
+  const { body } = await user.post('/api/bookings/home-service', { service: String((await product('HomeService'))._id), scheduledFor: noonInIndia(3), address: '4 Carter Road, Bandra' });
+  await Booking.updateOne({ _id: body._id }, { scheduledFor: new Date(Date.now() - 60_000) });
+  assert.equal((await user.get(`/api/bookings/${body._id}`)).body.status, 'Missed');
+  assert.equal((await user.post('/api/auth/delete', { password: PASSWORD })).status, 204);
 });
 
 test('a visit for another day does not hold a captain on duty, and a past visit is not offered', async () => {

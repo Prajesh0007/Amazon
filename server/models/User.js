@@ -14,7 +14,7 @@ const userSchema = new mongoose.Schema({
   phone: { type: String, trim: true, maxlength: 20 },
   // Few, and always read with the person, so they stay here. One of them is the usual address.
   addresses: [{ label: String, address: String, city: String, postalCode: String, country: { type: String, default: 'India' }, isDefault: { type: Boolean, default: false } }],
-  points: { type: Number, default: 0, min: 0 }, // The balance, worth one rupee each. PointsEntry says how it got there.
+  points: { type: Number, default: 0 }, // The balance, worth one rupee each. Below zero after returning something whose points were spent. PointsEntry says how it got there.
 }, { timestamps: true });
 
 userSchema.pre('save', async function hashPassword() {

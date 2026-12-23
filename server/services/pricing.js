@@ -26,7 +26,7 @@ const minutesIn = (text = '') => {
 };
 
 /** Points pay for at most half of the items. */
-const pointsFor = (itemsPrice, discount, balance) => Math.min(balance, Math.floor((itemsPrice - discount) / 2));
+const pointsFor = (itemsPrice, discount, balance) => Math.max(0, Math.min(balance, Math.floor((itemsPrice - discount) / 2)));
 const pointsEarned = (amount) => Math.floor(amount / 50);
 
 const orderTotals = (lines, { tip = 0, discount = 0, gift = false, points = 0 } = {}) => {

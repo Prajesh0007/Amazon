@@ -75,7 +75,7 @@ const freeNights = (product, nights) => StayNight.updateMany({ product, night: {
 
 const takeNight = async (product, night) => {
   const filter = { product: product._id, night, booked: { $lt: product.stock } };
-  const take = { $inc: { booked: 1 } };
+  const take = { $inc: { booked: 1 }, $setOnInsert: { endsAt: new Date(`${night}T00:00:00Z`) } };
   try {
     // If the night is full the filter misses, the upsert tries to insert, and the unique index refuses it.
     await StayNight.updateOne(filter, take, { upsert: true });
@@ -125,7 +125,7 @@ router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: o
   if (!later && await Booking.exists({ user: req.user._id, bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } })) {
     throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
   }
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'Ride', later, scheduledFor, pin: String(crypto.randomInt(10_000)).padStart(4, '0'), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor) : undefined, pin: String(crypto.randomInt(10_000)).padStart(4, '0'), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
     // Two requests at the same moment: the unique index lets only one through.
     throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
   });
@@ -141,6 +141,7 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   await takeNights(product, list);
   try {
     const booking = await Booking.create({ ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, nights, guests, totalPrice: stayTotal(product, nights) });
+    if (product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
     res.status(201).json(booking);
   } catch (error) {
     await freeNights(product._id, list);
@@ -152,14 +153,15 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
   const { service, address, problem } = req.valid.body;
   const product = await findService(service, 'HomeService');
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'HomeService', scheduledFor, address, problem, prefer: await sameCaptain(req.valid.body.again, req.user._id), totalPrice: product.price });
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: await sameCaptain(req.valid.body.again, req.user._id), totalPrice: product.price });
   res.status(201).json(booking);
 });
 
-/** A stay whose check-out has passed is finished, without needing a scheduled job to say so. */
+/** What time alone has changed: a stay whose check-out has passed is finished, and a job nobody took in time was missed. */
 const present = (booking) => {
   const result = booking.toObject ? booking.toObject() : booking;
   if (result.bookingType === 'Stay' && result.status === 'Confirmed' && result.dates?.checkOut < new Date()) result.status = 'Completed';
+  if (result.status === 'Pending' && result.scheduledFor < new Date()) result.status = 'Missed';
   if (result.captain?.name) {
     const { desk, ...captain } = result.captain;
     result.captain = { ...captain, rating: desk?.rating || 0, numRatings: desk?.numRatings || 0 };
@@ -195,7 +197,12 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
     if (await Booking.exists({ _id: req.valid.params.id, user: req.user._id })) throw new AppError(409, 'This booking has already started and can no longer be cancelled.');
     throw new AppError(404, 'We could not find that booking.');
   }
-  if (booking.bookingType === 'Stay') await freeNights(booking.service, nightList(booking.dates.checkIn, booking.nights));
+  if (booking.captain) await notify(booking.captain, `${booking.serviceName}${booking.scheduledFor ? ` on ${booking.scheduledFor.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric' })}` : ''} was cancelled by the customer.`, '/captain-dashboard');
+  if (booking.bookingType === 'Stay') {
+    await freeNights(booking.service, nightList(booking.dates.checkIn, booking.nights));
+    const host = (await Product.findById(booking.service).select('seller').lean())?.seller;
+    if (host) await notify(host, `${req.user.name} cancelled ${booking.serviceName} from ${booking.dates.checkIn.toISOString().slice(0, 10)}.`, '/seller');
+  }
   res.json(booking);
 });
 
@@ -204,7 +211,7 @@ router.patch('/:id/time', writeLimiter, validate({ params: idParam, body: z.obje
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
   const before = await Booking.findOneAndUpdate(
     { _id: req.valid.params.id, user: req.user._id, bookingType: 'HomeService', status: { $in: ['Pending', 'Confirmed'] } },
-    { $set: { scheduledFor, status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } },
+    { $set: { scheduledFor, hours: Booking.hoursOf(scheduledFor), status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } },
     { returnDocument: 'before' },
   );
   if (!before) throw new AppError(409, 'This visit can no longer be moved.');

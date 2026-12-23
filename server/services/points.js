@@ -1,15 +1,11 @@
 const User = require('../models/User');
 const PointsEntry = require('../models/PointsEntry');
 
-/** Writes a change down. The balance has already moved, so a failure here is logged and never undoes it. */
-const record = (user, amount, reason, source) => PointsEntry.create({ user, amount, reason, ...source }).catch((error) => console.error('[points]', error.message));
-
-/** Adds or takes points, never below zero, and records what really changed. */
+/** Adds or takes points and writes it down. Taking back points that were already spent leaves the balance below zero until new ones cover it. */
 const changePoints = async (user, amount, reason, source) => {
   if (!amount) return;
-  const before = await User.findOneAndUpdate({ _id: user }, [{ $set: { points: { $max: [0, { $add: [{ $ifNull: ['$points', 0] }, amount] }] } } }], { updatePipeline: true, returnDocument: 'before' }).select('points').lean();
-  const changed = Math.max(amount, -(before?.points || 0));
-  if (before && changed) await record(user, changed, reason, source);
+  await User.updateOne({ _id: user }, { $inc: { points: amount } });
+  await PointsEntry.create({ user, amount, reason, ...source }).catch((error) => console.error('[points]', error.message));
 };
 
-module.exports = { changePoints, record };
+module.exports = { changePoints };

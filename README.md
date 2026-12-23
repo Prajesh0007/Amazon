@@ -5,7 +5,8 @@ sellers, captains and admins. It is a student project. It is not connected to Am
 
 ## Run it on your computer
 
-You need Node.js 22 to 24 and MongoDB.
+You need Node.js 22 to 24 and MongoDB. Orders use transactions, so MongoDB has to run as a replica set, which one computer
+can do alone. Atlas always does. Start your own with `--replSet rs0`, then run `rs.initiate()` once in `mongosh`.
 
 ```bash
 # 1. The API, on http://localhost:5000
@@ -100,10 +101,13 @@ most six and they are always read together.
 - Prices, tax and delivery are worked out on the server. The browser sends only product ids and quantities.
 - Stock goes down in one step, so two people cannot buy the last item. A double click places one order.
 - Each night of a room is counted, so a stay cannot be overbooked.
-- A medicine that needs a prescription cannot be ordered without an approved one that is still in date.
+- A medicine that needs a prescription can be ordered only with an approved one that names it and is still in date.
+- Sellers cannot list medicines. Only the town's own pharmacy sells them.
+- Taking stock, spending points and saving an order happen together or not at all.
+- A captain cannot hold two planned jobs less than two hours apart.
 - Prescription photos are only sent to their owner and to admins, and are deleted after 180 days.
 - A ride starts only with the passenger's PIN. The captain's place is shown only during the job.
-- Points pay for up to half of an order, and are given once it is delivered.
+- Points pay for up to half of an order, and are given once it is delivered. A return takes them back, even if spent.
 - An offer code works once per person, and the total on screen is the total charged.
 - Sign-in, sign-up and writing have request limits, kept in the database so they hold across server instances.
 
@@ -112,12 +116,13 @@ most six and they are always read together.
 The API tests need a MongoDB server that is used only for tests. They create and drop their own databases.
 
 ```bash
-mongod --dbpath ./some-empty-folder --port 27099     # in one terminal
+mongod --dbpath ./some-empty-folder --port 27099 --replSet rs0     # in one terminal
+mongosh --port 27099 --eval "rs.initiate()"          # once, for a new folder
 cd server && npm test                                # in another
 cd client && npm run lint && npm run build
 ```
 
-Set `TEST_MONGO_URI` to use another address.
+Set `TEST_MONGO_URI` to use another address. GitHub runs all of this on every push, from `.github/workflows/check.yml`.
 
 ## Put it on Vercel
 
@@ -127,7 +132,7 @@ Set `TEST_MONGO_URI` to use another address.
 2. Redeploy. The first visit loads the sample shops and makes the secret that signs people in.
 3. Sign up on the site. **After that**, set `ADMIN_EMAIL` to the same address, redeploy, and sign in again to get the admin
    desk. Emails are not verified, so never set `ADMIN_EMAIL` to an address that has no account yet: whoever signs up
-   with it first would be the admin.
+   with it first would be the admin. It only ever makes the first admin, so remove it once you are in.
 
 After an update that changes the database, run `npm run seed` with the same connection string.
 `server/.env.example` lists the optional settings.

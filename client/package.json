@@ -15,7 +15,6 @@
     "@fontsource/mukta": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "axios": "^1.14.0",
-    "clsx": "^2.1.1",
     "framer-motion": "^12.38.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.475.0",
@@ -24,7 +23,6 @@
     "react-hot-toast": "^2.6.0",
     "react-leaflet": "^5.0.0",
     "react-router-dom": "^7.13.2",
-    "tailwind-merge": "^3.5.0",
     "three": "^0.188.0",
     "zustand": "^5.0.12"
   },

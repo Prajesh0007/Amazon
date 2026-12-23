@@ -92,12 +92,15 @@ router.get('/jobs', async (req, res) => {
 router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
   if (!req.captain.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
   if (await Booking.exists({ captain: req.user._id, bookingType: 'Ride', $or: [{ later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] })) throw new AppError(409, 'Finish your current ride before taking another job.');
+  const nowRide = await Booking.exists({ _id: req.valid.params.id, bookingType: 'Ride', later: false });
+  if (nowRide && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, hours: Booking.hourOf(Date.now()) }))) throw new AppError(409, 'You have another job around now. Finish that one first.');
   // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
   const booking = await Booking.findOneAndUpdate(
     { _id: req.valid.params.id, ...openJobs(req) },
     { $set: { captain: req.user._id, status: 'Confirmed' }, $push: { statusHistory: { status: 'Confirmed' } } },
     { returnDocument: 'after' },
   ).populate('user', 'name phone').catch((error) => {
+    if (error.code === 11000 && error.message.includes('one_job_an_hour')) throw new AppError(409, 'You already have a job within two hours of that one.');
     throw error.code === 11000 ? new AppError(409, 'Finish your current ride before taking another job.') : error;
   });
   if (!booking) throw new AppError(409, 'Another captain took this job, or it was cancelled.');

@@ -57,15 +57,6 @@ const step = (state, key, target, omega, zeta, dt) => {
   return !settled;
 };
 
-export const TiltedCardLayer = ({ depth = 20, className = '', style, children }) => (
-  <div
-    className={`absolute inset-0 ${className}`.trim()}
-    style={{ '--tc-depth': depth, transform: LAYER_TRANSFORM, ...style }}
-  >
-    {children}
-  </div>
-);
-
 const TiltedCard = ({
   imageSrc,
   altText = 'Tilted card image',

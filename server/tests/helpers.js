@@ -5,10 +5,11 @@
 const path = require('path');
 const crypto = require('crypto');
 
-const base = process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27099';
+const base = new URL(process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27099/?directConnection=true');
 const dbName = `test_${path.basename(process.argv[1] || 'x').replace(/\W/g, '_')}_${process.pid}`;
 process.env.NODE_ENV = 'test';
-process.env.MONGODB_URI = `${base}/${dbName}`; // The name that comes first, so tests never reach a real database set in .env.
+base.pathname = dbName;
+process.env.MONGODB_URI = base.href; // The name that comes first, so tests never reach a real database set in .env.
 process.env.JWT_SECRET = crypto.randomBytes(48).toString('hex');
 
 const mongoose = require('mongoose');
@@ -22,7 +23,7 @@ const Product = require('../models/Product');
 const { isDeal } = require('../services/pricing');
 
 const start = async () => {
-  if (!(await connectDB())) throw new Error(`No test database at ${base}. See the README.`);
+  if (!(await connectDB())) throw new Error(`No test database at ${base.host}. See the README.`);
   await seed();
 };
 
