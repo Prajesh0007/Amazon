@@ -132,9 +132,9 @@ export function Stepper({ value, max, onChange, label }) {
 const STATUS = {
   Placed: [Clock, 'text-hue'], Pending: [Clock, 'text-hue'], Packed: [Check, 'text-hue'], Confirmed: [Check, 'text-hue'],
   'Out for delivery': [Truck, 'text-hue'], Arriving: [Truck, 'text-hue'], 'In-Progress': [Truck, 'text-hue'],
-  Delivered: [Check, 'text-leaf'], Completed: [Check, 'text-leaf'], Cancelled: [Ban, 'text-brick'], Returned: [Undo2, 'text-soft'],
+  Delivered: [Check, 'text-leaf'], Completed: [Check, 'text-leaf'], Cancelled: [Ban, 'text-brick'], Missed: [Ban, 'text-brick'], Returned: [Undo2, 'text-soft'],
 };
-const STATUS_WORDS = { Pending: 'Finding someone', 'In-Progress': 'In progress', Arriving: 'On the way' };
+const STATUS_WORDS = { Missed: 'Nobody was free', Pending: 'Finding someone', 'In-Progress': 'In progress', Arriving: 'On the way' };
 
 /** Icon and words together, so the state never depends on colour alone. */
 export function Status({ value }) {

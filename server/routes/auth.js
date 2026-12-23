@@ -64,8 +64,8 @@ router.post('/login', signInLimiter, validate({ body: z.object({ email, password
   const matches = await bcrypt.compare(req.valid.body.password, user ? user.password : DUMMY_HASH);
   if (!user || !matches) throw new AppError(401, 'That email and password do not match.');
   if (user.status !== 'active') throw new AppError(403, 'This account is suspended. Contact support.');
-  // ADMIN_EMAIL is set by whoever runs the site, after signing up, instead of using the create-admin command.
-  if (env.adminEmail && user.email === env.adminEmail && user.role === 'user') {
+  // ADMIN_EMAIL makes the first admin, and only the first, so it can never give the role back to someone who lost it.
+  if (env.adminEmail && user.email === env.adminEmail && user.role === 'user' && !(await User.exists({ role: 'admin' }))) {
     user.role = 'admin';
     await user.save();
   }
@@ -161,7 +161,7 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   if (!(await user.comparePassword(req.valid.body.password))) throw new AppError(400, 'That password is not right.');
   if (user.role === 'admin') throw new AppError(409, 'An admin account cannot be deleted here. Ask another admin to change your role first.');
   const listings = await Product.find({ seller: user._id }).distinct('_id');
-  const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } };
+  const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } }, $nor: [{ status: 'Pending', scheduledFor: { $lt: new Date() } }] };
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }

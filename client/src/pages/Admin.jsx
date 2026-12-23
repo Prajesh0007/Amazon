@@ -158,10 +158,13 @@ function Applications({ onChange }) {
 
 function CheckPrescriptions() {
   const list = useApi('/prescriptions/waiting');
+  const strict = useApi('/prescriptions/medicines');
+  const [covers, setCovers] = useState({});
+  const tick = (id, medicine) => setCovers((old) => ({ ...old, [id]: old[id]?.includes(medicine) ? old[id].filter((other) => other !== medicine) : [...(old[id] || []), medicine] }));
   const [shown, setShown] = useState(null);
   const [notes, setNotes] = useState({});
   const decide = useAction(async (id, approve) => {
-    await api.patch(`/prescriptions/${id}`, { approve, note: notes[id] || undefined });
+    await api.patch(`/prescriptions/${id}`, { approve, note: notes[id] || undefined, medicines: approve ? covers[id] : undefined });
     toast.success(approve ? 'Approved for 90 days' : 'Declined');
     list.reload();
   });
@@ -175,8 +178,12 @@ function CheckPrescriptions() {
         {list.data.map((item) => (
           <li key={item._id} className="block-card grid gap-3 p-5">
             <div><h2 className="text-2xl">{item.user?.name}</h2><p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p></div>
+            <fieldset>
+              <legend className="mb-1.5 font-semibold">Medicines written on it</legend>
+              <div className="grid gap-1.5">{strict.data?.map((medicine) => <label key={medicine._id} className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={Boolean(covers[item._id]?.includes(medicine._id))} onChange={() => tick(item._id, medicine._id)} /> {medicine.name}</label>)}</div>
+            </fieldset>
             <Field label="Note for the customer (optional)" maxLength={200} value={notes[item._id] || ''} onChange={(event) => setNotes({ ...notes, [item._id]: event.target.value })} />
-            <div className="flex flex-wrap gap-2"><Button small onClick={() => setShown(item._id)}>Open the photo</Button><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(item._id, true)}>Approve</Button><Button small busy={decide.busy} onClick={() => decide.run(item._id, false)}>Decline</Button></div>
+            <div className="flex flex-wrap gap-2"><Button small onClick={() => setShown(item._id)}>Open the photo</Button><Button small variant="primary" busy={decide.busy} disabled={!covers[item._id]?.length} onClick={() => decide.run(item._id, true)}>Approve</Button><Button small busy={decide.busy} onClick={() => decide.run(item._id, false)}>Decline</Button></div>
           </li>
         ))}
       </ul>

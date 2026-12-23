@@ -51,6 +51,7 @@ function BookingRow({ booking, onAct }) {
           {booking.bookingType === 'HomeService' && canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: MoveVisit })}>Change time</Button>}
           {booking.status === 'Completed' && booking.captain && !booking.rating && <Button small variant="primary" onClick={() => onAct({ booking, Act: RateBooking })}>Rate it</Button>}
           {booking.bookingType === 'HomeService' && booking.status === 'Completed' && booking.captain && <Button small onClick={() => onAct({ booking, Act: BookAgain })}>Book {booking.captain.name.split(' ')[0]} again</Button>}
+          {booking.status === 'Missed' && <Button small variant="primary" to={booking.bookingType === 'Ride' ? '/ride-hub' : `/product/${booking.service}#book`}>Book again</Button>}
           {canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: CancelBooking })}>Cancel</Button>}
         </div>
       </div>

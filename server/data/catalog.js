@@ -66,7 +66,6 @@ const BUSINESSES = [
   tags: b.tags,
   avgCostForTwo: b.avgCostForTwo,
   avgDeliveryTime: b.avgDeliveryTime,
-  isOpen: true,
   isVerified: true,
   rating: 0,
   numReviews: 0,

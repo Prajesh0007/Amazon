@@ -1,0 +1,30 @@
+name: Check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # Orders use transactions, which MongoDB allows only on a replica set. One member is enough.
+      - run: |
+          docker run -d --name db -p 27099:27017 mongo:8 --replSet rs0
+          until docker exec db mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'; do sleep 1; done
+          docker exec db mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+          until docker exec db mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep true; do sleep 1; done
+      - run: npm ci && npm test && npm audit --audit-level=high
+        working-directory: server
+        env: { TEST_MONGO_URI: 'mongodb://127.0.0.1:27099/?directConnection=true' }
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run lint && npm run build && npm audit --audit-level=high
+        working-directory: client

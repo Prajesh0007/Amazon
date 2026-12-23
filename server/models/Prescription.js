@@ -7,6 +7,7 @@ const prescriptionSchema = new mongoose.Schema({
   type: { type: String, required: true },
   status: { type: String, enum: ['waiting', 'approved', 'declined'], default: 'waiting' },
   note: { type: String, maxlength: 200 },
+  medicines: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }], // What the pharmacist read on it. Nothing else may be ordered with it.
   until: { type: Date }, // An approval lasts this long.
   createdAt: { type: Date, default: Date.now, index: { expireAfterSeconds: 180 * 86_400 } },
 }, { versionKey: false });

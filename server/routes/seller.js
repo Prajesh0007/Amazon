@@ -2,7 +2,7 @@ const express = require('express');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 const AppError = require('../utils/AppError');
-const { validate, idParam } = require('../middleware/validate');
+const { validate, z, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { productBody } = require('./products');
@@ -10,6 +10,9 @@ const Booking = require('../models/Booking');
 const Question = require('../models/Question');
 const { weekAgo, byDay, lastDays } = require('../utils/days');
 const { tellWaiting } = require('../services/notices');
+
+// Medicines are sold only by the town's own pharmacy, where the prescription rule is set.
+const listing = productBody.extend({ serviceType: z.enum(['Shopping', 'Food', 'Grocery', 'Stay'], { error: 'Choose one of the shops sellers can use.' }).optional() });
 
 const router = express.Router();
 router.use(protect, requireRole('seller'));
@@ -51,7 +54,7 @@ router.get('/questions', async (req, res) => {
 
 router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).sort({ createdAt: -1 }).limit(200).lean()));
 
-router.post('/products', writeLimiter, validate({ body: productBody }), async (req, res) => {
+router.post('/products', writeLimiter, validate({ body: listing }), async (req, res) => {
   const { serviceType, place, maxGuests } = req.valid.body;
   if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
   const product = await Product.create({ ...req.valid.body, seller: req.user._id });
@@ -59,8 +62,12 @@ router.post('/products', writeLimiter, validate({ body: productBody }), async (r
 });
 
 // The seller id is part of the filter, so another seller's product simply is not found.
-router.put('/products/:id', validate({ params: idParam, body: productBody.partial() }), async (req, res) => {
-  const product = await Product.findOneAndUpdate({ _id: req.valid.params.id, ...mine(req) }, { $set: req.valid.body }, { returnDocument: 'after', runValidators: true });
+router.put('/products/:id', validate({ params: idParam, body: listing.partial().extend({ stockWas: z.number().int().min(0).optional() }) }), async (req, res) => {
+  const { stockWas, ...changes } = req.valid.body;
+  const own = { _id: req.valid.params.id, ...mine(req) };
+  // Stock is set only if none was sold since the form was opened, so a sale is never undone.
+  const product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes }, { returnDocument: 'after', runValidators: true });
+  if (!product && (await Product.exists(own))) throw new AppError(409, 'Some were sold while you were editing. Close this, open the listing again and set the stock.');
   if (!product) throw new AppError(404, 'We could not find that listing.');
   await tellWaiting(product._id);
   res.json(product);

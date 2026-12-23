@@ -112,11 +112,46 @@ test('a prescription medicine needs an approved prescription', async () => {
   assert.equal((await user.get('/api/prescriptions/waiting')).status, 403);
 
   assert.equal((await order()).status, 409, 'waiting is not enough');
-  assert.equal((await admin.patch(`/api/prescriptions/${body._id}`, { approve: true })).status, 200);
+  const other = await product('Pharmacy', { needsPrescription: true, _id: { $ne: medicine._id } });
+  const approve = (medicines) => admin.patch(`/api/prescriptions/${body._id}`, { approve: true, medicines });
+  assert.equal((await approve([])).status, 400, 'an approval names its medicines');
+  assert.equal((await approve([String((await product('Grocery'))._id)])).status, 400);
+  assert.equal((await user.get('/api/prescriptions/medicines')).status, 403);
+  assert.equal((await approve([String(medicine._id)])).status, 200);
+  assert.equal((await user.post('/api/orders', orderBody([line(medicine), line(other)]))).status, 409, 'one approval does not cover another medicine');
   assert.equal((await admin.patch(`/api/prescriptions/${body._id}`, { approve: false })).status, 409);
   assert.equal((await order()).status, 201);
   await Prescription.updateOne({ _id: body._id }, { until: new Date(Date.now() - 1000) });
   assert.equal((await order()).status, 409, 'an old approval does not count');
+});
+
+test('points spent before a return are still owed', async () => {
+  const [user, admin] = [await person(), await person('admin')];
+  const item = await product('Shopping', { price: { $gte: 2500 } });
+  const first = (await user.post('/api/orders', orderBody([line(item)]))).body;
+  await deliver(admin, first._id);
+  const earned = await pointsOf(user);
+  await user.post('/api/orders', orderBody([line(await product('Shopping', { price: { $gte: 2500 }, _id: { $ne: item._id } }))], { usePoints: true }));
+  assert.equal(await pointsOf(user), 0);
+  await user.post(`/api/orders/${first._id}/return`, { reason: 'It does not fit.' });
+  await admin.patch(`/api/orders/${first._id}/return`, { accept: true });
+  assert.equal(await pointsOf(user), -earned);
+  const quote = (await user.post('/api/orders/quote', { items: [line(item)], usePoints: true })).body;
+  assert.equal(quote.pointsUsed, 0, 'a debt never raises or lowers a price');
+});
+
+test('an order that fails half way changes nothing', async () => {
+  const user = await person('user', { points: 50 });
+  const item = await product('Grocery');
+  const PointsModel = PointsEntry;
+  const real = PointsModel.create;
+  PointsModel.create = async () => { throw new Error('the server stopped here'); };
+  const answer = await user.post('/api/orders', orderBody([line(item, 2)], { usePoints: true }));
+  PointsModel.create = real;
+  assert.equal(answer.status, 500);
+  assert.equal((await Product.findById(item._id).lean()).stock, item.stock);
+  assert.equal(await pointsOf(user), 50);
+  assert.equal(await Order.countDocuments({ user: user.id }), 0);
 });
 
 test('the medicine checklist starts fresh each day and is private', async () => {

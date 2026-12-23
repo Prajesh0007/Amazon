@@ -74,6 +74,18 @@ test('listings with bad prices or unsafe image addresses are refused', async () 
   for (const change of bad) assert.equal((await seller.post('/api/seller/products', { ...LISTING, ...change })).status, 400, JSON.stringify(change));
 });
 
+test('sellers cannot list medicines, and an edit never brings sold stock back', async () => {
+  const [seller, buyer] = [await person('seller'), await person()];
+  assert.equal((await seller.post('/api/seller/products', { ...LISTING, serviceType: 'Pharmacy' })).status, 400);
+  const { body: mug } = await seller.post('/api/seller/products', { ...LISTING, stock: 5 });
+  const edit = (changes) => seller.put(`/api/seller/products/${mug._id}`, changes);
+  assert.equal((await edit({ serviceType: 'Pharmacy' })).status, 400);
+  await buyer.post('/api/orders', orderBody([{ product: mug._id, qty: 3 }]));
+  assert.equal((await edit({ stock: 6, stockWas: 5 })).status, 409);
+  assert.equal((await edit({ description: 'A better description.' })).body.stock, 2);
+  assert.equal((await edit({ stock: 9, stockWas: 2 })).body.stock, 9);
+});
+
 test('a seller sees their part of an order, and the street address only when they ship all of it', async () => {
   const [seller, buyer] = [await person('seller'), await person()];
   const mug = (await seller.post('/api/seller/products', LISTING)).body;

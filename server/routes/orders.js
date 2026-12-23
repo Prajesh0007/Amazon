@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Cart = require('../models/Cart');
@@ -8,7 +9,8 @@ const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
 const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, MAX_TIP } = require('../services/pricing');
-const { changePoints, record } = require('../services/points');
+const { changePoints } = require('../services/points');
+const PointsEntry = require('../models/PointsEntry');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
@@ -66,15 +68,10 @@ const priceLines = async (requested) => {
 const putBack = (lines) => Promise.all(lines.map((line) => Product.updateOne({ _id: line.product }, { $inc: { stock: line.qty } }).then(() => tellWaiting(line.product))));
 
 /** Takes stock item by item. Each step only succeeds if enough is left, so two buyers cannot take the same last one. */
-const takeStock = async (lines) => {
-  const taken = [];
+const takeStock = async (lines, session) => {
   for (const line of lines) {
-    const result = await Product.updateOne({ _id: line.product, isActive: true, stock: { $gte: line.qty } }, { $inc: { stock: -line.qty } });
-    if (result.modifiedCount !== 1) {
-      await putBack(taken);
-      throw new AppError(409, `${line.name} just sold out. Your order was not placed.`, { product: String(line.product) });
-    }
-    taken.push(line);
+    const result = await Product.updateOne({ _id: line.product, isActive: true, stock: { $gte: line.qty } }, { $inc: { stock: -line.qty } }, { session });
+    if (result.modifiedCount !== 1) throw new AppError(409, `${line.name} just sold out. Your order was not placed.`, { product: String(line.product) });
   }
 };
 
@@ -98,8 +95,10 @@ const etaOf = (lines, slot) => (slot ? new Date(+slot + 2 * 3_600_000) : new Dat
 
 /** The name of an item that needs a prescription this person does not have, if there is one. */
 const prescriptionMissing = async (lines, user) => {
-  const strict = lines.find((line) => line.needsPrescription);
-  return strict && !(await Prescription.exists({ user, status: 'approved', until: { $gt: new Date() } })) ? strict.name : undefined;
+  const strict = lines.filter((line) => line.needsPrescription);
+  if (!strict.length) return undefined;
+  const covered = (await Prescription.distinct('medicines', { user, status: 'approved', until: { $gt: new Date() } })).map(String);
+  return strict.find((line) => !covered.includes(String(line.product)))?.name;
 };
 
 router.post('/quote', validate({ body: z.object({ items, tip, code, gift: z.boolean().default(false), usePoints: z.boolean().default(false) }) }), async (req, res) => {
@@ -152,40 +151,42 @@ router.post(
     if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
       throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
     }
-    await takeStock(lines);
-    // The balance is part of the filter, so the same points cannot pay for two orders.
-    const spend = (amount) => User.updateOne({ _id: req.user._id, points: { $gte: amount } }, { $inc: { points: -amount } });
-    if (totals.pointsUsed && !(await spend(totals.pointsUsed)).modifiedCount) {
-      await putBack(lines);
-      throw new AppError(409, 'Your points were just used on another order. Check the total and try again.');
-    }
+    const user = req.user._id;
     let order;
     try {
-      order = await Order.create({
-        user: req.user._id,
-        orderItems: lines,
-        shippingAddress,
-        paymentMethod,
-        ...totals,
-        offer,
-        slot,
-        gift,
-        eta: etaOf(lines, slot),
-        note: req.valid.body.note,
-        statusHistory: [{ status: 'Placed' }],
-        idempotencyKey,
+      // All of this happens, or none of it. A crash half way cannot lose stock or points.
+      await mongoose.connection.transaction(async (session) => {
+        await takeStock(lines, session);
+        // The balance is part of the filter, so the same points cannot pay for two orders.
+        if (totals.pointsUsed && !(await User.updateOne({ _id: user, points: { $gte: totals.pointsUsed } }, { $inc: { points: -totals.pointsUsed } }, { session })).modifiedCount) {
+          throw new AppError(409, 'Your points were just used on another order. Check the total and try again.');
+        }
+        [order] = await Order.create([{
+          user,
+          orderItems: lines,
+          shippingAddress,
+          paymentMethod,
+          ...totals,
+          offer,
+          slot,
+          gift,
+          eta: etaOf(lines, slot),
+          note: req.valid.body.note,
+          statusHistory: [{ status: 'Placed' }],
+          idempotencyKey,
+        }], { session });
+        if (totals.pointsUsed) await PointsEntry.create([{ user, amount: -totals.pointsUsed, reason: 'spent', order: order._id }], { session });
+        await Cart.updateOne({ user }, { $set: { items: [] } }, { session });
+        await Refill.updateMany({ user, product: { $in: lines.map((line) => line.product) } }, [{ $set: { nextOn: { $add: ['$$NOW', { $multiply: ['$everyDays', 86_400_000] }] } } }], { updatePipeline: true, session });
       });
     } catch (error) {
-      await putBack(lines);
-      if (totals.pointsUsed) await User.updateOne({ _id: req.user._id }, { $inc: { points: totals.pointsUsed } });
-      if (error.code !== 11000) throw error;
+      // The same order sent twice at once: this copy lost, whatever it tripped over.
       const made = await findMade();
       if (made) return res.json(sameOrder(made, req.valid.body));
-      throw new AppError(409, 'You have already used that code.');
+      if (error.code === 11000) throw new AppError(409, 'You have already used that code.');
+      if (/replica set/i.test(error.message)) throw new AppError(503, 'Orders need MongoDB to run as a replica set. The README says how.');
+      throw error;
     }
-    if (totals.pointsUsed) await record(req.user._id, -totals.pointsUsed, 'spent', { order: order._id });
-    await Cart.updateOne({ user: req.user._id }, { $set: { items: [] } });
-    await Refill.updateMany({ user: req.user._id, product: { $in: lines.map((line) => line.product) } }, [{ $set: { nextOn: { $add: ['$$NOW', { $multiply: ['$everyDays', 86_400_000] }] } } }], { updatePipeline: true });
     const sellers = new Set(lines.filter((line) => line.seller).map((line) => String(line.seller)));
     await Promise.all([...sellers].map((seller) => notify(seller, 'You have a new order to pack.', '/seller')));
     return res.status(201).json(order);
