@@ -2,7 +2,7 @@ const express = require('express');
 const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
 const env = require('./config/env');
-const { connectDB, isConnected } = require('./config/db');
+const { connectDB, isConnected, dbProblem } = require('./config/db');
 const llm = require('./services/ollamaService');
 const { headers, corsPolicy, generalLimiter, requireDb } = require('./middleware/security');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
@@ -32,7 +32,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', database: isConnected() ? 'connected' : env.mongoUri ? 'offline' : 'missing', catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable() });
+  res.json({ status: 'ok', database: isConnected() ? 'connected' : env.mongoUri ? 'offline' : 'missing', problem: dbProblem(), catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable() });
 });
 
 app.use('/api/products', require('./routes/products'));

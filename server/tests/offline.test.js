@@ -20,6 +20,7 @@ test('the database address is found with or without a prefix, and never guessed 
 test('browsing works from the sample catalogue and says so', async () => {
   const health = await request(app).get('/api/health');
   assert.equal(health.body.database, 'offline');
+  assert.equal(health.body.problem, 'MONGO_URI: the server did not answer');
   assert.equal(health.body.signIn, false);
 
   const list = await request(app).get('/api/products?serviceType=Food&veg=1&sort=price-low');

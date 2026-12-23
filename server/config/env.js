@@ -16,12 +16,14 @@ if (jwtSecret && jwtSecret.length < 32) {
 const list = (value) => (value || '').split(',').map((item) => item.trim()).filter(Boolean);
 
 // Vercel saves the MongoDB Atlas address as MONGODB_URI, with a prefix in front if one was typed when it was connected.
-const prefixed = Object.keys(process.env).find((name) => name.endsWith('_MONGODB_URI') && process.env[name]);
+const prefixed = Object.keys(process.env).find((name) => name.endsWith('_MONGODB_URI'));
+const mongoName = ['MONGO_URI', 'MONGODB_URI', prefixed].find((name) => process.env[name]);
 
 module.exports = {
   isProduction,
   port: Number(process.env.PORT) || 5000,
-  mongoUri: process.env.MONGO_URI || process.env.MONGODB_URI || process.env[prefixed] || (isProduction ? '' : 'mongodb://localhost:27017/shopdb'),
+  mongoName,
+  mongoUri: process.env[mongoName] || (isProduction ? '' : 'mongodb://localhost:27017/shopdb'),
   jwtSecret,
   // Browsers on other origins may call the API only if they are listed here.
   allowedOrigins: list(process.env.CLIENT_ORIGIN),

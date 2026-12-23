@@ -11,6 +11,14 @@ const RETRY_AFTER_MS = 15_000;
 let pending = null;
 let lastFailure = 0;
 let prepared = false;
+let problem;
+
+/** Enough for the owner to fix it, without the address or the user name. */
+const reason = ({ name, message }) => {
+  if (name === 'MongoParseError') return 'the address is not valid';
+  if (/ENOTFOUND|ENODATA|querySrv/.test(message)) return 'no server has that address';
+  return /auth/i.test(message) ? 'the user name or password was refused' : 'the server did not answer';
+};
 
 /** A brand new database gets the sample shops and, if none was set, a secret of its own to sign people in with. */
 async function prepare() {
@@ -41,6 +49,7 @@ async function connectDB() {
       .then(() => true)
       .catch((error) => {
         lastFailure = Date.now();
+        problem = `${env.mongoName}: ${reason(error)}`;
         console.error('[db] connection failed:', error.message);
         return false;
       })
@@ -53,4 +62,4 @@ async function connectDB() {
 
 const isConnected = () => mongoose.connection.readyState === 1;
 
-module.exports = { connectDB, isConnected };
+module.exports = { connectDB, isConnected, dbProblem: () => (isConnected() ? undefined : problem) };
