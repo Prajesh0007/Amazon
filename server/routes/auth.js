@@ -18,14 +18,14 @@ const tokens = require('../utils/tokens');
 
 const router = express.Router();
 
-const COMMON = new Set(['password', 'password1', 'password123', '12345678', '123456789', '1234567890', 'qwertyuiop', 'iloveyou', 'adminpassword123', '11111111']);
+const COMMON = new Set(['12345678', '123456789', '1234567890', 'qwertyuiop', 'iloveyou', '11111111']);
 
 const email = z.string({ error: 'Enter your email.' }).trim().toLowerCase().max(160).pipe(z.email('Enter a valid email, like name@example.com.'));
 const newPassword = z
   .string({ error: 'Enter a password.' })
   .min(8, 'Use at least 8 characters for your password.')
   .refine((value) => Buffer.byteLength(value) <= 72, 'That password is too long. Use up to 72 characters.')
-  .refine((value) => !COMMON.has(value.toLowerCase()), 'That password is easy to guess. Choose another one.');
+  .refine((value) => !COMMON.has(value.toLowerCase()) && !/^(admin)?password\d*$/i.test(value), 'That password is easy to guess. Choose another one.');
 
 const addressSchema = z.object({
   address: text(4, 200, 'The street address'),
