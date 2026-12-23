@@ -47,7 +47,7 @@ export const Loading = ({ label = 'Loading' }) => (
 );
 
 export const Empty = ({ title, children, action, picture }) => (
-  <div className="block-card grid justify-items-start gap-3 p-6 sm:p-10">
+  <div className="block-card grid grid-cols-1 justify-items-start gap-3 p-6 sm:p-10">
     {picture}
     <h2 className="text-2xl">{title}</h2>
     {children && <p className="prose-width text-soft">{children}</p>}
@@ -57,9 +57,9 @@ export const Empty = ({ title, children, action, picture }) => (
 
 export const PageHead = ({ title, children, action }) => (
   <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div>
-      <h1 className="text-4xl sm:text-5xl">{title}</h1>
-      {children && <p className="prose-width mt-2 text-lg text-soft">{children}</p>}
+    <div className="min-w-0 max-w-full">
+      <h1 className="wrap-anywhere text-4xl sm:text-5xl">{title}</h1>
+      {children && <p className="prose-width mt-2 wrap-anywhere text-lg text-soft">{children}</p>}
     </div>
     {action}
   </header>
