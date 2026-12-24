@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRequestKey } from '../lib/requestKey';
 import { ArrowUpDown, LocateFixed } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
@@ -138,8 +139,10 @@ export default function RideHub() {
     );
   };
 
+  const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/ride', { service: chosen._id, ...JSON.parse(key), scheduledFor: when ? new Date(when).toISOString() : undefined });
+    await api.post('/bookings/ride', request.sign({ service: chosen._id, ...JSON.parse(key), expectedTotal: chosen.fare, scheduledFor: when ? new Date(when).toISOString() : undefined }));
+    request.done();
     toast.success(when ? `Booked for ${dayAndTime(when)}` : 'Ride requested');
     setWhen('');
     bookings.reload();

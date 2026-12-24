@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useRequestKey } from '../lib/requestKey';
 import { useSearchParams } from 'react-router-dom';
 import { useGo } from './Link';
 import toast from 'react-hot-toast';
@@ -21,8 +22,10 @@ export default function StayForm({ stay }) {
   const tax = Math.round(stay.price * nights * stay.taxRate);
   const cancelBy = checkIn && isoDay(nightsBetween(isoDay(), checkIn) - (stay.cancelDays || 0));
 
+  const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/stay', { service: stay._id, checkIn, checkOut, guests });
+    await api.post('/bookings/stay', request.sign({ service: stay._id, checkIn, checkOut, guests, expectedTotal: price + tax }));
+    request.done();
     toast.success('Your stay is booked');
     navigate('/orders?tab=bookings');
   });

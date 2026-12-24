@@ -14,6 +14,8 @@ const User = require('../models/User');
 const Photo = require('../models/Photo');
 const { notify } = require('../services/notices');
 
+const atomically = require('../utils/atomically');
+const inTurn = require('../utils/inTurn');
 const PARTS = require('../data/parts');
 const StayMessage = require('../models/StayMessage');
 
@@ -113,34 +115,17 @@ const captainsNear = async (pickup, me) => {
   return waiting.map(({ user }) => user);
 };
 
-const freeNights = (product, nights) => StayNight.updateMany({ product, night: { $in: nights }, booked: { $gt: 0 } }, { $inc: { booked: -1 } });
+const freeNights = (product, nights, session) => StayNight.updateMany({ product, night: { $in: nights }, booked: { $gt: 0 } }, { $inc: { booked: -1 } }, { session });
 
-const takeNight = async (product, night) => {
-  const filter = { product: product._id, night, booked: { $lt: product.stock } };
-  const take = { $inc: { booked: 1 }, $setOnInsert: { endsAt: new Date(`${night}T00:00:00Z`) } };
-  try {
-    // If the night is full the filter misses, the upsert tries to insert, and the unique index refuses it.
-    await StayNight.updateOne(filter, take, { upsert: true });
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-    // Refused also when someone else made the row a moment earlier. The row exists now, so this answer is final.
-    const again = await StayNight.updateOne(filter, take);
-    if (again.modifiedCount !== 1) throw new AppError(409, `${product.name} is full on ${night}. Try other dates.`);
-  }
-};
-
-/** Takes one room for each night, or none at all. */
-const takeNights = async (product, nights) => {
-  const taken = [];
-  for (const night of nights) {
-    try {
-      await takeNight(product, night);
-      taken.push(night);
-    } catch (error) {
-      await freeNights(product._id, taken);
-      throw error;
-    }
-  }
+/** Takes one room for each night, or none at all. Run it in the turn of this place, so nobody else is counting. */
+const takeNights = async (place, nights, session) => {
+  const { stock, blocked, name } = (await Product.findOne({ _id: place, isActive: true }).session(session).lean()) || {};
+  if (!stock) throw new AppError(409, 'This place is no longer taking guests.');
+  const kept = nights.find((night) => blocked?.includes(night));
+  if (kept) throw new AppError(409, `The host is not taking guests on ${kept}. Try other dates.`);
+  const full = await StayNight.findOne({ product: place, night: { $in: nights }, booked: { $gte: stock } }).sort({ night: 1 }).session(session).lean();
+  if (full) throw new AppError(409, `${name} is full on ${full.night}. Try other dates.`);
+  await StayNight.bulkWrite(nights.map((night) => ({ updateOne: { filter: { product: place, night }, update: { $inc: { booked: 1 }, $setOnInsert: { endsAt: new Date(`${night}T00:00:00Z`) } }, upsert: true } })), { session });
 };
 
 const findService = async (id, serviceType) => {
@@ -151,8 +136,25 @@ const findService = async (id, serviceType) => {
 
 /** Nothing is paid in advance, so a person can only hold a few at a time. */
 const MAX_HELD = 3;
-const checkHeld = async (user, bookingType, more, words) => {
-  if ((await Booking.countDocuments({ user, bookingType, status: { $in: ['Pending', 'Confirmed'] }, ...more })) >= MAX_HELD) throw new AppError(409, `You already have ${MAX_HELD} ${words} booked. Finish or cancel one first.`);
+const checkHeld = async (user, bookingType, more, words, session) => {
+  if ((await Booking.countDocuments({ user, bookingType, status: { $in: ['Pending', 'Confirmed'] }, ...more }).session(session)) >= MAX_HELD) throw new AppError(409, `You already have ${MAX_HELD} ${words} booked. Finish or cancel one first.`);
+};
+/** What every booking form sends along: its own key, and the total it showed. */
+const asked = { requestKey: z.uuid().optional(), expectedTotal: z.number().min(0).optional() };
+const samePrice = (expected, total) => {
+  if (expected !== undefined && Math.abs(expected - total) >= 1) throw new AppError(409, `The price changed while you were here. It is now ₹${total.toLocaleString('en-IN')}. Refresh the page to see it, then book again.`);
+};
+/** Books in this person's turn. A request that is sent again, because the connection dropped, gets the booking it already made. */
+const bookOnce = async (req, also, make) => {
+  const { requestKey } = req.valid.body;
+  let booking;
+  let isNew;
+  await inTurn([`user:${req.user._id}`, ...also], async (session) => {
+    const made = requestKey && (await Booking.findOne({ user: req.user._id, requestKey, status: { $ne: 'Cancelled' } }).session(session));
+    isNew = !made;
+    booking = made || (await Booking.create([{ ...(await make(session)), requestKey }], { session }))[0];
+  });
+  return { booking, isNew };
 };
 const newPin = () => String(crypto.randomInt(10_000)).padStart(4, '0');
 
@@ -165,54 +167,58 @@ const baseBooking = (req, product, status) => ({
   statusHistory: [{ status }],
 });
 
-router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: objectId, scheduledFor: when.optional(), again: objectId.optional() }) }), async (req, res) => {
+router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: objectId, scheduledFor: when.optional(), again: objectId.optional(), ...asked }) }), async (req, res) => {
   const { service, pickup, stops, rentHours } = req.valid.body;
   const drop = rentHours ? pickup : req.valid.body.drop; // A rental ends where it began, unless they agree on something else.
   const scheduledFor = req.valid.body.scheduledFor && bookedTime(req.valid.body.scheduledFor, 7);
   const later = Boolean(scheduledFor);
   const product = await findService(service, 'Ride');
   const distanceKm = rideDistance(req.valid.body);
-  if (!later && await Booking.exists({ user: req.user._id, bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } })) {
-    throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
-  }
-  if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides');
+  const totalPrice = fareOf(product, distanceKm, rentHours);
+  samePrice(req.valid.body.expectedTotal, totalPrice);
   const near = later ? [] : await captainsNear(pickup, req.user._id);
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: fareOf(product, distanceKm, rentHours) }).catch((error) => {
-    // Two requests at the same moment: the unique index lets only one through.
+  const prefer = await sameCaptain(req.valid.body.again, req.user._id);
+  const { booking } = await bookOnce(req, [], async (session) => {
+    if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides', session);
+    return { ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer, pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice };
+  }).catch((error) => {
+    // One ride at a time: the unique index lets no second one through.
     throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
   });
   res.status(201).json(present(booking));
 });
 
-router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId, checkIn: day, checkOut: day, guests: z.coerce.number().int().min(1).max(30) }) }), async (req, res) => {
+router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId, checkIn: day, checkOut: day, guests: z.coerce.number().int().min(1).max(30), ...asked }) }), async (req, res) => {
   const { service, guests } = req.valid.body;
   const product = await findService(service, 'Stay');
   const { start, end, nights } = stayDates(req.valid.body);
   if (product.maxGuests && guests > product.maxGuests) throw new AppError(400, `This stay sleeps up to ${product.maxGuests}.`);
   if (String(product.seller) === String(req.user._id)) throw new AppError(409, 'You cannot book your own place.');
-  await checkHeld(req.user._id, 'Stay', { 'dates.checkOut': { $gt: new Date() } }, 'stays');
   const list = nightList(start, nights);
-  const kept = list.find((night) => product.blocked?.includes(night));
-  if (kept) throw new AppError(409, `The host is not taking guests on ${kept}. Try other dates.`);
-  await takeNights(product, list);
-  try {
-    const booking = await Booking.create({ ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice: stayTax(product, nights), totalPrice: Math.round(product.price * nights) + stayTax(product, nights) });
-    if (product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
-    res.status(201).json(booking);
-  } catch (error) {
-    await freeNights(product._id, list);
-    throw error;
-  }
+  const taxPrice = stayTax(product, nights);
+  const totalPrice = Math.round(product.price * nights) + taxPrice;
+  samePrice(req.valid.body.expectedTotal, totalPrice);
+  const { booking, isNew } = await bookOnce(req, [`stay:${product._id}`], async (session) => {
+    await checkHeld(req.user._id, 'Stay', { 'dates.checkOut': { $gt: new Date() } }, 'stays', session);
+    await takeNights(product._id, list, session);
+    return { ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice, totalPrice };
+  });
+  if (isNew && product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
+  res.status(201).json(booking);
 });
 
-router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional(), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]) }) }), async (req, res) => {
+router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional(), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]), ...asked }) }), async (req, res) => {
   const { service, address, problem } = req.valid.body;
   const product = await findService(service, 'HomeService');
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
-  await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits');
+  samePrice(req.valid.body.expectedTotal, product.price);
   const { photos } = req.valid.body;
   if (photos.length && (await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category)), totalPrice: product.price });
+  const prefer = (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category));
+  const { booking } = await bookOnce(req, [], async (session) => {
+    await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits', session);
+    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer, totalPrice: product.price };
+  });
   res.status(201).json(booking);
 });
 
@@ -293,7 +299,10 @@ router.post('/:id/messages', writeLimiter, validate({ params: idParam, body: z.o
 });
 
 router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
-  const booking = await Booking.findOneAndUpdate(
+  let booking;
+  // The room is free again together with the cancellation, or neither happens.
+  await atomically(async (session) => {
+    booking = await Booking.findOneAndUpdate(
     {
       _id: req.valid.params.id,
       user: req.user._id,
@@ -303,8 +312,10 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
       $or: [{ bookingType: { $ne: 'Stay' } }, { cancelBy: { $gt: new Date() } }, { cancelBy: null, 'dates.checkIn': { $gt: new Date() } }],
     },
     { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } },
-    { returnDocument: 'after' },
-  );
+    { returnDocument: 'after', session },
+    );
+    if (booking?.bookingType === 'Stay') await freeNights(booking.service, nightList(booking.dates.checkIn, booking.nights), session);
+  });
   if (!booking) {
     const late = await Booking.exists({ _id: req.valid.params.id, user: req.user._id, bookingType: 'Stay', status: 'Confirmed', 'dates.checkIn': { $gt: new Date() } });
     if (late) throw new AppError(409, 'The time to cancel this stay has passed. Write to the help desk if something serious happened.');
@@ -313,7 +324,6 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
   }
   if (booking.captain) await notify(booking.captain, `${booking.serviceName}${booking.scheduledFor ? ` on ${booking.scheduledFor.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric' })}` : ''} was cancelled by the customer.`, '/captain-dashboard');
   if (booking.bookingType === 'Stay') {
-    await freeNights(booking.service, nightList(booking.dates.checkIn, booking.nights));
     const host = (await Product.findById(booking.service).select('seller').lean())?.seller;
     if (host) await notify(host, `${req.user.name} cancelled ${booking.serviceName} from ${booking.dates.checkIn.toISOString().slice(0, 10)}.`, '/seller');
   }

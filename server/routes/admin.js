@@ -21,6 +21,8 @@ const { notify, tellWaiting } = require('../services/notices');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect, admin } = require('../middleware/authMiddleware');
 
+const inTurn = require('../utils/inTurn');
+
 const router = express.Router();
 router.use(protect, admin);
 
@@ -86,15 +88,23 @@ router.patch(
     const { id } = req.valid.params;
     // Also guarantees that at least one admin always remains.
     if (id === String(req.user._id)) throw new AppError(400, 'You cannot change your own role or suspend yourself.');
-    const user = await User.findById(id);
-    if (!user) throw new AppError(404, 'We could not find that person.');
-    const before = `${user.role}, ${user.status}`;
-    const wasCaptain = user.role === 'captain';
+    let user;
+    let before;
+    let wasCaptain;
+    let wasSelling;
     const sells = () => user.role === 'seller' && user.status === 'active';
-    const wasSelling = sells();
-    Object.assign(user, req.valid.body);
-    user.tokenVersion += 1; // The change applies at once, on every device.
-    await user.save();
+    await inTurn(['roles'], async (session) => {
+      // Two admins who remove each other take turns, and the second is no longer one.
+      if (!(await User.exists({ _id: req.user._id, role: 'admin', status: 'active' }).session(session))) throw new AppError(403, 'Your account does not have access to this.');
+      user = await User.findById(id).session(session);
+      if (!user) throw new AppError(404, 'We could not find that person.');
+      before = `${user.role}, ${user.status}`;
+      wasCaptain = user.role === 'captain';
+      wasSelling = sells();
+      Object.assign(user, req.valid.body);
+      user.tokenVersion += 1; // The change applies at once, on every device.
+      await user.save({ session });
+    });
     if (user.role !== 'captain') await Captain.updateOne({ user: user._id }, { $set: { onDuty: false } });
     if (user.status === 'suspended') await endAllSessions(user._id);
     if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
@@ -152,11 +162,12 @@ router.post('/applications/:id/decision', validate({ params: idParam, body: z.ob
 
 router.get('/listings', async (req, res) => res.json(await Product.find({ review: 'waiting' }).sort({ updatedAt: 1 }).limit(50).populate('seller', 'name email').lean()));
 
-router.patch('/listings/:id', validate({ params: idParam, body: z.object({ approve: z.boolean(), note: z.string().trim().max(200).optional() }) }), async (req, res) => {
-  const { approve, note } = req.valid.body;
+router.patch('/listings/:id', validate({ params: idParam, body: z.object({ approve: z.boolean(), note: z.string().trim().max(200).optional(), seen: z.iso.datetime().optional() }) }), async (req, res) => {
+  const { approve, note, seen } = req.valid.body;
   const found = await Product.findById(req.valid.params.id).select('seller').lean();
   if (approve && !(await User.exists({ _id: found?.seller, role: 'seller', status: 'active' }))) throw new AppError(409, 'This seller is suspended or no longer sells here, so nothing of theirs can go on sale.');
-  const listing = await Product.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting' }, approve ? { $set: { isActive: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
+  // Not if the seller has changed it since the admin looked.
+  const listing = await Product.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting', ...(seen && { updatedAt: new Date(seen) }) }, approve ? { $set: { isActive: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
   if (!listing) throw new AppError(409, 'This listing was changed or already decided. Refresh and look again.');
   await audit(req, approve ? 'listing.approve' : 'listing.decline', listing._id, listing.name);
   await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');

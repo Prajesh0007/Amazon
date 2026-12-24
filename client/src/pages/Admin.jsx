@@ -185,7 +185,7 @@ function Listings({ onChange }) {
   const list = useApi('/admin/listings');
   const [notes, setNotes] = useState({});
   const decide = useAction(async (listing, approve) => {
-    await api.patch(`/admin/listings/${listing._id}`, { approve, note: notes[listing._id] || undefined });
+    await api.patch(`/admin/listings/${listing._id}`, { approve, note: notes[listing._id] || undefined, seen: listing.updatedAt });
     toast.success(approve ? `${listing.name} is on sale` : `${listing.name} declined`);
     list.reload();
     onChange();

@@ -27,12 +27,12 @@ router.post('/', validate({ body: z.object({ who: objectId.nullable().default(nu
 
 router.put('/:id/taken', validate({ params: idParam, body: z.object({ time: z.enum(TIMES), taken: z.boolean() }) }), async (req, res) => {
   const { time, taken } = req.valid.body;
-  const dose = await Dose.findOne({ _id: req.valid.params.id, user: req.user._id });
-  if (!dose) throw new AppError(404, 'We could not find that medicine.');
+  const mine = { _id: req.valid.params.id, user: req.user._id };
   const mark = `${dayInIndia()} ${time}`;
-  const oldest = dayInIndia(14);
-  dose.taken = [...dose.taken.filter((old) => old !== mark && old >= oldest), ...(taken ? [mark] : [])];
-  await dose.save();
+  // One step for each tap, so two quick ones are both kept.
+  const saved = await Dose.updateOne(mine, taken ? { $addToSet: { taken: mark } } : { $pull: { taken: mark } });
+  if (!saved.matchedCount) throw new AppError(404, 'We could not find that medicine.');
+  await Dose.updateOne(mine, { $pull: { taken: { $lt: dayInIndia(14) } } });
   res.status(204).end();
 });
 

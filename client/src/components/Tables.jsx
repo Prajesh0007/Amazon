@@ -4,6 +4,7 @@ import api from '../api/apiClient';
 import { clock, dayAndTime, isoDay, plural, shortDay } from '../lib/format';
 import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
+import { useRequestKey } from '../lib/requestKey';
 import SignInGate from './SignInGate';
 import { Button, Dialog, Field, Notice } from './ui';
 
@@ -16,8 +17,9 @@ export function BookTable({ kitchen, onClose, onDone }) {
   const [guests, setGuests] = useState(2);
   const [phone, setPhone] = useState(user?.phone || '');
   const times = useApi('/tables', { kitchen: kitchen._id, day });
+  const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/tables', { kitchen: kitchen._id, at, guests, phone }).catch((error) => { times.reload(); throw error; });
+    await api.post('/tables', request.sign({ kitchen: kitchen._id, at, guests, phone })).catch((error) => { times.reload(); throw error; });
     toast.success('Your table is booked');
     onDone();
     onClose();
