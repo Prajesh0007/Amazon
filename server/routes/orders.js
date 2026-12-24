@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Cart = require('../models/Cart');
@@ -8,7 +9,8 @@ const atomically = require('../utils/atomically');
 const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
-const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, stockOf, MAX_TIP } = require('../services/pricing');
+const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, stockOf, taxRate, withTax, MAX_TIP } = require('../services/pricing');
+const { hasHad } = require('../services/reviews');
 const { closedKitchen } = require('../services/kitchens');
 const { changePoints } = require('../services/points');
 const PointsEntry = require('../models/PointsEntry');
@@ -16,6 +18,7 @@ const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
+const checkPin = require('../utils/checkPin');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { addressSchema } = require('./auth');
@@ -24,7 +27,10 @@ const router = express.Router();
 router.get('/slots', async (req, res) => res.json(await listSlots()));
 router.use(protect);
 
-const DELIVERED_TYPES = ['Shopping', 'Food', 'Grocery', 'Pharmacy'];
+// What can come in one delivery. Hot food does not wait for a parcel.
+const PART = { Food: 'food', Grocery: 'home', Pharmacy: 'home', Shopping: 'shopping' };
+const DELIVERED_TYPES = Object.keys(PART);
+const MAX_OPEN = 5; // shortcut: counted before the order is saved, so orders sent at the same moment can go one or two over.
 
 const items = z
   .array(z.object({ product: objectId, qty: z.coerce.number().int().min(1).max(20, 'You can order up to 20 of one item.'), choice: z.string().trim().max(60).default('') }))
@@ -33,6 +39,7 @@ const items = z
 const tip = z.coerce.number().min(0).max(MAX_TIP, `A tip can be up to ₹${MAX_TIP}.`).default(0);
 
 const code = z.string().trim().max(20).optional();
+const phone = z.string({ error: 'Enter a phone number.' }).transform((value) => value.replace(/[\s-]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '')).pipe(z.string().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number, so the driver can call.'));
 const idOf = (value) => String(value).toLowerCase();
 
 /** "M, Navy" has to name one real value for each choice the item offers. */
@@ -54,6 +61,7 @@ const priceLines = async (requested) => {
   const products = await Product.find({ _id: { $in: [...quantities.keys()] }, isActive: true }).lean();
   const byId = new Map(products.map((p) => [String(p._id), priced(p)]));
 
+  if (new Set([...byId.values()].map((product) => PART[product.serviceType]).filter(Boolean)).size > 1) throw new AppError(409, 'Food, shopping, and groceries with medicine arrive at different times. Check them out one after the other.');
   return [...wanted.values()].map(({ id, qty, choice }) => {
     const product = byId.get(id);
     if (!product) throw new AppError(409, 'An item in your cart is no longer sold. Remove it to continue.', { product: id, choice });
@@ -63,13 +71,13 @@ const priceLines = async (requested) => {
     if (left < (product.variants ? qty : quantities.get(id))) {
       throw new AppError(409, left ? `Only ${left} of ${product.name}${product.variants ? `, ${choice}` : ''} left. Lower the quantity to continue.` : `${product.name}${product.variants ? `, ${choice},` : ''} is sold out. Remove it to continue.`, { product: id, choice });
     }
-    return { product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller, minutes: minutesIn(product.timeToDeliver), business: product.business, counted: Boolean(product.variants), needsPrescription: product.needsPrescription };
+    return { rate: taxRate(product), product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller, minutes: minutesIn(product.timeToDeliver), business: product.business, counted: Boolean(product.variants), needsPrescription: product.needsPrescription };
   });
 };
 
 /** Undoes what an order took: the stock, and the packs it used of a prescription. */
 const putBack = async (lines, session) => {
-  for (const line of lines) {
+  for (const line of lines.filter(({ gone }) => !gone)) {
     const apart = await Product.updateOne({ _id: line.product, 'variants.choice': line.choice }, { $inc: { stock: line.qty, 'variants.$.stock': line.qty } }, { session });
     // A size the seller has since dropped is not counted any more.
     if (!apart.matchedCount) await Product.updateOne({ _id: line.product, variants: { $exists: false } }, { $inc: { stock: line.qty } }, { session });
@@ -117,22 +125,26 @@ const prescriptionMissing = async (lines, user) => {
 
 router.post('/quote', validate({ body: z.object({ items, tip, code, gift: z.boolean().default(false), usePoints: z.boolean().default(false), slot: z.iso.datetime().optional() }) }), async (req, res) => {
   const { tip: wanted, gift, usePoints } = req.valid.body;
-  const lines = await priceLines(req.valid.body.items);
-  const { discount, problem } = await applyOffer(req.valid.body.code, lines, req.user._id);
+  const found = await priceLines(req.valid.body.items);
+  const { discount, problem } = await applyOffer(req.valid.body.code, found, req.user._id);
+  const lines = withTax(found, discount);
   const { points } = req.user;
   res.json({ lines, closed: await closedKitchen(lines, req.valid.body.slot ? new Date(req.valid.body.slot) : new Date()), offerProblem: problem, prescriptionMissing: await prescriptionMissing(lines, req.user._id), points, eta: etaOf(lines), ...orderTotals(lines, { tip: wanted, discount, gift, points: usePoints ? points : 0 }) });
 });
 
 /** Checks, prices and saves an order. Asking twice with the same key gives back the first one. */
-async function placeOrder(person, body, { fromCart = true } = {}) {
+async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {}) {
   const user = person._id;
   const { idempotencyKey, shippingAddress, paymentMethod } = body;
   const findMade = () => Order.findOne({ user, idempotencyKey });
   const already = await findMade();
   if (already) return { order: sameOrder(already, body) };
 
-  const lines = await priceLines(body.items);
-  const { discount, offer, problem } = await applyOffer(body.code, lines, user);
+  if ((await Order.countDocuments({ user, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) >= MAX_OPEN) throw new AppError(409, `You have ${MAX_OPEN} orders on the way. Wait for one to arrive before placing another.`);
+  const found = await priceLines(body.items);
+  if (found.some((line) => String(line.seller) === String(user))) throw new AppError(409, 'You cannot buy your own listing.');
+  const { discount, offer, problem } = await applyOffer(body.code, found, user, body.phone);
+  const lines = withTax(found, discount);
   if (problem) {
     // The code may have just been used by this very order, sent twice at the same moment.
     const made = await findMade();
@@ -148,6 +160,7 @@ async function placeOrder(person, body, { fromCart = true } = {}) {
   const { gift, usePoints } = body;
   const totals = orderTotals(lines, { tip: body.tip, discount, gift: Boolean(gift), points: usePoints ? person.points : 0 });
   const { expectedTotal } = body;
+  if (totals.itemsPrice > upTo) throw new AppError(409, `The same items now come to ₹${totals.itemsPrice.toLocaleString('en-IN')}, much more than before. Order them yourself if that is fine.`);
   if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
     throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
   }
@@ -169,6 +182,8 @@ async function placeOrder(person, body, { fromCart = true } = {}) {
         user,
         orderItems: lines,
         shippingAddress,
+        phone: body.phone,
+        pin: String(crypto.randomInt(10_000)).padStart(4, '0'),
         paymentMethod,
         ...totals,
         offer,
@@ -180,7 +195,7 @@ async function placeOrder(person, body, { fromCart = true } = {}) {
         idempotencyKey,
       }], { session });
       if (totals.pointsUsed) await PointsEntry.create([{ user, amount: -totals.pointsUsed, reason: 'spent', order: order._id }], { session });
-      if (fromCart) await Cart.updateOne({ user }, { $set: { items: [] } }, { session });
+      if (fromCart) await Cart.updateOne({ user }, { $pull: { items: { product: { $in: lines.map((line) => line.product) } } } }, { session });
       await Refill.updateMany({ user, product: { $in: lines.map((line) => line.product) } }, [{ $set: { nextOn: { $add: ['$$NOW', { $multiply: ['$everyDays', 86_400_000] }] } } }], { updatePipeline: true, session });
     });
   } catch (error) {
@@ -208,6 +223,7 @@ router.post(
       note: z.string().trim().max(200, 'A note can be at most 200 characters.').optional(),
       slot: z.iso.datetime().optional(),
       shippingAddress: addressSchema,
+      phone,
       paymentMethod: z.enum(['Cash on delivery'], { error: 'Choose how you want to pay.' }),
       expectedTotal: z.number().min(0).optional(),
       idempotencyKey: z.uuid(),
@@ -219,8 +235,8 @@ router.post(
   },
 );
 
-/** Whether this person has had this item delivered, which lets them add photos to a review. */
-router.get('/received', validate({ query: z.object({ product: objectId }) }), async (req, res) => res.json({ received: Boolean(await Order.exists({ user: req.user._id, status: 'Delivered', 'orderItems.product': req.valid.query.product })) }));
+/** Whether this person may review something. */
+router.get('/received', validate({ query: z.object({ product: objectId }) }), async (req, res) => res.json({ received: await hasHad(req.user._id, req.valid.query.product) }));
 
 router.get('/myorders', async (req, res) => {
   res.json(await Order.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).select('-idempotencyKey').lean());
@@ -240,19 +256,25 @@ router.get('/', admin, validate({ query: z.object({ status: z.enum(Order.ORDER_S
   const filter = status ? { status } : {};
   const [total, orders] = await Promise.all([
     Order.countDocuments(filter),
-    Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('-idempotencyKey').populate('user', 'name email').lean(),
+    Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('-idempotencyKey -pin').populate('user', 'name email').lean(),
   ]);
   res.json({ orders, page, pages: Math.max(1, Math.ceil(total / 20)), total });
 });
 
 const sellsEverything = (order, user) => user.role === 'seller' && order.orderItems.every((line) => String(line.seller) === String(user._id));
 
+/** The PIN is for the customer's eyes only. */
+const forEyes = (order, viewer) => {
+  const { pin, ...rest } = order.toObject();
+  return String(order.user) === String(viewer._id) ? { ...rest, pin } : rest;
+};
+
 router.get('/:id', validate({ params: idParam }), async (req, res) => {
   const order = await Order.findById(req.valid.params.id).select('-idempotencyKey');
   const allowed = order && (String(order.user) === String(req.user._id) || req.user.role === 'admin' || sellsEverything(order, req.user));
   // The same answer for "not yours" and "not there", so order ids cannot be probed.
   if (!allowed) throw new AppError(404, 'We could not find that order.');
-  res.json(order);
+  res.json(forEyes(order, req.user));
 });
 
 const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Delivered: 'has arrived', Cancelled: 'was cancelled', Returned: 'has been returned' };
@@ -260,7 +282,7 @@ const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Deliver
 /** Moves an order on. Its stock, packs and points move with it, or nothing does. */
 const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
   const changes = { status, ...set };
-  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
+  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), ...(by.role === 'seller' && { cashWith: by._id }), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
   const back = status === 'Cancelled' || status === 'Returned';
   let updated;
   await atomically(async (session) => {
@@ -284,25 +306,80 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
   res.json(await setStatus(order, 'Cancelled', req.user));
 });
 
-router.patch('/:id/status', validate({ params: idParam, body: z.object({ status: z.enum(Order.ORDER_STATUSES) }) }), async (req, res) => {
+router.patch('/:id/status', validate({ params: idParam, body: z.object({ status: z.enum(Order.ORDER_STATUSES), pin: z.string().trim().max(4).optional() }) }), async (req, res) => {
   const order = await Order.findById(req.valid.params.id);
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
   const { status } = req.valid.body;
   if (!Order.ORDER_FLOW[order.status].includes(status)) throw new AppError(409, `An order that is ${order.status.toLowerCase()} cannot become ${status.toLowerCase()}.`);
+  // An admin can close an order without the PIN, and that is written down below.
+  if (status === 'Delivered' && req.user.role !== 'admin') await checkPin(Order, order, req.valid.body.pin, { wrong: 'That PIN is not right. Ask the customer for the four digits on their order page.', spent: 'Too many wrong PINs. Ask the help desk to check with the customer.' });
   const updated = await setStatus(order, status, req.user);
   if (req.user.role === 'admin') {
     await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'order.status', target: String(order._id), detail: `${order.status} to ${status}` });
   }
-  res.json(updated);
+  res.json(forEyes(updated, req.user));
+});
+
+/** Takes one line out of an order and works the money out again. */
+const removeLine = async (order, index, gone, by) => {
+  const line = order.orderItems[index];
+  if (!line || line.gone) throw new AppError(409, 'That item is not in this order any more.');
+  const price = line.price * line.qty;
+  const off = Math.round((order.discount * price) / order.itemsPrice);
+  const tax = line.tax ?? Math.round((order.taxPrice * price) / order.itemsPrice);
+  const due = order.totalPrice - (price - off + tax);
+  const pointsBack = Math.max(0, -due); // More was paid in points than the rest costs.
+  const earned = order.status === 'Delivered' ? pointsEarned(order.itemsPrice - price - (order.discount - off)) : 0;
+  const at = `orderItems.${index}.gone`;
+  let updated;
+  await atomically(async (session) => {
+    updated = await Order.findOneAndUpdate(
+      { _id: order._id, status: order.status, totalPrice: order.totalPrice, [at]: null },
+      {
+        $set: {
+          [at]: gone,
+          itemsPrice: order.itemsPrice - price,
+          discount: order.discount - off,
+          taxPrice: order.taxPrice - tax,
+          totalPrice: Math.max(0, due),
+          pointsUsed: order.pointsUsed - pointsBack,
+          pointsEarned: earned,
+          refunded: order.refunded + (order.isPaid ? order.totalPrice - Math.max(0, due) : 0),
+        },
+      },
+      { returnDocument: 'after', session },
+    ).select('-idempotencyKey');
+    if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
+    await putBack([line], session);
+    await changePoints(order.user, pointsBack - (order.pointsEarned - earned), 'returned', { order: order._id }, session);
+  });
+  await tellWaiting(line.product);
+  if (String(order.user) !== String(by._id)) await notify(order.user, `${line.name} was ${gone}.`, `/orders/${order._id}`);
+  return updated;
+};
+const staying = (order) => order.orderItems.map((line, i) => (line.gone ? -1 : i)).filter((i) => i >= 0);
+
+router.post('/:id/items/:index/cancel', validate({ params: idParam.extend({ index: z.coerce.number().int().min(0).max(49) }) }), async (req, res) => {
+  const { id, index } = req.valid.params;
+  const order = await Order.findOne({ _id: id, user: req.user._id });
+  if (!order) throw new AppError(404, 'We could not find that order.');
+  if (order.status !== 'Placed') throw new AppError(409, 'This order is already packed. You can still cancel all of it until it leaves.');
+  const last = staying(order).length === 1 && staying(order)[0] === index;
+  res.json(last ? await setStatus(order, 'Cancelled', req.user) : await removeLine(order, index, 'cancelled', req.user));
 });
 
 const RETURN_DAYS = 7;
 
-router.post('/:id/return', validate({ params: idParam, body: z.object({ reason: text(5, 300, 'The reason') }) }), async (req, res) => {
+router.post('/:id/return', validate({ params: idParam, body: z.object({ reason: text(5, 300, 'The reason'), items: z.array(z.number().int().min(0).max(49)).min(1, 'Choose what to send back.').max(50).optional() }) }), async (req, res) => {
+  const { reason, items: wanted } = req.valid.body;
+  if (wanted) {
+    const mine = await Order.findOne({ _id: req.valid.params.id, user: req.user._id }).lean();
+    if (!mine || !wanted.every((i) => staying(mine).includes(i))) throw new AppError(400, 'Choose items that are in this order.');
+  }
   // Food, groceries and medicine cannot be sold again, so only things from the shopping centre come back.
   const order = await Order.findOneAndUpdate(
     { _id: req.valid.params.id, user: req.user._id, status: 'Delivered', deliveredAt: { $gt: new Date(Date.now() - RETURN_DAYS * 86_400_000) }, 'returnRequest.status': null, 'orderItems.serviceType': { $not: { $in: ['Food', 'Grocery', 'Pharmacy'] } } },
-    { $set: { returnRequest: { reason: req.valid.body.reason, at: new Date(), status: 'asked' } } },
+    { $set: { returnRequest: { reason, items: wanted && [...new Set(wanted)], at: new Date(), status: 'asked' } } },
     { returnDocument: 'after' },
   ).select('-idempotencyKey');
   if (!order) throw new AppError(409, `You can ask once to return shopping items, within ${RETURN_DAYS} days of getting them.`);
@@ -315,11 +392,17 @@ router.patch('/:id/return', validate({ params: idParam, body: z.object({ accept:
   const { accept } = req.valid.body;
   const asked = { 'returnRequest.status': 'asked' };
   if (order.returnRequest?.status !== 'asked') throw new AppError(409, 'This return has already been decided.');
-  if (accept) await setStatus(order, 'Returned', req.user, { match: asked, set: { 'returnRequest.status': 'accepted', isPaid: false } });
+  const some = order.returnRequest.items;
+  if (accept && some?.length && some.length < staying(order).length) {
+    let now = order;
+    // Marked as accepted last, so a crash half way can be finished by pressing the button again.
+    for (const index of some) if (!now.orderItems[index].gone) now = await removeLine(now, index, 'returned', req.user);
+    await Order.updateOne({ _id: order._id, ...asked }, { $set: { 'returnRequest.status': 'accepted' } });
+  } else if (accept) await setStatus(order, 'Returned', req.user, { match: asked, set: { 'returnRequest.status': 'accepted', isPaid: false } });
   else if (!(await Order.updateOne({ _id: order._id, ...asked }, { $set: { 'returnRequest.status': 'declined' } })).modifiedCount) throw new AppError(409, 'This return has already been decided.');
   else await notify(order.user, `The return of ${order.orderItems[0].name} was not accepted.`, `/orders/${order._id}`);
   if (req.user.role === 'admin') await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'order.return', target: String(order._id), detail: accept ? 'accepted' : 'declined' });
-  res.json(await Order.findById(order._id).select('-idempotencyKey'));
+  res.json(forEyes(await Order.findById(order._id).select('-idempotencyKey'), req.user));
 });
 
 module.exports = router;

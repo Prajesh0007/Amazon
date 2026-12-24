@@ -18,7 +18,7 @@ function Check({ item, strict, onDone }) {
   });
   return (
     <li className="block-card grid gap-3 p-5">
-      <div><h2 className="text-2xl">{item.user?.name}</h2><p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p></div>
+      <div><h2 className="text-2xl">{item.user?.name}</h2><p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p>{item.sentBefore > 0 && <p className="font-semibold text-brick">This exact photo has been sent {item.sentBefore === 1 ? 'once' : `${item.sentBefore} times`} before.</p>}</div>
       <fieldset>
         <legend className="mb-1.5 font-semibold">Packs written on it</legend>
         <div className="grid gap-2">

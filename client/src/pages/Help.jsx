@@ -8,7 +8,7 @@ import { shortId } from '../lib/format';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 
 const ANSWERS = [
-  ['How do I cancel?', 'Open the order or booking and choose Cancel. Orders can be cancelled until they go out for delivery, stays until the day you check in.'],
+  ['How do I cancel?', 'Open the order or booking and choose Cancel. Orders can be cancelled until they go out for delivery, stays until the day their page says. If your captain sets off and does not turn up, you can cancel after ten minutes.'],
   ['How do returns work?', 'Things from the shopping centre can go back within 7 days. Open the order and choose Return it.'],
   ['What are town points?', 'You get one point for every ₹50 you spend, once it is delivered or done. A point is worth ₹1 and can pay for up to half of your items.'],
   ['How do I pay?', 'In cash, when your order arrives or the job is done.'],

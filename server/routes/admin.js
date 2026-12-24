@@ -8,6 +8,10 @@ const RoleApplication = require('../models/RoleApplication');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
 const Offer = require('../models/Offer');
+const Question = require('../models/Question');
+const Review = require('../models/Review');
+const { SKILLS } = require('./applications');
+const { updateRating } = require('../services/reviews');
 const Business = require('../models/Business');
 const Payout = require('../models/Payout');
 const { weekOf, mondayOf, isReady } = require('../services/payouts');
@@ -44,6 +48,7 @@ router.get('/stats', async (req, res) => {
     Order.aggregate([
       { $match: live },
       { $unwind: '$orderItems' },
+      { $match: { 'orderItems.gone': null } },
       { $group: { _id: '$orderItems.serviceType', revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
       { $sort: { revenue: -1 } },
     ]),
@@ -70,7 +75,8 @@ router.get('/users', validate({ query: z.object({ q: z.string().trim().max(80).o
     User.countDocuments(filter),
     User.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('name email role status createdAt').lean(),
   ]);
-  res.json({ users, page, pages: Math.max(1, Math.ceil(total / 20)), total });
+  const desks = new Map((await Captain.find({ user: { $in: users.map((user) => user._id) } }).select('user skills').lean()).map((desk) => [String(desk.user), desk.skills]));
+  res.json({ users: users.map((user) => (user.role === 'captain' ? { ...user, skills: desks.get(String(user._id)) || ['Ride'] } : user)), page, pages: Math.max(1, Math.ceil(total / 20)), total });
 });
 
 router.patch(
@@ -84,16 +90,44 @@ router.patch(
     if (!user) throw new AppError(404, 'We could not find that person.');
     const before = `${user.role}, ${user.status}`;
     const wasCaptain = user.role === 'captain';
+    const sells = () => user.role === 'seller' && user.status === 'active';
+    const wasSelling = sells();
     Object.assign(user, req.valid.body);
     user.tokenVersion += 1; // The change applies at once, on every device.
     await user.save();
     if (user.role !== 'captain') await Captain.updateOne({ user: user._id }, { $set: { onDuty: false } });
     if (user.status === 'suspended') await endAllSessions(user._id);
     if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
+    if (wasSelling && !sells()) await Product.updateMany({ seller: user._id, isActive: true }, { $set: { isActive: false, paused: true } });
+    if (sells() && !wasSelling) await Product.updateMany({ seller: user._id, paused: true }, { $set: { isActive: true }, $unset: { paused: 1 } });
     await audit(req, 'user.update', user.email, `${before} to ${user.role}, ${user.status}`);
     res.json({ _id: user._id, name: user.name, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt });
   },
 );
+
+router.put('/captains/:id/skills', validate({ params: idParam, body: z.object({ skills: z.array(z.enum(SKILLS)).min(1, 'Choose at least one.').max(SKILLS.length) }) }), async (req, res) => {
+  const { id } = req.valid.params;
+  if (!(await User.exists({ _id: id, role: 'captain' }))) throw new AppError(404, 'We could not find that captain.');
+  await Captain.updateOne({ user: id }, { $set: { skills: req.valid.body.skills } }, { upsert: true });
+  await audit(req, 'captain.skills', id, req.valid.body.skills.join(', '));
+  res.status(204).end();
+});
+
+/** Takes a review or a question off the site for good. */
+router.delete('/reviews/:id', validate({ params: idParam }), async (req, res) => {
+  const review = await Review.findByIdAndDelete(req.valid.params.id);
+  if (!review) throw new AppError(404, 'That review is already gone.');
+  await updateRating(review.product);
+  await audit(req, 'review.remove', review.user, review.comment.slice(0, 120));
+  res.status(204).end();
+});
+
+router.delete('/questions/:id', validate({ params: idParam }), async (req, res) => {
+  const question = await Question.findByIdAndDelete(req.valid.params.id);
+  if (!question) throw new AppError(404, 'That question is already gone.');
+  await audit(req, 'question.remove', question.user, question.question.slice(0, 120));
+  res.status(204).end();
+});
 
 router.get('/applications', async (req, res) => {
   res.json(await RoleApplication.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(50).populate('user', 'name email').lean());
@@ -109,6 +143,8 @@ router.post('/applications/:id/decision', validate({ params: idParam, body: z.ob
   if (!application) throw new AppError(409, 'This application has already been decided.');
   // Only an ordinary account is promoted, so an approval can never lower an admin's access.
   if (approve) await User.updateOne({ _id: application.user, role: 'user' }, { $set: { role: application.role } });
+  if (approve && application.role === 'seller') await Product.updateMany({ seller: application.user, paused: true }, { $set: { isActive: true }, $unset: { paused: 1 } });
+  if (approve && application.role === 'captain') await Captain.updateOne({ user: application.user }, { $set: { skills: application.skills || ['Ride'] } }, { upsert: true });
   await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
   await notify(application.user, approve ? `You are approved as a ${application.role}. Sign out and in again to open your desk.` : 'Your application was not accepted this time.', '/partner');
   res.json(application);
@@ -118,6 +154,8 @@ router.get('/listings', async (req, res) => res.json(await Product.find({ review
 
 router.patch('/listings/:id', validate({ params: idParam, body: z.object({ approve: z.boolean(), note: z.string().trim().max(200).optional() }) }), async (req, res) => {
   const { approve, note } = req.valid.body;
+  const found = await Product.findById(req.valid.params.id).select('seller').lean();
+  if (approve && !(await User.exists({ _id: found?.seller, role: 'seller', status: 'active' }))) throw new AppError(409, 'This seller is suspended or no longer sells here, so nothing of theirs can go on sale.');
   const listing = await Product.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting' }, approve ? { $set: { isActive: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
   if (!listing) throw new AppError(409, 'This listing was changed or already decided. Refresh and look again.');
   await audit(req, approve ? 'listing.approve' : 'listing.decline', listing._id, listing.name);

@@ -81,7 +81,7 @@ test('a stay is priced per night with tax', async () => {
   const res = await user.post('/api/bookings/stay', { service: String(stay._id), checkIn: day(3), checkOut: day(6), guests: 2 });
   assert.equal(res.status, 201);
   assert.equal(res.body.nights, 3);
-  assert.equal(res.body.totalPrice, Math.round(stay.price * 3 * 1.18));
+  assert.equal(res.body.totalPrice, Math.round(stay.price * 3 * (stay.price <= 7500 ? 1.05 : 1.18)));
   assert.equal(res.body.status, 'Confirmed');
 });
 
@@ -172,11 +172,11 @@ test('when a captain is suspended, their customer is not left stuck', async () =
 });
 
 test('a captain cannot hold two visits less than two hours apart, even with two quick taps', async () => {
-  const [captain, user] = [await person('captain'), await person()];
+  const [captain, user, other] = [await person('captain'), await person(), await person()];
   await captain.put('/api/captain/duty', { onDuty: true });
   const service = String((await product('HomeService'))._id);
-  const at = async (hours) => (await user.post('/api/bookings/home-service', { service, scheduledFor: new Date(Date.parse(noonInIndia(9)) + hours * 3_600_000).toISOString(), address: '4 Carter Road, Bandra' })).body._id;
-  const [noon, same, one, two] = [await at(0), await at(0), await at(1), await at(2)];
+  const at = async (hours, who = user) => (await who.post('/api/bookings/home-service', { service, scheduledFor: new Date(Date.parse(noonInIndia(9)) + hours * 3_600_000).toISOString(), address: '4 Carter Road, Bandra' })).body._id;
+  const [noon, same, one, two] = [await at(0), await at(0), await at(1, other), await at(2, other)];
   const accept = (id) => captain.post(`/api/captain/jobs/${id}/accept`);
   assert.deepEqual((await Promise.all([accept(noon), accept(same)])).map((r) => r.status).sort(), [200, 409]);
   const refused = await accept(one);

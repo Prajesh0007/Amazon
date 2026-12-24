@@ -40,6 +40,18 @@ function CurrentJob({ job, onChange }) {
     if (data.status === 'Completed') toast.success(`Done. You earned ${inr(data.payout)}`);
     onChange();
   });
+  const release = useAction(async () => {
+    await api.post(`/captain/jobs/${job._id}/release`);
+    toast('Given back. Someone else can take it.');
+    onChange();
+  });
+  const [extra, setExtra] = useState({ what: '', price: '' });
+  const ask = useAction(async () => {
+    await api.post(`/captain/jobs/${job._id}/extras`, { what: extra.what, price: Number(extra.price) });
+    setExtra({ what: '', price: '' });
+    toast.success('Asked. It is added once they say yes.');
+    onChange();
+  });
   const ride = job.bookingType === 'Ride';
   return (
     <li className="block-card overflow-hidden">
@@ -49,6 +61,7 @@ function CurrentJob({ job, onChange }) {
         <h3 className="mt-1 text-2xl">{job.serviceName} for {job.customer}</h3>
         {job.scheduledFor && ride && <p className="font-semibold">Pick up at {dayAndTime(job.scheduledFor)}</p>}
         {job.problem && <p className="mt-1">“{job.problem}”</p>}
+        {job.photos?.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{job.photos.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={`The problem, photo ${i + 1}`} className="size-24 rounded-[10px] object-cover" /></a>)}</div>}
         {ride ? <p className="text-soft">{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}, {job.address}</p>}
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
           {job.phone && <a className="link inline-flex items-center gap-1.5" href={`tel:${job.phone}`}><Phone size={17} aria-hidden="true" /> {job.phone}</a>}
@@ -56,10 +69,13 @@ function CurrentJob({ job, onChange }) {
         </div>
         {started && navigator.geolocation && <label className="mt-3 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={sharing} onChange={(event) => setSharing(event.target.checked)} /> Show {job.customer} where I am</label>}
         {problem && sharing && <Notice tone="error" className="mt-3">{problem}</Notice>}
-        {asksPin && <Field className="mt-3 max-w-40" label="Passenger's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
-        {advance.error && <Notice tone="error" className="mt-3">{advance.error}</Notice>}
+        {asksPin && <Field className="mt-3 max-w-40" label="Customer's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
+        {job.extras?.length > 0 && <ul className="mt-3">{job.extras.map((row) => <li key={row._id}>{row.what}, {inr(row.price)}: <strong>{{ asked: 'waiting for an answer', agreed: 'added', refused: 'they said no' }[row.state]}</strong></li>)}</ul>}
+        {!ride && job.status === 'In-Progress' && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); ask.run(); }}><Field className="min-w-40 flex-1" label="Extra part or work" required minLength={3} maxLength={80} value={extra.what} onChange={(event) => setExtra({ ...extra, what: event.target.value })} /><Field className="w-28" label="Rupees" type="number" required min="1" max="20000" value={extra.price} onChange={(event) => setExtra({ ...extra, price: event.target.value })} /><Button type="submit" busy={ask.busy}>Ask</Button></form>}
+        {(advance.error || ask.error || release.error) && <Notice tone="error" className="mt-3">{advance.error || ask.error || release.error}</Notice>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p><span className="font-semibold text-2xl tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you</span></p>
+          <p><span className="font-semibold text-2xl tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you, collect {inr(job.collect)}</span></p>
+          {['Confirmed', 'Arriving'].includes(job.status) && <Button busy={release.busy} onClick={release.run}>I cannot come</Button>}
           <Button variant="primary" busy={advance.busy} disabled={asksPin && pin.length < 4} onClick={advance.run}>{NEXT[job.bookingType][job.status]}</Button>
         </div>
       </div>

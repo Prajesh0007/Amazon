@@ -63,7 +63,7 @@ test('pictures stop before the database is full, and orders carry on', async () 
   const send = (who, url) => who.post(url).set('Content-Type', 'image/png').send(png);
   const { body } = await send(seller, '/api/photos');
   assert.equal((await Photo.findById(body.url.slice(-24)).lean()).bytes, png.length);
-  const full = await Promise.all([[Photo, 'owner', 300], [Prescription, 'user', 100]].map(([Model, who, mb]) => Model.create({ [who]: seller.id, image: png, bytes: mb * 1_000_000, type: 'image/png' })));
+  const full = await Promise.all([[Photo, 'owner', 300], [Prescription, 'user', 100]].map(([Model, who, mb]) => Model.create({ [who]: seller.id, shop: true, image: png, bytes: mb * 1_000_000, type: 'image/png' })));
   assert.equal((await send(seller, '/api/photos')).status, 503);
   assert.equal((await send(user, '/api/prescriptions')).status, 503);
   assert.equal((await request(app).get(body.url)).status, 200, 'the ones already there still show');
@@ -117,8 +117,8 @@ test('friends fill one food order together, and each touches only their own dish
 
 test('weekly groceries are ordered once a week, and a problem is told', async () => {
   const [user, stranger] = [await person(), await person()];
-  const [milk, dish] = [await product('Grocery'), await product('Food')];
-  const { body: order } = await user.post('/api/orders', orderBody([line(milk._id, 2), line(dish._id)]));
+  const [milk, dish, balm] = [await product('Grocery'), await product('Food'), await product('Pharmacy')];
+  const { body: order } = await user.post('/api/orders', orderBody([line(milk._id, 2), line(balm._id)]));
   assert.equal((await stranger.post('/api/repeats', { order: order._id })).status, 409);
   const [repeat] = (await user.post('/api/repeats', { order: order._id })).body;
   assert.deepEqual([repeat.items.length, repeat.nextOn], [1, day(7)], 'only the groceries');
@@ -188,8 +188,9 @@ test('captains close by see a ride a minute before the others', async () => {
 test('a customer chooses who comes, by rating', async () => {
   const [good, better, user] = [await person('captain'), await person('captain'), await person()];
   const Captain = require('../models/Captain');
-  await Captain.create([{ user: good.id, rating: 4.1, numRatings: 3, onDuty: true }, { user: better.id, rating: 4.9, numRatings: 8, onDuty: true }]);
-  const { body: workers } = await user.get('/api/bookings/workers');
+  await Captain.updateOne({ user: good.id }, { rating: 4.1, numRatings: 3, onDuty: true });
+  await Captain.updateOne({ user: better.id }, { rating: 4.9, numRatings: 8, onDuty: true });
+  const { body: workers } = await user.get('/api/bookings/workers?skill=Plumbing');
   const places = [better.id, good.id].map((id) => workers.findIndex((w) => w._id === id));
   assert.ok(places[0] > -1 && places[0] < places[1]);
   assert.deepEqual(Object.keys(workers[0]).sort(), ['_id', 'name', 'numRatings', 'rating']);

@@ -10,3 +10,6 @@ export const stockOf = ({ stock, variants }, choice = '') => (variants ? variant
 
 /** Every way to combine the choices, written as orders write them: "M, Navy". */
 export const combine = (choices) => choices.reduce((all, { values }) => all.flatMap((start) => values.map((value) => (start ? `${start}, ${value}` : value))), ['']);
+
+/** Fruit and vegetables are 1 kg unless someone picks another weight, so they can be added from a card. */
+export const usualChoice = ({ serviceType, choices }, choice) => choice || (serviceType === 'Grocery' && choices?.length ? choices.map(({ values }) => values[0]).join(', ') : '');

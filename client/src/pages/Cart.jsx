@@ -10,7 +10,8 @@ import useAppStore, { isDemo } from '../store/useAppStore';
 import { SaveAsList } from '../components/Lists';
 import { linePrice, stockOf } from '../lib/price';
 import Swaps from '../components/Swaps';
-import useCartStore, { sumItems } from '../store/useCartStore';
+import { partsOf } from '../lib/services';
+import useCartStore from '../store/useCartStore';
 import useProductStore from '../store/useProductStore';
 import Scene from '../three/Scene';
 
@@ -25,14 +26,13 @@ const keepForLater = (product, choice) => {
 export default function Cart() {
   useTitle('Cart');
   const items = useCartStore((state) => state.items);
-  const sum = useCartStore(sumItems);
   const demo = useAppStore(isDemo);
 
   if (!items.length) {
     return (
       <div className="wrap py-10">
         <Empty title="Your cart is empty" picture={<Scene scene="parcel" id="open" className="h-52 w-72 max-w-full" />} action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/shopping-hub">Go shopping</Button><Button to="/food-hub">Order food</Button></div>}>
-          Add something from the shops, the kitchen, the market or the pharmacy. It can all go in one order.
+          Add something from the shops, the kitchen, the market or the pharmacy. Food, groceries and parcels are each checked out on their own.
         </Empty>
       </div>
     );
@@ -41,7 +41,7 @@ export default function Cart() {
   const groups = SERVICES.map((service) => ({ ...service, lines: items.filter((item) => item.product.serviceType === service.id) })).filter(({ lines }) => lines.length);
   return (
     <div className="wrap py-8">
-      <PageHead title="Your cart" scene={{ scene: 'parcel', id: 'open' }}>From several shops, delivered as one order.</PageHead>
+      <PageHead title="Your cart" scene={{ scene: 'parcel', id: 'open' }}>Food, groceries and parcels each come when they are ready.</PageHead>
       <div className="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
         <div className="arrives grid gap-6">
           {groups.map(({ id, name, lines }) => (
@@ -66,10 +66,18 @@ export default function Cart() {
           ))}
         </div>
         <aside className="block-card grid gap-4 p-5 lg:sticky lg:top-24">
-          <DeliveryMeter sum={sum} />
-          <p className="flex justify-between font-display text-2xl"><span>Items</span><span className="font-sans font-semibold tabular-nums">{inr(sum)}</span></p>
+          {partsOf(items).map((part, i) => {
+            const sum = part.items.reduce((total, item) => total + item.qty * linePrice(item), 0);
+            return (
+              <section key={part.id} className={`grid gap-3 ${i ? 'border-t pt-4' : ''}`}>
+                <p className="flex justify-between gap-3 font-display text-2xl"><span>{part.name}</span><span className="font-sans font-semibold tabular-nums">{inr(sum)}</span></p>
+                <DeliveryMeter sum={sum} />
+                {!demo && <Button variant="primary" to={`/checkout?part=${part.id}`}>Check out<span className="sr-only"> {part.name}</span></Button>}
+              </section>
+            );
+          })}
           <p className="text-soft">Tax and delivery are added on the next page.</p>
-          {demo ? <p className="font-semibold">Orders are switched off in this preview.</p> : <Button variant="primary" to="/checkout">Go to checkout</Button>}
+          {demo && <p className="font-semibold">Orders are switched off in this preview.</p>}
           <SaveAsList />
         </aside>
       </div>

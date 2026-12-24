@@ -15,3 +15,8 @@ export const serviceById = (id) => SERVICES.find((service) => service.id === id)
 
 /** Goods go in the cart. Stays, rides and home help are booked for a time instead. */
 export const isBooked = (serviceType) => ['Stay', 'Ride', 'HomeService'].includes(serviceType);
+
+/** What comes in one delivery. Hot food does not wait for a parcel. */
+export const PARTS = [['food', 'Food', ['Food']], ['home', 'Groceries and health', ['Grocery', 'Pharmacy']], ['shopping', 'Shopping', ['Shopping']]];
+/** The parts of this cart that have something in them. */
+export const partsOf = (items) => PARTS.map(([id, name, shops]) => ({ id, name, items: items.filter(({ product }) => shops.includes(product.serviceType)) })).filter((part) => part.items.length);

@@ -24,7 +24,7 @@ export default function GroupOrder() {
   const close = useAction(async () => {
     const { data: all } = await api.post(`/groups/${code}/close`);
     all.items.forEach(({ product, qty, choice }) => useCartStore.getState().add(product, qty, choice));
-    go('/checkout');
+    go('/checkout?part=food');
   });
   if (error && !data) return <div className="wrap py-10"><Empty title="We cannot open this group order" action={<Button to="/food-hub" variant="primary">See the food</Button>}>{error}</Empty></div>;
   if (!data) return <Loading />;

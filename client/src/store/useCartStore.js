@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import api from '../api/apiClient';
-import { linePrice, stockOf } from '../lib/price';
+import { linePrice, stockOf, usualChoice } from '../lib/price';
 
 export const MAX_QTY = 20;
 
@@ -43,7 +43,8 @@ const useCartStore = create(
         setCode: (code) => set({ code }),
         unsaved: false, // True until the account has the latest change.
 
-        setQty: (product, qty, choice = '') => {
+        setQty: (product, qty, picked) => {
+          const choice = usualChoice(product, picked);
           const next = limit(product, qty, choice);
           const isLine = same(product._id, choice);
           const others = get().items.filter((item) => !isLine(item));
@@ -52,7 +53,8 @@ const useCartStore = create(
           set({ items });
           save();
         },
-        add: (product, qty = 1, choice = '') => {
+        add: (product, qty = 1, picked) => {
+          const choice = usualChoice(product, picked);
           const current = get().items.find(same(product._id, choice))?.qty || 0;
           get().setQty(product, current + qty, choice);
         },
@@ -61,10 +63,8 @@ const useCartStore = create(
           set({ items: get().items.filter((item) => !isLine(item)) });
           save();
         },
-        clear: () => {
-          clearTimeout(timer);
-          set({ items: [], unsaved: false, code: '' });
-        },
+        /** After an order: what was in it leaves, the rest stays. The server has already done the same. */
+        ordered: (lines) => set({ items: get().items.filter((item) => !lines.includes(item)), code: '' }),
 
         /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
         attach: async (userId) => {

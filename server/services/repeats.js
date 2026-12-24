@@ -16,7 +16,8 @@ async function runRepeats() {
     if (person) {
       const items = repeat.items.map((line) => ({ ...line, product: String(line.product) }));
       try {
-        const { order, isNew } = await placeOrder(person, { items, shippingAddress: repeat.shippingAddress, paymentMethod: 'Cash on delivery', tip: 0, usePoints: false, idempotencyKey: `weekly:${repeat._id}:${repeat.nextOn}` }, { fromCart: false });
+        const { order, isNew } = await placeOrder(person, { items, shippingAddress: repeat.shippingAddress, phone: repeat.phone || person.phone, paymentMethod: 'Cash on delivery', tip: 0, usePoints: false, idempotencyKey: `weekly:${repeat._id}:${repeat.nextOn}` }, { fromCart: false, upTo: repeat.price ? repeat.price * 1.2 : undefined }); // A fifth more than last time is worth asking about.
+        repeat.price = order.itemsPrice;
         if (isNew) {
           placed += 1;
           await notify(person._id, `Your weekly groceries are ordered. Keep ₹${order.totalPrice.toLocaleString('en-IN')} ready.`, `/orders/${order._id}`);
@@ -28,7 +29,7 @@ async function runRepeats() {
     }
     let next = repeat.nextOn;
     while (next <= today) next = dayFrom(7, next);
-    await RepeatOrder.updateOne({ _id: repeat._id }, { $set: { nextOn: next } });
+    await RepeatOrder.updateOne({ _id: repeat._id }, { $set: { nextOn: next, price: repeat.price } });
   }
   return placed;
 }

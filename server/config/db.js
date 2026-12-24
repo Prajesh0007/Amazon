@@ -7,7 +7,7 @@ mongoose.set('strictQuery', true);
 mongoose.set('bufferCommands', false);
 
 const RETRY_AFTER_MS = 15_000;
-const SCHEMA = '6'; // Raise this when migrate.js has something new to do.
+const SCHEMA = '7'; // Raise this when migrate.js has something new to do.
 
 let pending = null;
 let lastFailure = 0;
@@ -33,6 +33,7 @@ async function prepare() {
   if (process.env.NODE_ENV !== 'test' && !(await Product.estimatedDocumentCount())) console.log('[db] new database, sample shops loaded', await require('../seed')());
   if ((await Setting.findById('schema').lean())?.value !== SCHEMA) {
     console.log('[db] records moved to the new design', await require('../migrate')());
+    if (process.env.NODE_ENV !== 'test') await require('../seed')(); // New facts about the sample items. Stock and ratings stay as they are.
     await Setting.updateOne({ _id: 'schema' }, { $set: { value: SCHEMA } }, { upsert: true });
   }
   prepared = true;

@@ -4,13 +4,14 @@ const Product = require('../models/Product');
 const StayNight = require('../models/StayNight');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
-const { roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal } = require('../services/pricing');
+const { roadDistanceKm, rideFare, nightsBetween, nightList, stayTax } = require('../services/pricing');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter } = require('../middleware/security');
 const crypto = require('crypto');
 const Captain = require('../models/Captain');
 const User = require('../models/User');
+const Photo = require('../models/Photo');
 const { notify } = require('../services/notices');
 
 const router = express.Router();
@@ -47,6 +48,14 @@ router.post('/ride-quote', validate({ body: rideTrip }), async (req, res) => {
   res.json({ distanceKm, demo, options: products.map((p) => ({ ...p, fare: rideFare(p, distanceKm) })) });
 });
 
+/** What family sees of a shared trip: enough to follow it, nothing about how to reach anyone. */
+router.get('/trip/:code', requireDb, validate({ params: z.object({ code: z.string().regex(/^[0-9a-f]{32}$/) }) }), async (req, res) => {
+  const ride = await Booking.findOne({ shareCode: req.valid.params.code, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } }).populate('user captain', 'name').lean();
+  if (!ride) throw new AppError(404, 'This trip is over, or the link is not complete.');
+  const first = (person) => person?.name.split(' ')[0];
+  res.json({ passenger: first(ride.user), captain: first(ride.captain), vehicle: ride.serviceName, status: ride.status, pickup: ride.pickupLocation, drop: ride.dropLocation, captainAt: ride.captainAt });
+});
+
 /** The nights a stay has no room left, for its calendar. */
 router.get('/stay-nights/:id', requireDb, validate({ params: idParam }), async (req, res) => {
   const stay = await findService(req.valid.params.id, 'Stay');
@@ -74,12 +83,12 @@ const visitTime = (value) => {
 };
 
 /** People who do home visits, best rated first. Only a first name is shown. */
-router.get('/workers', async (req, res) => {
-  const desks = await Captain.find().sort({ rating: -1, numRatings: -1 }).limit(60).populate({ path: 'user', match: { role: 'captain', status: 'active' }, select: 'name' }).lean();
+router.get('/workers', validate({ query: z.object({ skill: z.string().trim().min(2).max(60) }) }), async (req, res) => {
+  const desks = await Captain.find({ skills: req.valid.query.skill }).sort({ rating: -1, numRatings: -1 }).limit(60).populate({ path: 'user', match: { role: 'captain', status: 'active' }, select: 'name' }).lean();
   res.json(desks.filter(({ user }) => user && String(user._id) !== String(req.user._id)).slice(0, 12).map(({ user, rating, numRatings }) => ({ _id: user._id, name: user.name.split(' ')[0], rating, numRatings })));
 });
-const chosenWorker = async (id) => {
-  if (id && !(await User.exists({ _id: id, role: 'captain', status: 'active' }))) throw new AppError(400, 'That person no longer takes jobs. Choose someone else.');
+const chosenWorker = async (id, skill) => {
+  if (id && !((await User.exists({ _id: id, role: 'captain', status: 'active' })) && (await Captain.exists({ user: id, skills: skill })))) throw new AppError(400, 'That person no longer takes jobs. Choose someone else.');
   return id;
 };
 
@@ -128,6 +137,13 @@ const findService = async (id, serviceType) => {
   return product;
 };
 
+/** Nothing is paid in advance, so a person can only hold a few at a time. */
+const MAX_HELD = 3;
+const checkHeld = async (user, bookingType, more, words) => {
+  if ((await Booking.countDocuments({ user, bookingType, status: { $in: ['Pending', 'Confirmed'] }, ...more })) >= MAX_HELD) throw new AppError(409, `You already have ${MAX_HELD} ${words} booked. Finish or cancel one first.`);
+};
+const newPin = () => String(crypto.randomInt(10_000)).padStart(4, '0');
+
 const baseBooking = (req, product, status) => ({
   user: req.user._id,
   service: product._id,
@@ -146,8 +162,9 @@ router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: o
   if (!later && await Booking.exists({ user: req.user._id, bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } })) {
     throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
   }
+  if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides');
   const near = later ? [] : await captainsNear(pickup, req.user._id);
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor) : undefined, pin: String(crypto.randomInt(10_000)).padStart(4, '0'), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor) : undefined, pin: newPin(), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
     // Two requests at the same moment: the unique index lets only one through.
     throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
   });
@@ -159,12 +176,14 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   const product = await findService(service, 'Stay');
   const { start, end, nights } = stayDates(req.valid.body);
   if (product.maxGuests && guests > product.maxGuests) throw new AppError(400, `This stay sleeps up to ${product.maxGuests}.`);
+  if (String(product.seller) === String(req.user._id)) throw new AppError(409, 'You cannot book your own place.');
+  await checkHeld(req.user._id, 'Stay', { 'dates.checkOut': { $gt: new Date() } }, 'stays');
   const list = nightList(start, nights);
   const kept = list.find((night) => product.blocked?.includes(night));
   if (kept) throw new AppError(409, `The host is not taking guests on ${kept}. Try other dates.`);
   await takeNights(product, list);
   try {
-    const booking = await Booking.create({ ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, totalPrice: stayTotal(product, nights) });
+    const booking = await Booking.create({ ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice: stayTax(product, nights), totalPrice: Math.round(product.price * nights) + stayTax(product, nights) });
     if (product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
     res.status(201).json(booking);
   } catch (error) {
@@ -173,17 +192,20 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   }
 });
 
-router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional() }) }), async (req, res) => {
+router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional(), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]) }) }), async (req, res) => {
   const { service, address, problem } = req.valid.body;
   const product = await findService(service, 'HomeService');
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker)), totalPrice: product.price });
+  await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits');
+  const { photos } = req.valid.body;
+  if (photos.length && (await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category)), totalPrice: product.price });
   res.status(201).json(booking);
 });
 
 /** What time alone has changed: a stay whose check-out has passed is finished, and a job nobody took in time was missed. */
 const present = (booking) => {
-  const { near, nearUntil, ...result } = booking.toObject ? booking.toObject() : booking;
+  const { near, nearUntil, passedBy, pinMisses, ...result } = booking.toObject ? booking.toObject() : booking;
   if (result.bookingType === 'Stay' && result.status === 'Confirmed' && result.dates?.checkOut < new Date()) result.status = 'Completed';
   if (result.status === 'Pending' && result.scheduledFor < new Date()) result.status = 'Missed';
   if (result.captain?.name) {
@@ -194,9 +216,16 @@ const present = (booking) => {
 };
 const withCaptain = { path: 'captain', select: 'name phone', populate: { path: 'desk', select: 'user rating numRatings' } };
 
+/** What a guest needs to arrive, once the place is theirs. */
+const withArrival = async (bookings) => {
+  const mine = (b) => b.bookingType === 'Stay' && b.status === 'Confirmed';
+  const stays = await Product.find({ _id: { $in: bookings.filter(mine).map((b) => b.service) } }).select('+directions checkInHour rules').lean();
+  return bookings.map((b) => (mine(b) ? { ...b, arrival: stays.find((stay) => String(stay._id) === String(b.service)) } : b));
+};
+
 router.get('/', async (req, res) => {
   const bookings = await Booking.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).populate(withCaptain).lean();
-  res.json(bookings.map(present));
+  res.json(await withArrival(bookings.map(present)));
 });
 
 router.get('/:id', validate({ params: idParam }), async (req, res) => {
@@ -210,7 +239,8 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
     {
       _id: req.valid.params.id,
       user: req.user._id,
-      status: { $in: ['Pending', 'Confirmed'] },
+      // Once a captain has set off, they get ten minutes to turn up.
+      $and: [{ $or: [{ status: { $in: ['Pending', 'Confirmed'] } }, { status: 'Arriving', $expr: { $lt: [{ $last: '$statusHistory.at' }, new Date(Date.now() - 10 * 60_000)] } }] }],
       // A stay can be cancelled until the time its host set, or until it starts if it was booked before there was one.
       $or: [{ bookingType: { $ne: 'Stay' } }, { cancelBy: { $gt: new Date() } }, { cancelBy: null, 'dates.checkIn': { $gt: new Date() } }],
     },
@@ -220,7 +250,7 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
   if (!booking) {
     const late = await Booking.exists({ _id: req.valid.params.id, user: req.user._id, bookingType: 'Stay', status: 'Confirmed', 'dates.checkIn': { $gt: new Date() } });
     if (late) throw new AppError(409, 'The time to cancel this stay has passed. Write to the help desk if something serious happened.');
-    if (await Booking.exists({ _id: req.valid.params.id, user: req.user._id })) throw new AppError(409, 'This booking has already started and can no longer be cancelled.');
+    if (await Booking.exists({ _id: req.valid.params.id, user: req.user._id })) throw new AppError(409, 'Your captain is on the way or has started. If they do not turn up, you can cancel ten minutes after they set off.');
     throw new AppError(404, 'We could not find that booking.');
   }
   if (booking.captain) await notify(booking.captain, `${booking.serviceName}${booking.scheduledFor ? ` on ${booking.scheduledFor.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric' })}` : ''} was cancelled by the customer.`, '/captain-dashboard');
@@ -251,6 +281,27 @@ router.post('/:id/rating', validate({ params: idParam, body: z.object({ stars: z
   const [all] = await Booking.aggregate([{ $match: { captain: booking.captain, rating: { $ne: null } } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);
   await Captain.updateOne({ user: booking.captain }, { $set: { rating: Math.round(all.average * 10) / 10, numRatings: all.count } }, { upsert: true });
   res.json(booking);
+});
+
+/** The customer's answer to an extra cost. Saying yes adds it to the total, once. */
+router.post('/:id/extras/:extra', validate({ params: idParam.extend({ extra: objectId }), body: z.object({ agree: z.boolean() }) }), async (req, res) => {
+  const { id, extra } = req.valid.params;
+  const { agree } = req.valid.body;
+  const asked = { _id: id, user: req.user._id, status: 'In-Progress', extras: { $elemMatch: { _id: extra, state: 'asked' } } };
+  const price = (await Booking.findOne(asked).select('extras').lean())?.extras.find((row) => String(row._id) === extra).price;
+  const booking = price && (await Booking.findOneAndUpdate(asked, { $set: { 'extras.$.state': agree ? 'agreed' : 'refused' }, ...(agree && { $inc: { totalPrice: price, extrasPrice: price } }) }, { returnDocument: 'after' }).populate(withCaptain));
+  if (!booking) throw new AppError(409, 'You have already answered that, or the visit is over.');
+  await notify(booking.captain._id, `${req.user.name.split(' ')[0]} said ${agree ? 'yes' : 'no'} to ₹${price} extra.`, '/captain-dashboard');
+  res.json(present(booking));
+});
+
+/** A link family can open without an account, until the trip is over. */
+router.post('/:id/share', writeLimiter, validate({ params: idParam }), async (req, res) => {
+  const mine = { _id: req.valid.params.id, user: req.user._id, bookingType: 'Ride', status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } };
+  await Booking.updateOne({ ...mine, shareCode: null }, { $set: { shareCode: crypto.randomBytes(16).toString('hex') } });
+  const ride = await Booking.findOne(mine).select('shareCode').lean();
+  if (!ride) throw new AppError(409, 'You can share a trip once a captain has taken it.');
+  res.json({ code: ride.shareCode });
 });
 
 module.exports = router;

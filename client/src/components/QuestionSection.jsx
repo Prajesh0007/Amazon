@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
+import RemoveButton from './RemoveButton';
 import SignInGate from './SignInGate';
 import { Button, Field, Notice } from './ui';
 
@@ -48,6 +49,7 @@ export default function QuestionSection({ product }) {
         {data?.map((question) => (
           <li key={question._id} className="border-t pt-3 [overflow-wrap:anywhere]">
             <p className="font-semibold">{question.question}</p>
+            <RemoveButton path={`questions/${question._id}`} what="question" onDone={reload} />
             {question.answer ? <p className="mt-1">{question.answer} <span className="text-soft">Answered by {question.answeredBy}</span></p> : mayAnswer ? <Answer productId={product._id} question={question} onDone={reload} /> : <p className="mt-1 text-soft">Waiting for an answer.</p>}
           </li>
         ))}

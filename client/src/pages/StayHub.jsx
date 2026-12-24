@@ -29,7 +29,7 @@ function StayCard({ stay, nights, query }) {
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
           <p>
             <span className="font-semibold text-2xl tabular-nums">{inr(stay.price)}</span> <span className="text-soft">a night</span>
-            <span className="block text-soft">{inr(stay.price * nights * 1.18)} for {plural(nights, 'night')} with tax</span>
+            <span className="block text-soft">{inr(stay.price * nights * (1 + stay.taxRate))} for {plural(nights, 'night')} with tax</span>
           </p>
           <span className="btn btn-primary btn-small" aria-hidden="true">Choose this stay</span>
         </div>

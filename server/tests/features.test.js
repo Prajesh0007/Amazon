@@ -57,10 +57,10 @@ test('an offer takes off the right amount, once per person, and cancelling gives
   const [dish, milk] = [await product('Food', { price: { $gte: 300 } }), await product('Grocery')];
 
   assert.ok((await user.post('/api/orders/quote', { items: [line(milk)], code: 'HALFOFF' })).body.offerProblem, 'groceries do not count');
-  const items = [line(dish), line(milk)];
+  const items = [line(dish)];
   const quote = (await user.post('/api/orders/quote', { items, code: 'halfoff' })).body;
   assert.equal(quote.discount, 100);
-  assert.equal(quote.taxPrice, Math.round((dish.price + milk.price - 100) * 0.18));
+  assert.equal(quote.taxPrice, Math.round((dish.price - 100) * 0.05));
 
   const [a, b] = await Promise.all([1, 2].map(() => user.post('/api/orders', orderBody(items, { code: 'HALFOFF' }))));
   assert.deepEqual([a.status, b.status].sort(), [201, 409], 'two at once: one gets it');

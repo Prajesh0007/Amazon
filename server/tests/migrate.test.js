@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { app, request, start, stop, person, product } = require('./helpers');
 const migrate = require('../migrate');
 const Captain = require('../models/Captain');
+const Product = require('../models/Product');
 const StockAlert = require('../models/StockAlert');
 const PointsEntry = require('../models/PointsEntry');
 
@@ -22,13 +23,23 @@ test('records in the old shape move to the new one, twice without harm', async (
     lists: [{ _id: id('b'.repeat(24)), name: 'Sunday', items: [{ product: milk._id, qty: 3, choice: '' }] }],
   } });
   await raw('users').updateOne({ _id: id(captain.id) }, { $set: { onDuty: true, rating: 4.5, numRatings: 2 } });
+  await Captain.deleteMany({ user: captain.id }); // Kept in the user record back then.
   await raw('products').updateOne({ _id: mug._id }, { $set: { seller: { name: 'Old name', id: id(seller.id) }, manufacturer: 'Old', waiting: [id(user.id)] } });
   await raw('products').updateOne({ _id: milk._id }, { $set: { seller: { name: 'Fresh Lane' } } });
 
   const oldPhoto = (await raw('photos').insertOne({ owner: id(seller.id), type: 'image/png', image: Buffer.alloc(77, 1) })).insertedId;
 
+  const apples = await Product.findOne({ name: 'Red apples, 1 kg' }).lean();
+  await raw('carts').updateOne({ user: id(user.id) }, { $set: { items: [{ product: apples._id, qty: 2, choice: '' }, { product: mug._id, qty: 1, choice: '' }] } }, { upsert: true });
+
+  const old = (await raw('orders').insertOne({ user: id(user.id), status: 'Packed', idempotencyKey: 'before-pins' })).insertedId;
+
   await migrate();
   await migrate();
+
+  assert.match((await raw('orders').findOne({ _id: old })).pin, /^\d{4}$/);
+
+  assert.deepEqual((await raw('carts').findOne({ user: id(user.id) })).items.map((line) => line.choice), ['1 kg', '']);
 
   assert.equal((await raw('photos').findOne({ _id: oldPhoto })).bytes, 77);
 
@@ -46,6 +57,6 @@ test('records in the old shape move to the new one, twice without harm', async (
   assert.equal(shown.seller.id, seller.id);
   assert.equal(shown.seller.name, 'seller 3', 'the name comes from the account, not an old copy');
   assert.equal((await request(app).get(`/api/products/${milk._id}`)).body.seller.name, 'Crawford Greens');
-  const old = await raw('users').findOne({ _id: id(user.id) });
-  assert.deepEqual(['address', 'wishlist', 'lists', 'onDuty'].filter((field) => field in old), []);
+  const record = await raw('users').findOne({ _id: id(user.id) });
+  assert.deepEqual(['address', 'wishlist', 'lists', 'onDuty'].filter((field) => field in record), []);
 });

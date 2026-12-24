@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Tabs } from '../components/ui';
-import { day, inr, photoAt, shortId, slotText } from '../lib/format';
+import { clock, day, inr, photoAt, shortId, slotText } from '../lib/format';
 import BlockNights from '../components/BlockNights';
 import PhotoPicker from '../components/PhotoPicker';
 import Statement from '../components/Statement';
@@ -20,7 +20,8 @@ const CATEGORIES = {
   Food: ['Burger', 'Pizza', 'Sushi', 'Indian', 'Italian', 'Mexican', 'Salads', 'Drinks', 'Desserts'],
   Grocery: ['Fruits', 'Vegetables', 'Dairy', 'Bakery', 'Snacks', 'Staples', 'Drinks'],
 };
-const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: [], choices: '', place: '', maxGuests: '', amenities: '', hasAC: false, cancelDays: 1 };
+const NEW = { name: '', serviceType: 'Shopping', category: 'Electronics', price: '', stock: '', brand: '', timeToDeliver: '', isVeg: true, description: '', images: [], choices: '', place: '', maxGuests: '', amenities: '', hasAC: false, cancelDays: 1, rules: '', checkInHour: 14, directions: '' };
+const ALLERGENS = ['Milk', 'Gluten', 'Nuts', 'Eggs', 'Fish', 'Shellfish', 'Soy', 'Sesame', 'Mustard'];
 /** "Size: Medium, Large +160" on each line, and back. */
 const writeChoices = (choices = []) => choices.map(({ name, values, add }) => `${name}: ${values.map((value, i) => (add?.[i] ? `${value} +${add[i]}` : value)).join(', ')}`).join('\n');
 const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((row) => {
@@ -42,8 +43,8 @@ function ListingForm({ product, onClose, onSaved }) {
   const save = useAction(async () => {
     const body = {
       name: form.name, serviceType: form.serviceType, category: form.category, price: Number(form.price), description: form.description,
-      images: form.images, brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, choices: isStay ? undefined : readChoices(form.choices),
-      ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, cancelDays: Number(form.cancelDays ?? 0), amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
+      images: form.images, brand: form.brand || (product ? '' : undefined), timeToDeliver: form.timeToDeliver || (product ? '' : undefined), isVeg: form.serviceType === 'Food' ? form.isVeg : undefined, allergens: form.serviceType === 'Food' ? form.allergens : undefined, choices: isStay ? undefined : readChoices(form.choices),
+      ...(isStay && { place: form.place, maxGuests: Number(form.maxGuests), hasAC: form.hasAC, cancelDays: Number(form.cancelDays ?? 0), rules: form.rules, checkInHour: Number(form.checkInHour ?? 14), directions: form.directions, amenities: form.amenities.split(',').map((name) => name.trim()).filter(Boolean) }),
     };
     // Left out when unchanged, so saving a new description cannot bring back stock sold in the meantime.
     const variants = counted ? rows.map((choice) => ({ choice, stock: Number(apart[choice] || 0) })) : undefined;
@@ -85,11 +86,23 @@ function ListingForm({ product, onClose, onSaved }) {
             <Field label="Where it is" required minLength={2} maxLength={60} placeholder="Alibaug" {...bind('place')} />
             <Field label="Sleeps" type="number" required min="1" max="30" {...bind('maxGuests')} />
             <Field label="Free cancellation until">{(control) => <select {...control} className="input" value={form.cancelDays ?? 0} onChange={(e) => setForm({ ...form, cancelDays: e.target.value })}>{[[0, 'Check-in day'], [1, '1 day before'], [3, '3 days before'], [7, '7 days before'], [14, '14 days before']].map(([days, name]) => <option key={days} value={days}>{name}</option>)}</select>}</Field>
+            <Field label="Check in from">{(control) => <select {...control} className="input" value={form.checkInHour ?? 14} onChange={(e) => setForm({ ...form, checkInHour: e.target.value })}>{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{clock(hour)}</option>)}</select>}</Field>
+            <Field className="sm:col-span-2" label="House rules (optional)">{(control) => <textarea {...control} className="input" maxLength={600} placeholder="No loud music after 10 pm." value={form.rules || ''} onChange={(e) => setForm({ ...form, rules: e.target.value })} />}</Field>
+            <Field className="sm:col-span-2" label="How to get there (optional)" hint="Only guests who have booked see this">{(control) => <textarea {...control} className="input" maxLength={600} value={form.directions || ''} onChange={(e) => setForm({ ...form, directions: e.target.value })} />}</Field>
             <Field label="What it has (optional)" placeholder="Wi-Fi, Garden, Kitchen" {...bind('amenities')} />
             <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={Boolean(form.hasAC)} onChange={(e) => setForm({ ...form, hasAC: e.target.checked })} /> Air conditioned</label>
           </>
         ) : <Field label="Delivery time (optional)" maxLength={40} placeholder="2 days" {...bind('timeToDeliver')} />}
         {form.serviceType === 'Food' && <label className="flex items-center gap-2.5 sm:col-span-2"><input type="checkbox" className="size-5 accent-[var(--leaf)]" checked={form.isVeg} onChange={(e) => setForm({ ...form, isVeg: e.target.checked })} /> This dish is vegetarian</label>}
+        {form.serviceType === 'Food' && (
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-1.5 font-semibold">What can set off an allergy?</legend>
+            <div className="flex flex-wrap gap-2">
+              {ALLERGENS.map((name) => <button key={name} type="button" className="chip" aria-pressed={Boolean(form.allergens?.includes(name))} onClick={() => setForm({ ...form, allergens: form.allergens?.includes(name) ? form.allergens.filter((other) => other !== name) : [...(form.allergens || []), name] })}>{name}</button>)}
+              <button type="button" className="chip" aria-pressed={form.allergens?.length === 0} onClick={() => setForm({ ...form, allergens: [] })}>None of these</button>
+            </div>
+          </fieldset>
+        )}
         <Field className="sm:col-span-2" label="Description" error={save.fields.description || write.error}>
           {(control) => <textarea {...control} className="input" required minLength={10} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
         </Field>
@@ -125,8 +138,9 @@ function RemoveListing({ product, onClose, onDone }) {
 }
 
 function OrderCard({ order, onChange }) {
+  const [pin, setPin] = useState('');
   const move = useAction(async (status) => {
-    await api.patch(`/orders/${order._id}/status`, { status });
+    await api.patch(`/orders/${order._id}/status`, { status, pin: status === 'Delivered' ? pin : undefined });
     toast.success(`Order ${shortId(order._id)}: ${status.toLowerCase()}`);
     onChange();
   });
@@ -139,18 +153,19 @@ function OrderCard({ order, onChange }) {
     <li className="block-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">Order {shortId(order._id)}</h3><Status value={order.status} /></div>
       <p className="text-soft">{day(order.createdAt)}</p>
-      <ul className="my-3 grid gap-2">{order.items.map((line) => <li key={line.product + line.choice} className="flex items-center gap-3"><Photo src={photoAt(line.image, 100)} className="size-10 rounded-[8px]" /><span className="min-w-0 flex-1 truncate">{line.name}{line.choice && `, ${line.choice}`}</span><span className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</span></li>)}</ul>
-      <p>Send to {[order.shipTo.address, order.shipTo.city, order.shipTo.postalCode].filter(Boolean).join(', ')}</p>
+      <ul className="my-3 grid gap-2">{order.items.map((line) => <li key={line.product + line.choice} className="flex items-center gap-3"><Photo src={photoAt(line.image, 100)} className="size-10 rounded-[8px]" /><span className="min-w-0 flex-1 truncate">{line.gone && <strong className="text-brick">{line.gone === 'returned' ? 'Returned: ' : 'Cancelled: '}</strong>}{line.name}{line.choice && `, ${line.choice}`}</span><span className="tabular-nums text-soft">{line.qty} × {inr(line.price)}</span></li>)}</ul>
+      <p>Send to {[order.shipTo.address, order.shipTo.city, order.shipTo.postalCode].filter(Boolean).join(', ')}{order.phone && <>, <a className="link" href={`tel:${order.phone}`}>{order.phone}</a></>}</p>
       {order.slot && <p className="mt-1">Deliver {slotText(order.slot)}</p>}
       {order.gift !== undefined && <p className="mt-1 font-semibold">Gift: wrap it and leave the prices out.{order.gift && ` Card: “${order.gift}”`}</p>}
       {order.note && <p className="mt-1 font-semibold">“{order.note}”</p>}
-      {order.returnRequest?.status === 'asked' && <Notice className="mt-3"><p>Return asked: {order.returnRequest.reason}</p><div className="mt-2 flex gap-2"><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(true)}>Accept return</Button><Button small busy={decide.busy} onClick={() => decide.run(false)}>Decline</Button></div></Notice>}
+      {order.returnRequest?.status === 'asked' && <Notice className="mt-3"><p>Return asked{order.returnRequest.items?.length > 0 && ` for ${order.returnRequest.items.map((index) => order.items[index]?.name).join(' and ')}`}: {order.returnRequest.reason}</p><div className="mt-2 flex gap-2"><Button small variant="primary" busy={decide.busy} onClick={() => decide.run(true)}>Accept return</Button><Button small busy={decide.busy} onClick={() => decide.run(false)}>Decline</Button></div></Notice>}
       {decide.error && <Notice tone="error" className="mt-3">{decide.error}</Notice>}
       {!order.canUpdate && <p className="mt-1 text-soft">This order also has items from other sellers, so the town office sends it out.</p>}
       {move.error && <Notice tone="error" className="mt-3">{move.error}</Notice>}
+      {order.next.includes('Delivered') && <Field className="mt-3 max-w-40" label="Customer's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold text-xl tabular-nums">{inr(order.itemsTotal)}</p>
-        {order.next.map((status) => <Button key={status} small variant="primary" busy={move.busy} onClick={() => move.run(status)}>{BUTTONS[status]}</Button>)}
+        {order.next.map((status) => <Button key={status} small variant="primary" busy={move.busy} disabled={status === 'Delivered' && pin.length < 4} onClick={() => move.run(status)}>{BUTTONS[status]}</Button>)}
       </div>
     </li>
   );

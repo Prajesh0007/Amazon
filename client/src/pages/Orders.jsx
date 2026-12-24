@@ -6,7 +6,7 @@ import api from '../api/apiClient';
 import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPicker, Status, Tabs } from '../components/ui';
 import VisitForm from '../components/VisitForm';
 import VisitSlots from '../components/VisitSlots';
-import { day, dayAndTime, inr, photoAt, plural } from '../lib/format';
+import { clock, day, dayAndTime, inr, photoAt, plural } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 
 const OrderRow = ({ order }) => (
@@ -31,10 +31,28 @@ const facts = (b) => {
   if (b.bookingType === 'Ride') return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
   return `${dayAndTime(b.scheduledFor)}, ${b.address}`;
 };
-const canCancel = (b) => ['Pending', 'Confirmed'].includes(b.status) && (b.bookingType !== 'Stay' || new Date(b.cancelBy || b.dates.checkIn) > new Date());
+/** Ten minutes after someone set off, a customer no longer has to wait for them. */
+const waitedLong = (b) => b.status === 'Arriving' && Date.now() - Date.parse(b.statusHistory.at(-1).at) > 10 * 60_000;
+const canCancel = (b) => (['Pending', 'Confirmed'].includes(b.status) || waitedLong(b)) && (b.bookingType !== 'Stay' || new Date(b.cancelBy || b.dates.checkIn) > new Date());
 const HUE = { Stay: 'Stay', Ride: 'Ride', HomeService: 'HomeService' };
 
-function BookingRow({ booking, onAct }) {
+/** Something the worker wants to add to the bill. */
+function Extra({ booking, extra, onDone }) {
+  const answer = useAction(async (agree) => {
+    await api.post(`/bookings/${booking._id}/extras/${extra._id}`, { agree });
+    onDone();
+  });
+  if (extra.state !== 'asked') return <p className="mt-1 text-soft">{extra.what}, {inr(extra.price)}: {extra.state === 'agreed' ? 'added' : 'you said no'}</p>;
+  return (
+    <Notice className="mt-2">
+      <p>May they add {inr(extra.price)} for {extra.what}?</p>
+      <div className="mt-2 flex gap-2"><Button small variant="primary" busy={answer.busy} onClick={() => answer.run(true)}>Yes, add it</Button><Button small busy={answer.busy} onClick={() => answer.run(false)}>No</Button></div>
+      {answer.error && <p className="mt-2">{answer.error}</p>}
+    </Notice>
+  );
+}
+
+function BookingRow({ booking, onAct, onChange }) {
   return (
     <li data-hue={HUE[booking.bookingType]} className="block-card flex flex-wrap gap-4 p-4 sm:p-5">
       <Photo src={photoAt(booking.image, 240)} className="size-20 flex-none rounded-[10px] sm:size-24" />
@@ -44,6 +62,9 @@ function BookingRow({ booking, onAct }) {
         <p className="text-soft">{facts(booking)}</p>
         {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.numRatings > 0 && `, rated ${booking.captain.rating.toFixed(1)}`}{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
         {booking.rating && <p className="mt-1 text-soft">You gave {booking.rating} of 5</p>}
+        {booking.bookingType === 'HomeService' && booking.pin && ['Confirmed', 'Arriving'].includes(booking.status) && <p className="mt-1">Tell them this PIN when they are at your door: <strong className="tracking-[0.18em] tabular-nums">{booking.pin}</strong></p>}
+        {booking.extras?.map((extra) => <Extra key={extra._id} booking={booking} extra={extra} onDone={onChange} />)}
+        {booking.arrival && <details className="mt-2"><summary className="font-semibold">Before you arrive</summary><p className="mt-1">Check in from {clock(booking.arrival.checkInHour ?? 14)}.</p>{booking.arrival.directions && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.directions}</p>}{booking.arrival.rules && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.rules}</p>}</details>}
       </div>
       <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:flex-col sm:items-end">
         <p className="font-semibold text-xl tabular-nums">{inr(booking.totalPrice)}</p>
@@ -141,7 +162,7 @@ export default function Orders() {
         : <Empty title="No bookings yet" action={<div className="flex flex-wrap gap-3"><Button variant="primary" to="/stay-hub">Find a stay</Button><Button to="/ride-hub">Book a ride</Button></div>}>Stays, rides and home visits will be listed here.</Empty>)}
       <ul key={tab} className="turn-over roll grid gap-4">
         {data && tab === 'orders' && data.map((order) => <OrderRow key={order._id} order={order} />)}
-        {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onAct={setActing} />)}
+        {data && tab === 'bookings' && data.map((booking) => <BookingRow key={booking._id} booking={booking} onAct={setActing} onChange={reload} />)}
       </ul>
       {acting && <acting.Act booking={acting.booking} onClose={() => setActing(null)} onDone={bookings.reload} />}
     </div>

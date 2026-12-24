@@ -28,7 +28,7 @@ export default function ConsumerHub() {
   const goods = orders.data.filter(counts);
   const booked = bookings.data.filter(counts);
   const spent = {};
-  goods.flatMap((order) => order.orderItems).forEach((line) => { spent[line.serviceType] = (spent[line.serviceType] || 0) + line.price * line.qty; });
+  goods.flatMap((order) => order.orderItems.filter((line) => !line.gone)).forEach((line) => { spent[line.serviceType] = (spent[line.serviceType] || 0) + line.price * line.qty; });
   booked.forEach((booking) => { spent[booking.bookingType] = (spent[booking.bookingType] || 0) + booking.totalPrice; });
   const rows = Object.entries(spent).map(([id, value]) => ({ name: serviceById(id)?.name || id, value })).sort((a, b) => b.value - a.value);
   const now = [

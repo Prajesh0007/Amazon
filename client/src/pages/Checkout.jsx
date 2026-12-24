@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { partsOf } from '../lib/services';
 import { useGo } from '../components/Link';
 import { Banknote } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
@@ -33,7 +35,11 @@ export default function Checkout() {
   useTitle('Checkout');
   const navigate = useGo();
   const user = useAuthStore((state) => state.user);
-  const items = useCartStore((state) => state.items);
+  const cart = useCartStore((state) => state.items);
+  const [params] = useSearchParams();
+  const parts = partsOf(cart);
+  const { name: partName, items } = parts.find((part) => part.id === params.get('part')) || parts[0] || { items: cart };
+  const [phone, setPhone] = useState(user.phone || '');
   const [address, setAddress] = useState(user.address || { address: '', city: '', postalCode: '' });
   const [remember, setRemember] = useState(!user.address);
   const [slot, setSlot] = useState('');
@@ -54,22 +60,22 @@ export default function Checkout() {
 
   const place = useAction(async () => {
     const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode };
-    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
+    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, phone, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
       quote.reload(); // If a price changed, show the new total next to the message.
       slots.reload();
       throw error;
     });
-    if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress }).catch(() => {});
+    if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress, phone }).catch(() => {});
     setPlaced(true);
     await navigate(`/orders/${data._id}`, { replace: true, state: { placed: true } });
-    useCartStore.getState().clear();
+    useCartStore.getState().ordered(items);
   });
 
   if (!items.length && !place.busy && !placed) return <div className="wrap py-10"><Empty title="There is nothing to check out" action={<Button variant="primary" to="/">Go to the town</Button>}>Your cart is empty.</Empty></div>;
 
   return (
     <div className="wrap py-8">
-      <PageHead title="Checkout" scene={{ scene: 'vehicle', id: 'Van' }}>Check the address and we will send it out.</PageHead>
+      <PageHead title="Checkout" scene={{ scene: 'vehicle', id: 'Van' }}>{parts.length > 1 ? `This is for ${partName.toLowerCase()}. The rest of your cart stays for its own checkout.` : 'Check the address and we will send it out.'}</PageHead>
       <form
         className="grid items-start gap-8 lg:grid-cols-[1fr_24rem]"
         onSubmit={(event) => {
@@ -82,7 +88,8 @@ export default function Checkout() {
             <h2 className="mb-4 text-2xl">Where should it go?</h2>
             {book.length > 1 && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Your addresses">{book.map((entry) => <button key={entry._id || 'usual'} type="button" className="chip" aria-pressed={entry.address === address.address && entry.postalCode === address.postalCode} onClick={() => setAddress({ address: entry.address, city: entry.city, postalCode: entry.postalCode })}>{entry.label}</button>)}</div>}
             <AddressFields value={address} onChange={setAddress} errors={place.fields} prefix="shippingAddress." />
-            <label className="mt-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--teal)]" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Save this address for next time</label>
+            <Field className="mt-4 max-w-xs" label="Mobile number" hint="So the driver can call" type="tel" autoComplete="tel" inputMode="tel" required value={phone} error={place.fields.phone} onChange={(event) => setPhone(event.target.value)} />
+            <label className="mt-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--teal)]" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Save this address and number for next time</label>
           </section>
           <section className="block-card grid gap-4 p-5 sm:p-6">
             <h2 className="text-2xl">When should it come?</h2>
@@ -125,7 +132,7 @@ export default function Checkout() {
           {quote.data?.points > 0 && <label className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={usePoints} onChange={(event) => setUsePoints(event.target.checked)} /> Use my {quote.data.points} town points</label>}
           {quote.data ? (
             <div className={quote.fresh ? '' : 'opacity-50'}>
-              <Total rows={[['Items', quote.data.itemsPrice], quote.data.discount > 0 && [`Offer ${code}`, `−${inr(quote.data.discount)}`], ['Tax, 18%', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice], quote.data.giftPrice > 0 && ['Gift wrap', quote.data.giftPrice], quote.data.pointsUsed > 0 && ['Town points', `−${inr(quote.data.pointsUsed)}`]]} total={quote.data.totalPrice} />
+              <Total rows={[['Items', quote.data.itemsPrice], quote.data.discount > 0 && [`Offer ${code}`, `−${inr(quote.data.discount)}`], ['Tax', quote.data.taxPrice], ['Delivery', quote.data.shippingPrice || 'Free'], quote.data.tipPrice > 0 && ['Tip', quote.data.tipPrice], quote.data.giftPrice > 0 && ['Gift wrap', quote.data.giftPrice], quote.data.pointsUsed > 0 && ['Town points', `−${inr(quote.data.pointsUsed)}`]]} total={quote.data.totalPrice} />
             </div>
           ) : quote.error ? (
             <Notice tone="error">

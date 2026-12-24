@@ -1,9 +1,10 @@
 import useCartStore, { MAX_QTY } from '../store/useCartStore';
-import { stockOf } from '../lib/price';
+import { stockOf, usualChoice } from '../lib/price';
 import { Button, Stepper } from './ui';
 
 /** The button turns into a counter once the item is in the cart, so the result is visible where you tapped. */
-export default function AddToCart({ product, choice, small, className = '' }) {
+export default function AddToCart({ product, choice: picked, small, className = '' }) {
+  const choice = picked ?? (usualChoice(product) || undefined);
   const qty = useCartStore((state) => state.items.find((item) => item.product._id === product._id && (item.choice || '') === (choice || ''))?.qty || 0);
   const { setQty } = useCartStore.getState();
   const left = choice === undefined ? product.stock : stockOf(product, choice);

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useGo } from './Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { isoDay, nightsBetween, plural } from '../lib/format';
+import { day, isoDay, nightsBetween, plural } from '../lib/format';
 import { useAction } from '../lib/hooks';
 import SignInGate from './SignInGate';
 import StayCalendar from './StayCalendar';
@@ -17,6 +17,9 @@ export default function StayForm({ stay }) {
   const [guests, setGuests] = useState(Math.min(Number(params.get('guests')) || 2, stay.maxGuests || 2));
   const nights = nightsBetween(checkIn, checkOut);
   const valid = nights >= 1 && nights <= 30;
+  const price = Math.round(stay.price * nights);
+  const tax = Math.round(stay.price * nights * stay.taxRate);
+  const cancelBy = checkIn && isoDay(nightsBetween(isoDay(), checkIn) - (stay.cancelDays || 0));
 
   const book = useAction(async () => {
     await api.post('/bookings/stay', { service: stay._id, checkIn, checkOut, guests });
@@ -41,11 +44,11 @@ export default function StayForm({ stay }) {
       <Field label="Guests">
         {(control) => <select {...control} className="input" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>{Array.from({ length: stay.maxGuests || 2 }, (_, i) => <option key={i} value={i + 1}>{plural(i + 1, 'guest')}</option>)}</select>}
       </Field>
-      {valid && <Total rows={[[plural(nights, 'night'), stay.price * nights], ['Tax, 18%', Math.round(stay.price * nights * 0.18)]]} total={stay.price * nights * 1.18} />}
+      {valid && <Total rows={[[plural(nights, 'night'), price], [`Tax, ${Math.round(stay.taxRate * 100)}%`, tax]]} total={price + tax} />}
       {book.error && <Notice tone="error">{book.error}</Notice>}
       <SignInGate action="book this stay">
         <Button type="submit" variant="primary" busy={book.busy} disabled={!valid}>Book this stay</Button>
-        <p className="text-soft">Pay when you arrive. Cancel free until the day you check in.</p>
+        <p className="text-soft">Pay the host when you arrive. {cancelBy > isoDay() ? `Cancel free until the start of ${day(`${cancelBy}T12:00:00+05:30`)}.` : 'These dates are too close to cancel for free, so be sure before you book.'}</p>
       </SignInGate>
     </form>
   );

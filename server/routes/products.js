@@ -12,6 +12,7 @@ const { validate, z, objectId, text, idParam } = require('../middleware/validate
 const { protect, admin } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter } = require('../middleware/security');
 const { notify, tellWaiting } = require('../services/notices');
+const { hasHad, updateRating } = require('../services/reviews');
 
 const router = express.Router();
 
@@ -45,6 +46,8 @@ const listQuery = z.object({
 // A picture uploaded here, or one from another website.
 const imageUrl = z.union([z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/), z.url({ protocol: /^https$/ }).max(500)], { error: 'Add a picture, or an address that starts with https://' });
 
+const ALLERGENS = ['Milk', 'Gluten', 'Nuts', 'Eggs', 'Fish', 'Shellfish', 'Soy', 'Sesame', 'Mustard'];
+
 const productBody = z.object({
   name: text(3, 160, 'The name'),
   description: text(10, 4000, 'The description'),
@@ -60,6 +63,10 @@ const productBody = z.object({
   hasAC: z.boolean().optional(),
   amenities: z.array(z.string().trim().min(2).max(30)).max(12).optional(),
   isVeg: z.boolean().optional(),
+  allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).optional(),
+  rules: z.string().trim().max(600).optional(),
+  checkInHour: z.coerce.number().int().min(0).max(23).optional(),
+  directions: z.string().trim().max(600).optional(),
   timeToDeliver: z.string().trim().max(40).optional(),
   // Values are joined with commas in an order, so they cannot contain one.
   choices: z.array(z.object({ name: text(2, 20, 'The choice'), values: z.array(z.string().trim().min(1).max(20).regex(/^[^,]+$/, 'A value cannot contain a comma.')).min(1).max(12), add: z.array(z.number().min(0).max(100_000)).max(12).optional() })).max(3, 'Offer up to three choices, like size and colour.').optional(),
@@ -168,16 +175,14 @@ router.post(
     if (!product) throw new AppError(404, 'This product is no longer available.');
     if (String(product.seller) === String(req.user._id)) throw new AppError(403, 'You cannot review your own product.');
 
-    const isVerified = Boolean(await Order.exists({ user: req.user._id, status: 'Delivered', 'orderItems.product': id }));
+    if (!(await hasHad(req.user._id, id))) throw new AppError(403, 'You can review this once you have received it, stayed there or had the job done.');
     const { photos } = req.valid.body;
     if (photos.length) {
-      if (!isVerified) throw new AppError(403, 'You can add photos once this item has been delivered to you.');
       if ((await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
     }
-    await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, isVerified } }, { upsert: true });
+    await Review.updateOne({ product: id, user: req.user._id }, { $set: { ...req.valid.body, isVerified: true } }, { upsert: true });
 
-    const [stats] = await Review.aggregate([{ $match: { product: product._id } }, { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } }]);
-    await Product.updateOne({ _id: id }, { $set: { rating: Math.round(stats.average * 10) / 10, numReviews: stats.count } });
+    await updateRating(product._id);
     res.status(201).json({ message: 'Review saved.' });
   },
 );

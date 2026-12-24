@@ -1,10 +1,17 @@
 /** Every amount the app charges is worked out here, from prices in the database. */
 const FREE_DELIVERY_FROM = 1000;
 const DELIVERY_FEE = 150;
-const TAX_RATE = 0.18;
 const MAX_TIP = 500;
 const CAPTAIN_SHARE = 0.8;
 const GIFT_FEE = 40;
+
+// shortcut: the main GST rates since 22 September 2025, by shop and category. An accountant should set them per item before real sales.
+const taxRate = ({ serviceType, category, price }) => {
+  if (['Fruits', 'Vegetables'].includes(category)) return 0;
+  if (['Food', 'Grocery'].includes(serviceType) || category === 'Medicine') return 0.05;
+  if (serviceType === 'Stay') return price <= 7500 ? 0.05 : 0.18;
+  return category === 'Fashion' && price <= 2500 ? 0.05 : 0.18;
+};
 
 const IST = 5.5 * 3_600_000;
 const dayNumber = () => Math.floor((Date.now() + IST) / 86_400_000);
@@ -12,7 +19,13 @@ const DEAL_SHOPS = ['Shopping', 'Grocery'];
 /** Every day at midnight a different handful of the town's own items is 15% off. Sellers' items are left alone. */
 const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType) && !seller && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
 /** The product as it is sold right now. */
-const priced = (product) => (product && isDeal(product) ? { ...product, was: product.price, price: Math.round(product.price * 0.85), dealEnds: new Date((dayNumber() + 1) * 86_400_000 - IST) } : product);
+const priced = (product) => {
+  if (product?.serviceType === 'Stay') return { ...product, taxRate: taxRate(product) };
+  if (!product || !isDeal(product)) return product;
+  const off = (amount) => Math.round(amount * 0.85);
+  const choices = product.choices?.map((choice) => (choice.add ? { ...choice, add: choice.add.map(off) } : choice));
+  return { ...product, was: product.price, price: off(product.price), ...(choices && { choices }), dealEnds: new Date((dayNumber() + 1) * 86_400_000 - IST) };
+};
 
 /** What "Large, Extra hot" adds to the price. */
 const choiceExtra = ({ choices = [] }, choice) => {
@@ -30,10 +43,16 @@ const minutesIn = (text = '') => {
 const pointsFor = (itemsPrice, discount, balance) => Math.max(0, Math.min(balance, Math.floor((itemsPrice - discount) / 2)));
 const pointsEarned = (amount) => Math.floor(amount / 50);
 
+/** Adds each line's tax, after its share of the offer. */
+const withTax = (lines, discount = 0) => {
+  const sum = lines.reduce((all, line) => all + line.price * line.qty, 0);
+  return lines.map((line) => ({ ...line, tax: Math.round(line.price * line.qty * (1 - discount / sum) * line.rate) }));
+};
+
 const orderTotals = (lines, { tip = 0, discount = 0, gift = false, points = 0 } = {}) => {
   const itemsPrice = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
   const shippingPrice = itemsPrice === 0 || itemsPrice >= FREE_DELIVERY_FROM ? 0 : DELIVERY_FEE;
-  const taxPrice = Math.round((itemsPrice - discount) * TAX_RATE);
+  const taxPrice = lines.reduce((sum, line) => sum + line.tax, 0);
   const tipPrice = Math.min(Math.max(0, Math.round(tip)), MAX_TIP);
   const giftPrice = gift ? GIFT_FEE : 0;
   const pointsUsed = pointsFor(itemsPrice, discount, points);
@@ -54,9 +73,9 @@ const nightsBetween = (checkIn, checkOut) => Math.round((checkOut - checkIn) / D
 const nightList = (checkIn, nights) =>
   Array.from({ length: nights }, (_, i) => new Date(checkIn.getTime() + i * DAY).toISOString().slice(0, 10));
 
-const stayTotal = (product, nights) => Math.round(product.price * nights * (1 + TAX_RATE));
+const stayTax = (product, nights) => Math.round(product.price * nights * taxRate(product));
 
 /** How many are left of this product, or of this exact choice when a seller counts them apart. */
 const stockOf = ({ stock, variants }, choice) => (variants ? variants.find((v) => v.choice === choice)?.stock || 0 : stock);
 
-module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTotal, MAX_TIP, FREE_DELIVERY_FROM, DELIVERY_FEE, TAX_RATE };
+module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };
