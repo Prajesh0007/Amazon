@@ -116,8 +116,10 @@ async function findProduct(id) {
   const found = await Product.findOne({ _id: id, isActive: true }).lean();
   if (!found) return null;
   const shop = found.business && (await Business.findOne({ _id: found.business, ...SHOWN }).select('name businessType').lean());
-  const from = shop || (found.seller && (await User.findById(found.seller).select('name').lean()));
-  return { ...priced(found), seller: { id: found.seller, name: from?.name, ...(shop?.businessType === 'Restaurant' && { restaurant: shop._id }) } };
+  const kitchen = shop?.businessType === 'Restaurant';
+  // A seller goes by their own name, except behind the counter of a restaurant.
+  const from = found.seller && !kitchen ? await User.findById(found.seller).select('name').lean() : shop;
+  return { ...priced(found), seller: { id: found.seller, name: from?.name, ...(kitchen && { restaurant: shop._id }) } };
 }
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
