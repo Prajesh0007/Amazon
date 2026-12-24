@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { awayText } from '../lib/distance';
 import { useRequestKey } from '../lib/requestKey';
 import { ArrowUpDown, LocateFixed } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -81,7 +82,7 @@ function CurrentRide({ ride, onChange }) {
       <p className="mt-3">{NOTES[ride.status]}</p>
       {ride.captain && <p className="mt-2">Your captain is <strong>{ride.captain.name}</strong>{ride.captain.numRatings > 0 && `, rated ${ride.captain.rating.toFixed(1)}`}{ride.captain.phone && <>, <a className="link" href={`tel:${ride.captain.phone}`}>{ride.captain.phone}</a></>}.</p>}
       {ride.pin && ['Confirmed', 'Arriving'].includes(ride.status) && <p className="stage mt-3 rounded-[10px] px-4 py-3">Tell your captain this PIN when you get in: <strong className="ml-1 text-2xl tracking-[0.18em] tabular-nums">{ride.pin}</strong></p>}
-      {ride.captainAt && <p className="mt-3 text-soft">The dot on the map is your captain, seen {dayAndTime(ride.captainAt.at)}.</p>}
+      {ride.captainAt && <p className="mt-3 text-soft">The dot on the map is your captain, seen {dayAndTime(ride.captainAt.at)}. {awayText(ride.captainAt, ride.status === 'Arriving' ? ride.pickupLocation : ride.rentHours ? null : ride.dropLocation)}</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
         {(['Pending', 'Confirmed'].includes(ride.status) || (ride.status === 'Arriving' && now - Date.parse(ride.statusHistory.at(-1).at) > 10 * 60_000)) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
@@ -108,7 +109,10 @@ export default function RideHub() {
   const upcoming = bookings.data?.filter((b) => b.later && ['Pending', 'Confirmed'].includes(b.status)) || [];
   const [when, setWhen] = useState(''); // Empty means now.
   const [range] = useState(() => [localTime(Date.now() + 45 * 60_000), localTime(Date.now() + 7 * 86_400_000)]);
-  useInterval(bookings.reload, ride ? 8000 : null);
+  useInterval(bookings.reload, ride ? 5000 : null);
+  // Captains waiting near the pickup, like dots on a street.
+  const near = useApi(!ride && pickup ? '/bookings/captains' : null, { lat: pickup?.lat, lng: pickup?.lng });
+  useInterval(near.reload, !ride && pickup ? 15_000 : null);
 
   const chosenStops = stops.filter(Boolean);
   const key = pickup && (drop || rentHours) ? JSON.stringify(rentHours ? { pickup, rentHours } : { pickup, drop, stops: chosenStops }) : '';
@@ -220,7 +224,8 @@ export default function RideHub() {
         </div>
 
         <div className="grid gap-5 lg:sticky lg:top-24">
-          <div className="block-card h-72 overflow-hidden sm:h-96"><RideMap pickup={ride?.pickupLocation || pickup} drop={ride ? (ride.rentHours ? null : ride.dropLocation) : rentHours ? null : drop} stops={ride ? ride.stops : rentHours ? [] : chosenStops} car={ride?.captainAt} onPick={ride ? undefined : ({ lat, lng }) => place({ address: `Map pin near ${lat.toFixed(3)}, ${lng.toFixed(3)}`, lat, lng })} /></div>
+          <div className="block-card h-72 overflow-hidden sm:h-96"><RideMap pickup={ride?.pickupLocation || pickup} drop={ride ? (ride.rentHours ? null : ride.dropLocation) : rentHours ? null : drop} stops={ride ? ride.stops : rentHours ? [] : chosenStops} car={ride?.captainAt} others={ride ? [] : near.data || []} onPick={ride ? undefined : ({ lat, lng }) => place({ address: `Map pin near ${lat.toFixed(3)}, ${lng.toFixed(3)}`, lat, lng })} /></div>
+          {!ride && near.data?.length > 0 && <p className="text-soft">{plural(near.data.length, 'captain')} waiting near your pickup.</p>}
           <div className="stage overflow-hidden rounded-[22px]">
             <Scene scene="vehicle" id={ride ? ride.serviceName : chosen?.category || kind} className="h-56 sm:h-64" />
           </div>

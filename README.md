@@ -41,14 +41,14 @@ no password is stored in this repository.
 | Part | Page | What you can do |
 |---|---|---|
 | Shopping | `/shopping-hub` | Daily deals, sizes that change the price, things bought together, compare, reviews from people who received the item, questions, news of sold-out items |
-| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen, high-protein and lighter dishes, a table for two hours |
+| Food | `/food-hub` | Restaurants that owners run themselves, each with a menu page to order from, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen, high-protein and lighter dishes, a table for two hours |
 | Grocery | `/grocery-hub` | Daily deals, single items or a whole list, lists you save and reuse, the next free delivery time |
 | Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, what to know before taking a medicine, tick off daily doses, reminders to buy again, all of it for your family too, and the same medicine for less once a pharmacist has checked it |
 | Stays | `/stay-hub` | Only places with a room free on your dates, a calendar of full nights, a map, and messages with the host |
-| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, stops on the way or by the hour, a start PIN, the captain on the map, saved places, a link for family, an emergency button, then rate them |
+| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, stops on the way or by the hour, a start PIN, the captain on the map, saved places, a link for family, an emergency button, captains waiting nearby, how far away yours is, then rate them |
 | Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit, ask for the same person again, see what parts cost, a free visit if the problem comes back |
 | Cart and checkout | `/cart` | Offer codes, town points, gift wrap with a card, two-hour delivery times, an address book, save for later |
-| Orders | `/orders` | Follow the van in 3D, print a receipt, cancel or return single items, return shopping within 7 days |
+| Orders | `/orders` | Follow the van in 3D and the driver on a live map, print a receipt, cancel or return single items, return shopping within 7 days |
 | Help | `/help` | Quick answers, and a conversation with the help desk about any order |
 | Profile | `/profile` | Addresses, signed-in devices, a copy of your data, delete your account |
 | Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
@@ -120,6 +120,8 @@ most six and they are always read together.
 - A ride or visit starts only with the customer's PIN, and a seller needs one to mark an order delivered. Five wrong tries lock it.
 - Food, groceries with medicine, and shopping are ordered apart, because they arrive at different times.
 - One person can have 5 orders on the way and hold 3 stays, 3 visits and 3 later rides. A code works once per account and per phone number.
+- A driver, captain or worker is on the map only while they are on the way and chose to share it. Nothing is kept once they arrive. The page asks every five seconds; distances are a straight line and a third more, not a real route.
+- A restaurant is hidden until an admin has checked it, and again after its name, photo, description or address changes.
 - Captains only see jobs of the kinds an admin has agreed to. Nobody can delete their account while they owe the town.
 - Tax follows the main GST rates by shop and category (`services/pricing.js`). An accountant should confirm them before real sales.
 - Whoever delivers collects the cash, and the weekly statements are worked out from that. The captain's place is shown only during the job.

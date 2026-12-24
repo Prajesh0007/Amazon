@@ -43,7 +43,7 @@ router.get('/stats', async (req, res) => {
     Booking.aggregate([{ $match: taken }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     User.countDocuments({ status: 'active' }),
     RoleApplication.countDocuments({ status: 'pending' }),
-    Product.countDocuments({ review: 'waiting' }),
+    Promise.all([Product, Business].map((Model) => Model.countDocuments({ review: 'waiting' }))).then(([items, places]) => items + places),
     Product.find({ isActive: true, serviceType: { $in: ['Shopping', 'Food', 'Grocery', 'Pharmacy'] }, stock: { $lt: 10 } }).sort({ stock: 1 }).limit(6).select('name stock serviceType').lean(),
     Order.aggregate([{ $match: { ...live, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
     Booking.aggregate([{ $match: { ...taken, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }]),
@@ -108,6 +108,7 @@ router.patch(
     if (user.role !== 'captain') await Captain.updateOne({ user: user._id }, { $set: { onDuty: false } });
     if (user.status === 'suspended') await endAllSessions(user._id);
     if (wasCaptain && (user.role !== 'captain' || user.status !== 'active')) await releaseJobs(user._id);
+    if (wasSelling !== sells()) await Business.updateOne({ owner: user._id }, sells() ? { $unset: { paused: 1 } } : { $set: { paused: true } });
     if (wasSelling && !sells()) await Product.updateMany({ seller: user._id, isActive: true }, { $set: { isActive: false, paused: true } });
     if (sells() && !wasSelling) await Product.updateMany({ seller: user._id, paused: true }, { $set: { isActive: true }, $unset: { paused: 1 } });
     await audit(req, 'user.update', user.email, `${before} to ${user.role}, ${user.status}`);
@@ -153,6 +154,7 @@ router.post('/applications/:id/decision', validate({ params: idParam, body: z.ob
   if (!application) throw new AppError(409, 'This application has already been decided.');
   // Only an ordinary account is promoted, so an approval can never lower an admin's access.
   if (approve) await User.updateOne({ _id: application.user, role: 'user' }, { $set: { role: application.role } });
+  if (approve && application.role === 'seller') await Business.updateOne({ owner: application.user }, { $unset: { paused: 1 } });
   if (approve && application.role === 'seller') await Product.updateMany({ seller: application.user, paused: true }, { $set: { isActive: true }, $unset: { paused: 1 } });
   if (approve && application.role === 'captain') await Captain.updateOne({ user: application.user }, { $set: { skills: application.skills || ['Ride'] } }, { upsert: true });
   await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
@@ -173,6 +175,18 @@ router.patch('/listings/:id', validate({ params: idParam, body: z.object({ appro
   await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
   if (approve) await tellWaiting(listing._id);
   res.json(listing);
+});
+
+router.get('/restaurants', async (req, res) => res.json(await Business.find({ review: 'waiting' }).sort({ updatedAt: 1 }).limit(50).populate('owner', 'name email').lean()));
+
+router.patch('/restaurants/:id', validate({ params: idParam, body: z.object({ approve: z.boolean(), note: z.string().trim().max(200).optional(), seen: z.iso.datetime() }) }), async (req, res) => {
+  const { approve, note, seen } = req.valid.body;
+  // Not if the owner has changed it since the admin looked.
+  const found = await Business.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting', updatedAt: new Date(seen) }, approve ? { $set: { isVerified: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
+  if (!found) throw new AppError(409, 'This restaurant was changed or already decided. Refresh and look again.');
+  await audit(req, approve ? 'restaurant.approve' : 'restaurant.decline', found._id, found.name);
+  await notify(found.owner, approve ? `${found.name} is approved and open to customers.` : `${found.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
+  res.json(found);
 });
 
 /** When a kitchen cooks. */

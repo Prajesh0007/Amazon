@@ -2,10 +2,12 @@ const express = require('express');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 const AppError = require('../utils/AppError');
-const { validate, z, idParam } = require('../middleware/validate');
+const { validate, z, spot, text, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
-const { productBody } = require('./products');
+const { productBody, imageUrl } = require('./products');
+const Business = require('../models/Business');
+const Table = require('../models/Table');
 const Booking = require('../models/Booking');
 const Question = require('../models/Question');
 const { nightList } = require('../services/pricing');
@@ -79,6 +81,46 @@ router.get('/bookings', async (req, res) => {
   res.json(bookings.map(({ _id, serviceName, status, dates, nights, guests, totalPrice, user }) => ({ _id, serviceName, status, dates, nights, guests, totalPrice, guest: user?.name, phone: user?.phone })));
 });
 
+const restaurantBody = z.object({
+  name: text(3, 60, 'The name'),
+  description: text(10, 500, 'The description'),
+  tags: z.array(z.string().trim().min(2).max(30)).min(1, 'Say what you cook, such as Biryani.').max(6),
+  photo: imageUrl,
+  address: text(5, 200, 'The address'),
+  at: spot.optional(),
+  opens: z.number().int().min(0).max(23),
+  closes: z.number().int().min(1).max(24),
+  avgCostForTwo: z.number().int().min(50, 'Enter what two people pay, at least ₹50.').max(20_000),
+  minutes: z.number().int().min(5).max(180),
+  seats: z.number().int().min(0).max(500).default(0),
+  closed: z.boolean().default(false),
+}).refine((v) => v.opens < v.closes, { path: ['closes'], message: 'It has to close after it opens.' });
+
+router.get('/restaurant', async (req, res) => res.json(await Business.findOne({ owner: req.user._id }).lean()));
+
+/** Opens a restaurant, or changes it. A new name, photo or description is looked at again. Hours and prices count at once. */
+router.put('/restaurant', writeLimiter, validate({ body: restaurantBody }), async (req, res) => {
+  const { address, at, opens, closes, minutes, ...rest } = req.valid.body;
+  const owner = req.user._id;
+  const before = await Business.findOne({ owner }).lean();
+  // Nobody can pass for a restaurant that is already here.
+  if (await Business.exists({ _id: { $ne: before?._id }, name: rest.name }).collation({ locale: 'en', strength: 2 })) throw new AppError(409, 'There is already a shop with that name. Choose another one.');
+  const again = !before || before.review || ['name', 'description', 'photo'].some((field) => rest[field] !== before[field]) || String(rest.tags) !== String(before.tags) || address !== before.location?.address;
+  const saved = await Business.findOneAndUpdate({ owner }, {
+    $set: { ...rest, businessType: 'Restaurant', hours: { opens, closes }, avgDeliveryTime: `${minutes} mins`, location: { address, coordinates: at }, ...(again && { review: 'waiting' }) },
+  }, { upsert: true, returnDocument: 'after', runValidators: true }).catch((error) => { throw error.code === 11000 ? new AppError(409, 'Your restaurant is being saved already. Refresh and look again.') : error; });
+  // Dishes from before there was a restaurant join it. All but those with a time of their own arrive as fast as it says.
+  await Product.updateMany({ seller: owner, serviceType: 'Food', business: null }, { $set: { business: saved._id } });
+  await Product.updateMany({ business: saved._id, timeToDeliver: { $in: [before?.avgDeliveryTime, '2 to 4 days'] } }, { $set: { timeToDeliver: saved.avgDeliveryTime } });
+  res.json(saved);
+});
+
+/** Who is coming to eat. */
+router.get('/tables', async (req, res) => {
+  const restaurant = await Business.findOne({ owner: req.user._id }).select('_id').lean();
+  res.json(restaurant ? await Table.find({ kitchen: restaurant._id, status: 'Booked', at: { $gt: new Date(Date.now() - 2 * 3_600_000) } }).sort({ at: 1 }).limit(100).populate('user', 'name').lean() : []);
+});
+
 router.get('/questions', async (req, res) => {
   const products = await Product.find(mine(req)).distinct('_id');
   res.json(await Question.find({ product: { $in: products }, isAnswered: false }).sort({ createdAt: 1 }).limit(50).select('-user').populate('product', 'name').lean());
@@ -90,7 +132,9 @@ router.post('/products', writeLimiter, validate({ body: listing }), async (req, 
   const { serviceType, place, maxGuests } = req.valid.body;
   if (serviceType === 'Stay' && !(place && maxGuests)) throw new AppError(400, 'Say where the place is and how many people it sleeps.');
   countApart(req.valid.body);
-  const product = await Product.create({ ...req.valid.body, seller: req.user._id, isActive: false, review: 'waiting' });
+  // A dish goes on the menu of its cook's own restaurant.
+  const restaurant = serviceType === 'Food' ? await Business.findOne({ owner: req.user._id }).select('avgDeliveryTime').lean() : null;
+  const product = await Product.create({ ...(restaurant && { timeToDeliver: restaurant.avgDeliveryTime }), ...req.valid.body, seller: req.user._id, business: restaurant?._id, isActive: false, review: 'waiting' });
   res.status(201).json(product);
 });
 

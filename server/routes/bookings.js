@@ -5,7 +5,7 @@ const StayNight = require('../models/StayNight');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
 const { roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax } = require('../services/pricing');
-const { validate, z, objectId, text, idParam } = require('../middleware/validate');
+const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter } = require('../middleware/security');
 const crypto = require('crypto');
@@ -21,6 +21,7 @@ const StayMessage = require('../models/StayMessage');
 
 const router = express.Router();
 
+const NEAR_KM = 5;
 const IST_OFFSET_MS = 5.5 * 3_600_000;
 const todayInIndia = () => new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
@@ -74,6 +75,13 @@ router.get('/stay-nights/:id', requireDb, validate({ params: idParam }), async (
   res.json([...new Set([...full, ...(stay.blocked || [])])]);
 });
 
+/** Captains waiting close by, for the map. Only roughly where they are, and never who. */
+router.get('/captains', requireDb, validate({ query: z.object({ lat: z.coerce.number().min(6).max(38), lng: z.coerce.number().min(68).max(98) }) }), async (req, res) => {
+  const { lat, lng } = req.valid.query;
+  const near = await Captain.find({ onDuty: true, skills: 'Ride', 'place.at': { $gt: new Date(Date.now() - 15 * 60_000) }, 'place.lat': { $gt: lat - NEAR_KM / 111, $lt: lat + NEAR_KM / 111 }, 'place.lng': { $gt: lng - NEAR_KM / 100, $lt: lng + NEAR_KM / 100 } }).select('place').limit(12).lean();
+  res.json(near.map(({ place }) => ({ lat: Math.round(place.lat * 500) / 500, lng: Math.round(place.lng * 500) / 500 })));
+});
+
 /** What parts cost, for everyone to see before booking. */
 router.get('/parts', validate({ query: z.object({ skill: z.string().trim().max(60) }) }), (req, res) => res.json((PARTS[req.valid.query.skill] || []).map(([name, price]) => ({ name, price }))));
 
@@ -106,7 +114,6 @@ const chosenWorker = async (id, skill) => {
   return id;
 };
 
-const NEAR_KM = 5;
 const HEAD_START_MS = 60_000;
 /** Captains on duty close to the pickup, from a place they shared in the last 15 minutes. */
 const captainsNear = async (pickup, me) => {
@@ -207,8 +214,8 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   res.status(201).json(booking);
 });
 
-router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional(), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]), ...asked }) }), async (req, res) => {
-  const { service, address, problem } = req.valid.body;
+router.post('/home-service', writeLimiter, validate({ body: z.object({ service: objectId, scheduledFor: when, address: text(8, 240, 'The address'), at: spot.optional(), problem: z.string().trim().max(300).optional(), again: objectId.optional(), worker: objectId.optional(), photos: z.array(z.string().regex(/^\/api\/photos\/[0-9a-f]{24}$/)).max(3, 'Add up to three photos.').default([]), ...asked }) }), async (req, res) => {
+  const { service, address, at, problem } = req.valid.body;
   const product = await findService(service, 'HomeService');
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
   samePrice(req.valid.body.expectedTotal, product.price);
@@ -217,7 +224,7 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
   const prefer = (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category));
   const { booking } = await bookOnce(req, [], async (session) => {
     await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits', session);
-    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer, totalPrice: product.price };
+    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, at, problem, prefer, totalPrice: product.price };
   });
   res.status(201).json(booking);
 });
@@ -231,8 +238,8 @@ router.post('/:id/redo', writeLimiter, validate({ params: idParam, body: z.objec
   // One that nobody came to does not use the guarantee up.
   await Booking.updateMany({ redoOf: first._id, status: 'Pending', scheduledFor: { $lt: new Date() } }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
   const worker = await User.exists({ _id: first.captain, role: 'captain', status: 'active' });
-  const { user, service, serviceName, image, address, skill } = first;
-  const booking = await Booking.create({ user, service, serviceName, image, address, skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
+  const { user, service, serviceName, image, address, at, skill } = first;
+  const booking = await Booking.create({ user, service, serviceName, image, address, at, skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
     throw error.code === 11000 ? new AppError(409, 'You have already booked the free visit for this job.') : error;
   });
   if (worker) await notify(first.captain, `${serviceName}: the problem came back. Please go again, under the guarantee.`, '/captain-dashboard');

@@ -17,7 +17,7 @@ const PointsEntry = require('../models/PointsEntry');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
-const { validate, z, objectId, text, idParam } = require('../middleware/validate');
+const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const checkPin = require('../utils/checkPin');
 const inTurn = require('../utils/inTurn');
 const { protect, admin } = require('../middleware/authMiddleware');
@@ -275,7 +275,21 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
   const allowed = order && (String(order.user) === String(req.user._id) || req.user.role === 'admin' || sellsEverything(order, req.user));
   // The same answer for "not yours" and "not there", so order ids cannot be probed.
   if (!allowed) throw new AppError(404, 'We could not find that order.');
-  res.json(forEyes(order, req.user));
+  const shown = forEyes(order, req.user);
+  // Where it comes from, for the map. Only while there is something to follow.
+  if (['Placed', 'Packed', 'Out for delivery'].includes(order.status)) {
+    const shop = (await Product.findById(order.orderItems[0].product).select('business').populate('business', 'name location').lean())?.business;
+    if (shop?.location?.coordinates?.lat) shown.from = { address: shop.name, ...shop.location.coordinates };
+  }
+  res.json(shown);
+});
+
+/** Where the driver is, sent by whoever brings the order. Kept only while it is on the road. */
+router.put('/:id/location', validate({ params: idParam, body: spot }), async (req, res) => {
+  const order = await Order.findOne({ _id: req.valid.params.id, status: 'Out for delivery' }).select('orderItems.seller').lean();
+  if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find an order on its way.');
+  await Order.updateOne({ _id: order._id, status: 'Out for delivery' }, { $set: { driverAt: { ...req.valid.body, at: new Date() } } });
+  res.status(204).end();
 });
 
 const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Delivered: 'has arrived', Cancelled: 'was cancelled', Returned: 'has been returned' };
@@ -288,7 +302,7 @@ const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
   let updated;
   await atomically(async (session) => {
     // Matching on the old status means two people pressing at once cannot both succeed.
-    updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status, ...match }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Cancelled' && { $unset: { offer: 1 } }) }, { returnDocument: 'after', session }).select('-idempotencyKey');
+    updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status, ...match }, { $set: changes, $push: { statusHistory: { status } }, $unset: { driverAt: 1, ...(status === 'Cancelled' && { offer: 1 }) } }, { returnDocument: 'after', session }).select('-idempotencyKey');
     if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
     if (back) await putBack(updated.orderItems, session);
     // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.

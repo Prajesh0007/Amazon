@@ -14,7 +14,7 @@ const userSchema = new mongoose.Schema({
   tokenVersion: { type: Number, default: 0 },
   phone: { type: String, trim: true, maxlength: 20 },
   // Few, and always read with the person, so they stay here. One of them is the usual address.
-  addresses: [{ label: String, address: String, city: String, postalCode: String, country: { type: String, default: 'India' }, isDefault: { type: Boolean, default: false } }],
+  addresses: [{ label: String, address: String, city: String, postalCode: String, country: { type: String, default: 'India' }, at: { lat: Number, lng: Number }, isDefault: { type: Boolean, default: false } }],
   family: [{ name: { type: String, maxlength: 40 } }], // Whose medicines this person looks after.
   places: [{ name: { type: String, maxlength: 30 }, address: String, lat: Number, lng: Number }], // Home, Work and the like, for rides.
   points: { type: Number, default: 0 }, // The balance, worth one rupee each. Below zero after returning something whose points were spent. PointsEntry says how it got there.

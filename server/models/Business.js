@@ -9,6 +9,11 @@ const businessSchema = new mongoose.Schema({
     required: true,
   },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  photo: { type: String },
+  closed: { type: Boolean }, // The owner is not taking orders for now.
+  review: { type: String, enum: ['waiting', 'declined'] }, // Hidden until an admin has looked at it. Empty once approved.
+  reviewNote: { type: String, maxlength: 200 },
+  paused: { type: Boolean }, // Hidden because its owner is suspended.
   rating: { type: Number, default: 0 },
   numReviews: { type: Number, default: 0 },
   isVerified: { type: Boolean, default: false },
@@ -21,5 +26,7 @@ const businessSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 businessSchema.index({ businessType: 1, rating: -1 });
+// One restaurant for each seller.
+businessSchema.index({ owner: 1 }, { unique: true, partialFilterExpression: { owner: { $exists: true } } });
 
 module.exports = mongoose.model('Business', businessSchema);

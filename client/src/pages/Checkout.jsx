@@ -59,7 +59,7 @@ export default function Checkout() {
   const book = [user.address && { ...user.address, label: 'Usual' }, ...(user.addresses || [])].filter(Boolean);
 
   const place = useAction(async () => {
-    const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode };
+    const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode, at: address.at };
     const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, phone, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
       quote.reload(); // If a price changed, show the new total next to the message.
       slots.reload();
@@ -86,7 +86,7 @@ export default function Checkout() {
         <div className="arrives grid gap-6">
           <section className="block-card p-5 sm:p-6">
             <h2 className="mb-4 text-2xl">Where should it go?</h2>
-            {book.length > 1 && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Your addresses">{book.map((entry) => <button key={entry._id || 'usual'} type="button" className="chip" aria-pressed={entry.address === address.address && entry.postalCode === address.postalCode} onClick={() => setAddress({ address: entry.address, city: entry.city, postalCode: entry.postalCode })}>{entry.label}</button>)}</div>}
+            {book.length > 1 && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Your addresses">{book.map((entry) => <button key={entry._id || 'usual'} type="button" className="chip" aria-pressed={entry.address === address.address && entry.postalCode === address.postalCode} onClick={() => setAddress({ address: entry.address, city: entry.city, postalCode: entry.postalCode, at: entry.at })}>{entry.label}</button>)}</div>}
             <AddressFields value={address} onChange={setAddress} errors={place.fields} prefix="shippingAddress." />
             <Field className="mt-4 max-w-xs" label="Mobile number" hint="So the driver can call" type="tel" autoComplete="tel" inputMode="tel" required value={phone} error={place.fields.phone} onChange={(event) => setPhone(event.target.value)} />
             <label className="mt-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--teal)]" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Save this address and number for next time</label>

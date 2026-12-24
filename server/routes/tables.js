@@ -24,7 +24,7 @@ const timesOn = ({ hours }, day) => {
 };
 const idOf = (kitchen, time) => `${kitchen}|${new Date(time).toISOString()}`;
 const findKitchen = async (id) => {
-  const kitchen = await Business.findOne({ _id: id, businessType: 'Restaurant', seats: { $gt: 0 } }).lean();
+  const kitchen = await Business.findOne({ _id: id, businessType: 'Restaurant', seats: { $gt: 0 }, review: null, paused: { $ne: true }, closed: { $ne: true } }).lean();
   if (!kitchen) throw new AppError(404, 'That kitchen has no tables.');
   return kitchen;
 };

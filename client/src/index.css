@@ -210,6 +210,12 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgb(18 27 33 / 0.5); }
 
+.map-glide { transition: transform 1.2s linear; }
+.leaflet-zoom-anim .map-glide { transition: none; }
+.map-car.waiting { width: 16px; height: 16px; opacity: 0.75; }
+.live-dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--leaf); box-shadow: 0 0 0 0 var(--leaf); animation: live 2s ease-out infinite; }
+@keyframes live { to { box-shadow: 0 0 0 0.55rem transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } .map-glide { transition: none; } }
 .map-price { display: grid; place-items: center; height: 30px; border-radius: 8px; background: var(--ink); color: var(--haze); font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--paper); }
 .leaflet-container { font: inherit; background: var(--haze); z-index: 0; }
 .leaflet-tile-pane { filter: saturate(0.55); }

@@ -85,8 +85,10 @@ router.get('/businesses', validate({ query: z.object({ businessType: optional(z.
   res.json(await catalogue.listBusinesses(req.valid.query.businessType)),
 );
 
-router.get('/business/:id/products', validate({ params: idParam }), requireDb, async (req, res) => {
-  res.json(await Product.find({ business: req.valid.params.id, isActive: true }).sort({ createdAt: -1 }).limit(48).lean());
+router.get('/restaurants/:id', validate({ params: idParam }), async (req, res) => {
+  const found = await catalogue.findRestaurant(req.valid.params.id);
+  if (!found) throw new AppError(404, 'This restaurant is not open here any more.');
+  res.json(found);
 });
 
 /** Two products side by side, using only facts from the catalogue. */
@@ -229,3 +231,4 @@ router.put(
 
 module.exports = router;
 module.exports.productBody = productBody;
+module.exports.imageUrl = imageUrl;

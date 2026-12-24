@@ -50,6 +50,7 @@ const PHOTOS = {
   drill: '1504148455328-c376907d081c', spa: '1544161515-4ab6ce6db874',
 };
 
+const AREAS = { 'Lower Parel': [18.9966, 72.8302], 'Ballard Estate': [18.9375, 72.8412], Matunga: [19.0274, 72.8571], Fort: [18.9345, 72.8371], Dadar: [19.0186, 72.8436], Mumbai: [19.0544, 72.8406], Andheri: [19.1197, 72.8464] };
 const BUSINESSES = [
   { name: 'Harbour Goods', businessType: 'Warehouse', tags: ['Electronics', 'Fashion', 'Sports'], area: 'Lower Parel', avgDeliveryTime: '1 to 2 days' },
   { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', seats: 24, hours: { opens: 10, closes: 23 }, avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
@@ -71,7 +72,7 @@ const BUSINESSES = [
   isVerified: true,
   rating: 0,
   numReviews: 0,
-  location: { city: 'Mumbai', address: `${b.area}, Mumbai` },
+  location: { city: 'Mumbai', address: `${b.area}, Mumbai`, ...(AREAS[b.area] && { coordinates: { lat: AREAS[b.area][0], lng: AREAS[b.area][1] } }) },
 }));
 
 const businessId = (name) => BUSINESSES.find((b) => b.name === name)._id;

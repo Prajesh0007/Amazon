@@ -63,7 +63,7 @@ const preview = (b) => ({
   createdAt: b.createdAt,
 });
 
-const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, problem: b.problem, photos: b.photos, extras: b.extras, collect: b.totalPrice, needsPin: Boolean(b.pin), pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
+const accepted = (b) => ({ ...preview(b), customer: b.user?.name?.split(' ')[0], phone: b.user?.phone || '', address: b.address, at: b.at, problem: b.problem, photos: b.photos, extras: b.extras, collect: b.totalPrice, needsPin: Boolean(b.pin), pickupLocation: b.pickupLocation, dropLocation: b.dropLocation });
 
 router.get('/summary', async (req, res) => {
   // Midnight in India, wherever the server runs.

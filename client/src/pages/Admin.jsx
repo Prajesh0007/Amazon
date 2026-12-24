@@ -7,6 +7,8 @@ import { day, dayAndTime, inr, photoAt, plural, shortId } from '../lib/format';
 import Conversation from '../components/Conversation';
 import { Kitchens, Payouts } from '../components/AdminMoney';
 import PrescriptionChecks, { IngredientChecks } from '../components/PrescriptionChecks';
+import RestaurantChecks from '../components/RestaurantChecks';
+import ShareWhere from '../components/ShareWhere';
 import SkillPicker from '../components/SkillPicker';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
@@ -60,7 +62,7 @@ function Orders({ onChange }) {
       <ul className="roll grid gap-3">
         {list.data?.orders.map((order) => (
           <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
-            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
+            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.status === 'Out for delivery' && <><p className="wrap-anywhere">{order.shippingAddress.address}, {order.shippingAddress.postalCode}{order.phone && <>, <a className="link" href={`tel:${order.phone}`}>{order.phone}</a></>}{order.shippingAddress.at?.lat && <>, <a className="link" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${order.shippingAddress.at.lat}&mlon=${order.shippingAddress.at.lng}#map=16/${order.shippingAddress.at.lat}/${order.shippingAddress.at.lng}`}>on the map</a></>}</p><ShareWhere path={`/orders/${order._id}/location`} who="the customer" /></>}{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
             <Status value={order.status} />
             <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
             <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => change(order, 'status', { status }, status.toLowerCase())}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
@@ -259,7 +261,7 @@ function Offers() {
   );
 }
 
-const ACTIONS = { 'medicine.ingredient': 'checked the ingredient of', 'captain.skills': 'changed the jobs of a captain', 'review.remove': 'removed a review', 'question.remove': 'removed a question', 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+const ACTIONS = { 'restaurant.approve': 'approved the restaurant', 'restaurant.decline': 'declined the restaurant', 'medicine.ingredient': 'checked the ingredient of', 'captain.skills': 'changed the jobs of a captain', 'review.remove': 'removed a review', 'question.remove': 'removed a question', 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');
@@ -286,7 +288,7 @@ export default function Admin() {
         {tab === 'orders' && <Orders onChange={stats.reload} />}
         {tab === 'applications' && <Applications onChange={stats.reload} />}
         {tab === 'prescriptions' && <><PrescriptionChecks /><IngredientChecks /></>}
-        {tab === 'listings' && <Listings onChange={stats.reload} />}
+        {tab === 'listings' && <><RestaurantChecks onChange={stats.reload} /><Listings onChange={stats.reload} /></>}
         {tab === 'help' && <HelpDesk />}
         {tab === 'offers' && <Offers />}
         {tab === 'kitchens' && <Kitchens />}

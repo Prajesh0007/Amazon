@@ -7,7 +7,7 @@ mongoose.set('strictQuery', true);
 mongoose.set('bufferCommands', false);
 
 const RETRY_AFTER_MS = 15_000;
-const SCHEMA = '8'; // Raise this when migrate.js has something new to do.
+const SCHEMA = '9'; // Raise this when migrate.js has something new to do.
 
 let pending = null;
 let lastFailure = 0;
