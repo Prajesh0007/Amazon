@@ -3,6 +3,7 @@ import { Link } from './Link';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import Navbar from './Navbar';
+import OldVersion from './OldVersion';
 import ServiceHubHeader from './ServiceHubHeader';
 import ShopBotChat from './ShopBotChat';
 
@@ -27,6 +28,7 @@ export default function Layout() {
       {/* Going back returns to where you were. A page opened afresh has no key of its own, so it goes by its address. */}
       <ScrollRestoration getKey={(place) => (place.key === 'default' ? place.pathname : place.key)} />
       <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-24 focus:translate-y-0">Skip to the page</a>
+      <OldVersion />
       {demo && (
         <p role="status" className="bg-ink px-4 py-2 text-center text-haze">
           You are looking at sample items. Accounts, orders and bookings are switched off because the database is not connected.

@@ -64,7 +64,10 @@ const useCartStore = create(
           save();
         },
         /** After an order: what was in it leaves, the rest stays. The server has already done the same. */
-        ordered: (lines) => set({ items: get().items.filter((item) => !lines.includes(item)), code: '' }),
+        ordered: (lines) => {
+          const gone = new Set(lines.map(keyOf));
+          set({ items: get().items.filter((item) => !gone.has(keyOf(item))), code: '' });
+        },
 
         /** Runs after sign-in. A visitor's cart is added to the account; a returning owner gets the saved one. */
         attach: async (userId) => {

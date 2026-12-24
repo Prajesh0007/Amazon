@@ -2,6 +2,7 @@ const express = require('express');
 const Booking = require('../models/Booking');
 const Captain = require('../models/Captain');
 const AppError = require('../utils/AppError');
+const atomically = require('../utils/atomically');
 const checkPin = require('../utils/checkPin');
 const { validate, z, idParam } = require('../middleware/validate');
 const { protect, requireRole } = require('../middleware/authMiddleware');
@@ -152,11 +153,15 @@ router.post('/jobs/:id/advance', writeLimiter, validate({ params: idParam, body:
   if (status === 'Completed' && job.extras?.some((row) => row.state === 'asked')) throw new AppError(409, 'The customer has not answered about the extra cost yet.');
   const changes = { status };
   if (status === 'Completed') Object.assign(changes, { completedAt: new Date(), paymentStatus: 'Paid' });
-  const updated = await Booking.findOneAndUpdate({ _id: job._id, captain: req.user._id, status: job.status, ...(status === 'Completed' && { 'extras.state': { $ne: 'asked' } }) }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Completed' && { $unset: { captainAt: 1 } }) }, { returnDocument: 'after' }).populate('user', 'name phone');
-  if (!updated) throw new AppError(409, 'This job just changed. Refresh and try again.');
+  let updated;
+  // A finished job and its points are saved together.
+  await atomically(async (session) => {
+    updated = await Booking.findOneAndUpdate({ _id: job._id, captain: req.user._id, status: job.status, ...(status === 'Completed' && { 'extras.state': { $ne: 'asked' } }) }, { $set: changes, $push: { statusHistory: { status } }, ...(status === 'Completed' && { $unset: { captainAt: 1 } }) }, { returnDocument: 'after', session }).populate('user', 'name phone');
+    if (!updated) throw new AppError(409, 'This job just changed. Refresh and try again.');
+    if (status === 'Completed') await changePoints(updated.user._id, pointsEarned(updated.totalPrice), 'earned', { booking: updated._id }, session);
+  });
   const NEWS = { Arriving: 'is on the way', 'In-Progress': 'has started', Completed: 'is finished. How was it?' };
   await notify(updated.user._id, `${updated.serviceName} ${NEWS[status]}${status === 'Completed' ? '' : '.'}`, '/orders?tab=bookings');
-  if (status === 'Completed') await changePoints(updated.user._id, pointsEarned(updated.totalPrice), 'earned', { booking: updated._id });
   res.json(accepted(updated));
 });
 

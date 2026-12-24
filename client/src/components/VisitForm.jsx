@@ -6,6 +6,7 @@ import { inr } from '../lib/format';
 import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 import PhotoPicker from './PhotoPicker';
+import { useRequestKey } from '../lib/requestKey';
 import SignInGate from './SignInGate';
 import { Button, Field, Notice } from './ui';
 import VisitSlots from './VisitSlots';
@@ -22,8 +23,10 @@ export default function VisitForm({ service, again, onDone }) {
   const [photos, setPhotos] = useState([]);
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
+  const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined, photos });
+    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price, service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
+    request.done();
     toast.success('Visit booked');
     onDone?.();
     navigate('/orders?tab=bookings');

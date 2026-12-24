@@ -36,6 +36,11 @@ const countApart = (body, before) => {
   return undefined;
 };
 
+const inTurn = require('../utils/inTurn');
+const StayNight = require('../models/StayNight');
+
+const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
 const router = express.Router();
 router.use(protect, requireRole('seller'));
 
@@ -99,7 +104,12 @@ router.put('/products/:id', validate({ params: idParam, body: listing.partial().
   const drop = countApart(changes, before);
   if (again) Object.assign(changes, { isActive: false, review: 'waiting' });
   // Stock is set only if none was sold since the form was opened, so a sale is never undone.
-  const product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes, ...(drop && { $unset: drop }) }, { returnDocument: 'after', runValidators: true });
+  let product;
+  await inTurn([`stay:${before._id}`], async (session) => {
+    const lost = before.serviceType === 'Stay' && changes.stock !== undefined && (await StayNight.findOne({ product: before._id, night: { $gte: today() }, booked: { $gt: changes.stock } }).sort({ booked: -1 }).session(session).lean());
+    if (lost) throw new AppError(409, `Guests have booked ${lost.booked} rooms on ${lost.night}, so you need at least that many.`);
+    product = await Product.findOneAndUpdate({ ...own, ...(stockWas !== undefined && { stock: stockWas }) }, { $set: changes, ...(drop && { $unset: drop }) }, { returnDocument: 'after', runValidators: true, session });
+  });
   if (!product) throw new AppError(409, 'Some were sold while you were editing. Close this, open the listing again and set the stock.');
   await tellWaiting(product._id);
   res.json(product);
@@ -142,13 +152,16 @@ router.put('/products/:id/blocked', validate({ params: idParam, body: z.object({
   const { from, to, blocked } = req.valid.body;
   const count = (Date.parse(to) - Date.parse(from)) / 86_400_000;
   if (count < 1 || count > 90) throw new AppError(400, 'Choose between 1 and 90 nights.');
-  const stay = await Product.findOne({ _id: req.valid.params.id, ...mine(req), serviceType: 'Stay' }).select('blocked').lean();
-  if (!stay) throw new AppError(404, 'We could not find that place.');
   const nights = nightList(new Date(from), count);
-  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-  const kept = (stay.blocked || []).filter((night) => night >= today && !nights.includes(night));
-  const next = [...kept, ...(blocked ? nights : [])].sort();
-  await Product.updateOne({ _id: stay._id }, next.length ? { $set: { blocked: next } } : { $unset: { blocked: 1 } });
+  const { id } = req.valid.params;
+  let next;
+  await inTurn([`stay:${id}`], async (session) => {
+    const stay = await Product.findOne({ _id: id, ...mine(req), serviceType: 'Stay' }).select('blocked').session(session).lean();
+    if (!stay) throw new AppError(404, 'We could not find that place.');
+    const kept = (stay.blocked || []).filter((night) => night >= today() && !nights.includes(night));
+    next = [...kept, ...(blocked ? nights : [])].sort();
+    await Product.updateOne({ _id: id }, next.length ? { $set: { blocked: next } } : { $unset: { blocked: 1 } }, { session });
+  });
   res.json({ blocked: next });
 });
 

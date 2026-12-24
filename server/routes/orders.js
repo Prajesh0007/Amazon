@@ -19,6 +19,7 @@ const { applyOffer } = require('../services/offers');
 const { listSlots, slotIsFree } = require('../services/slots');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const checkPin = require('../utils/checkPin');
+const inTurn = require('../utils/inTurn');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 const { addressSchema } = require('./auth');
@@ -30,7 +31,7 @@ router.use(protect);
 // What can come in one delivery. Hot food does not wait for a parcel.
 const PART = { Food: 'food', Grocery: 'home', Pharmacy: 'home', Shopping: 'shopping' };
 const DELIVERED_TYPES = Object.keys(PART);
-const MAX_OPEN = 5; // shortcut: counted before the order is saved, so orders sent at the same moment can go one or two over.
+const MAX_OPEN = 5;
 
 const items = z
   .array(z.object({ product: objectId, qty: z.coerce.number().int().min(1).max(20, 'You can order up to 20 of one item.'), choice: z.string().trim().max(60).default('') }))
@@ -140,7 +141,6 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
   const already = await findMade();
   if (already) return { order: sameOrder(already, body) };
 
-  if ((await Order.countDocuments({ user, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) >= MAX_OPEN) throw new AppError(409, `You have ${MAX_OPEN} orders on the way. Wait for one to arrive before placing another.`);
   const found = await priceLines(body.items);
   if (found.some((line) => String(line.seller) === String(user))) throw new AppError(409, 'You cannot buy your own listing.');
   const { discount, offer, problem } = await applyOffer(body.code, found, user, body.phone);
@@ -152,7 +152,6 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
     throw new AppError(409, problem);
   }
   const slot = body.slot && new Date(body.slot);
-  if (slot && !(await slotIsFree(slot))) throw new AppError(409, 'That delivery time has just filled up. Choose another one.');
   const closed = await closedKitchen(lines, slot || new Date());
   if (closed) throw new AppError(409, closed);
   const missing = await prescriptionMissing(lines, user);
@@ -167,7 +166,9 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
   let order;
   try {
     // All of this happens, or none of it. A crash half way cannot lose stock or points.
-    await atomically(async (session) => {
+    await inTurn([`user:${user}`, ...(slot ? [`slot:${+slot}`] : [])], async (session) => {
+      if ((await Order.countDocuments({ user, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }).session(session)) >= MAX_OPEN) throw new AppError(409, `You have ${MAX_OPEN} orders on the way. Wait for one to arrive before placing another.`);
+      if (slot && !(await slotIsFree(slot, session))) throw new AppError(409, 'That delivery time has just filled up. Choose another one.');
       await takeStock(lines, session);
       for (const line of lines.filter(({ needsPrescription }) => needsPrescription)) {
         const used = await Prescription.findOneAndUpdate(covers(user, line), { $inc: { 'medicines.$.left': -line.qty } }, { session }).select('_id').lean();

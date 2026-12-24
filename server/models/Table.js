@@ -7,6 +7,7 @@ const tableSchema = new mongoose.Schema({
   at: { type: Date, required: true },
   guests: { type: Number, required: true, min: 1 },
   phone: { type: String, required: true },
+  requestKey: { type: String }, // Made by the form, so the same request sent twice is one table.
   status: { type: String, enum: ['Booked', 'Cancelled'], default: 'Booked' },
 }, { timestamps: true, versionKey: false });
 

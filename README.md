@@ -114,6 +114,8 @@ most six and they are always read together.
 - Sellers cannot list medicines. Only the town's own pharmacy sells them.
 - Taking stock, spending points and saving an order happen together or not at all.
 - A captain cannot hold two planned jobs less than two hours apart.
+- People who want the same thing take turns (`utils/inTurn.js`): the last place on a van, the rooms of a stay, the seats at a table. The limits for one person hold even when everything is sent at once.
+- A booking sent twice, because the connection dropped, is one booking. A price that changed while someone was looking is shown before they book.
 - Prescription photos are only sent to their owner and to admins, and are deleted after 180 days.
 - A ride or visit starts only with the customer's PIN, and a seller needs one to mark an order delivered. Five wrong tries lock it.
 - Food, groceries with medicine, and shopping are ordered apart, because they arrive at different times.
