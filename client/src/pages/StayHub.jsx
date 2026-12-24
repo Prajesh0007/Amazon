@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import { Snowflake, Users } from 'lucide-react';
+import StayMap from '../components/StayMap';
 import HubHero, { Sheet } from '../components/HubHero';
 import { SaveButton } from '../components/ProductCard';
 import { Button, Empty, Field, Notice, Photo, Skeleton, Stars } from '../components/ui';
@@ -47,6 +48,7 @@ export default function StayHub() {
   const category = params.get('category') || '';
   const [draft, setDraft] = useState({ from, to, guests, find: params.get('find') || '' });
   const nights = Math.max(1, nightsBetween(from, to));
+  const [map, setMap] = useState(false);
 
   const change = (next) => {
     const updated = new URLSearchParams(params);
@@ -88,10 +90,12 @@ export default function StayHub() {
             <button type="button" className="chip" aria-pressed={Boolean(params.get('ac'))} onClick={() => change({ ac: params.get('ac') ? '' : '1' })}>Air conditioned</button>
             <button type="button" className="chip" aria-pressed={params.get('sort') === 'price-low'} onClick={() => change({ sort: params.get('sort') === 'price-low' ? '' : 'price-low' })}>Lowest price first</button>
           </div>
+          {data?.products.some((stay) => stay.at) && <Button className="mb-5" onClick={() => setMap(!map)}>{map ? 'Show the list' : 'Show on a map'}</Button>}
+          {map && data && <><div className="block-card mb-3 h-[28rem] overflow-hidden"><StayMap stays={data.products} query={query} /></div><p className="mb-5 text-soft">Places are shown roughly. The host tells you the way once you have booked.</p></>}
           {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
           {!data && !error && <div className="grid gap-5 lg:grid-cols-2">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-64" />)}</div>}
           {data?.products.length === 0 && <Empty title="No stay fits that search" action={<Button variant="primary" onClick={() => { setDraft({ ...draft, find: '', guests: '2' }); setParams({}, { replace: true, preventScrollReset: true }); }}>Show every stay</Button>}>Everything there may be full on those nights. Try other dates, fewer guests or a different place.</Empty>}
-          {data && <div className={`roll grid gap-5 lg:grid-cols-2 ${loading ? 'opacity-50' : ''}`}>{data.products.map((stay) => <div key={stay._id}><StayCard stay={stay} nights={nights} query={query} /></div>)}</div>}
+          {data && !map && <div className={`roll grid gap-5 lg:grid-cols-2 ${loading ? 'opacity-50' : ''}`}>{data.products.map((stay) => <div key={stay._id}><StayCard stay={stay} nights={nights} query={query} /></div>)}</div>}
         </section>
       </Sheet>
     </div>

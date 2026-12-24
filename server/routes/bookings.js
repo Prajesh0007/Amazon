@@ -4,7 +4,7 @@ const Product = require('../models/Product');
 const StayNight = require('../models/StayNight');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
-const { roadDistanceKm, rideFare, nightsBetween, nightList, stayTax } = require('../services/pricing');
+const { roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax } = require('../services/pricing');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter } = require('../middleware/security');
@@ -14,6 +14,9 @@ const User = require('../models/User');
 const Photo = require('../models/Photo');
 const { notify } = require('../services/notices');
 
+const PARTS = require('../data/parts');
+const StayMessage = require('../models/StayMessage');
+
 const router = express.Router();
 
 const IST_OFFSET_MS = 5.5 * 3_600_000;
@@ -22,10 +25,14 @@ const todayInIndia = () => new Date(Date.now() + IST_OFFSET_MS).toISOString().sl
 const place = z.object({ address: text(2, 160, 'The place'), lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) });
 const day = z.iso.date('Choose a date.');
 
-const rideTrip = z.object({ pickup: place, drop: place });
-const rideDistance = ({ pickup, drop }) => {
-  const km = roadDistanceKm(pickup, drop);
-  if (km < 0.3) throw new AppError(400, 'Those two places are almost next to each other. Choose a drop-off further away.');
+const rideTrip = z.object({ pickup: place, drop: place.optional(), stops: z.array(place).max(3, 'Add up to three stops.').default([]), rentHours: z.number().int().min(1).max(8, 'You can keep a vehicle for up to 8 hours.').optional() });
+const rideDistance = ({ pickup, drop, stops, rentHours }) => {
+  if (rentHours) return rentHours * RENT_KM;
+  if (!drop) throw new AppError(400, 'Choose where you are going.');
+  const way = [pickup, ...stops, drop];
+  const legs = way.slice(1).map((next, i) => roadDistanceKm(way[i], next));
+  if (legs.some((leg) => leg < 0.3)) throw new AppError(400, 'Two of those places are almost next to each other. Choose places further apart.');
+  const km = Math.round(legs.reduce((sum, leg) => sum + leg, 0) * 10) / 10;
   if (km > 80) throw new AppError(400, 'Rides cover up to 80 km. Choose a closer drop-off.');
   return km;
 };
@@ -41,11 +48,13 @@ const stayDates = ({ checkIn, checkOut }) => {
   return { start, end, nights };
 };
 
+const fareOf = (product, km, hours) => (hours ? rentFare(product, hours) : rideFare(product, km));
+
 /** Fares for every vehicle. Open to everyone, so people can see a price before signing in. */
 router.post('/ride-quote', validate({ body: rideTrip }), async (req, res) => {
   const distanceKm = rideDistance(req.valid.body);
   const { products, demo } = await catalogue.listProducts({ serviceType: 'Ride', sort: 'price-low', limit: 12 });
-  res.json({ distanceKm, demo, options: products.map((p) => ({ ...p, fare: rideFare(p, distanceKm) })) });
+  res.json({ distanceKm, demo, options: products.map((p) => ({ ...p, fare: fareOf(p, distanceKm, req.valid.body.rentHours) })) });
 });
 
 /** What family sees of a shared trip: enough to follow it, nothing about how to reach anyone. */
@@ -53,7 +62,7 @@ router.get('/trip/:code', requireDb, validate({ params: z.object({ code: z.strin
   const ride = await Booking.findOne({ shareCode: req.valid.params.code, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } }).populate('user captain', 'name').lean();
   if (!ride) throw new AppError(404, 'This trip is over, or the link is not complete.');
   const first = (person) => person?.name.split(' ')[0];
-  res.json({ passenger: first(ride.user), captain: first(ride.captain), vehicle: ride.serviceName, status: ride.status, pickup: ride.pickupLocation, drop: ride.dropLocation, captainAt: ride.captainAt });
+  res.json({ passenger: first(ride.user), captain: first(ride.captain), vehicle: ride.serviceName, status: ride.status, pickup: ride.pickupLocation, drop: ride.dropLocation, stops: ride.stops, rentHours: ride.rentHours, captainAt: ride.captainAt });
 });
 
 /** The nights a stay has no room left, for its calendar. */
@@ -62,6 +71,9 @@ router.get('/stay-nights/:id', requireDb, validate({ params: idParam }), async (
   const full = await StayNight.distinct('night', { product: stay._id, night: { $gte: todayInIndia() }, booked: { $gte: stay.stock } });
   res.json([...new Set([...full, ...(stay.blocked || [])])]);
 });
+
+/** What parts cost, for everyone to see before booking. */
+router.get('/parts', validate({ query: z.object({ skill: z.string().trim().max(60) }) }), (req, res) => res.json((PARTS[req.valid.query.skill] || []).map(([name, price]) => ({ name, price }))));
 
 router.use(requireDb, protect);
 
@@ -154,17 +166,18 @@ const baseBooking = (req, product, status) => ({
 });
 
 router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: objectId, scheduledFor: when.optional(), again: objectId.optional() }) }), async (req, res) => {
-  const { service, pickup, drop } = req.valid.body;
+  const { service, pickup, stops, rentHours } = req.valid.body;
+  const drop = rentHours ? pickup : req.valid.body.drop; // A rental ends where it began, unless they agree on something else.
   const scheduledFor = req.valid.body.scheduledFor && bookedTime(req.valid.body.scheduledFor, 7);
   const later = Boolean(scheduledFor);
   const product = await findService(service, 'Ride');
-  const distanceKm = rideDistance({ pickup, drop });
+  const distanceKm = rideDistance(req.valid.body);
   if (!later && await Booking.exists({ user: req.user._id, bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } })) {
     throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
   }
   if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides');
   const near = later ? [] : await captainsNear(pickup, req.user._id);
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor) : undefined, pin: newPin(), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: rideFare(product, distanceKm) }).catch((error) => {
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer: await sameCaptain(req.valid.body.again, req.user._id), pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice: fareOf(product, distanceKm, rentHours) }).catch((error) => {
     // Two requests at the same moment: the unique index lets only one through.
     throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
   });
@@ -199,8 +212,25 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
   await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits');
   const { photos } = req.valid.body;
   if (photos.length && (await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
-  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category)), totalPrice: product.price });
+  const booking = await Booking.create({ ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, problem, prefer: (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category)), totalPrice: product.price });
   res.status(201).json(booking);
+});
+
+/** The problem came back: the same person comes again for nothing, once, while the guarantee lasts. */
+router.post('/:id/redo', writeLimiter, validate({ params: idParam, body: z.object({ scheduledFor: when, problem: text(5, 300, 'What went wrong') }) }), async (req, res) => {
+  const first = await Booking.findOne({ _id: req.valid.params.id, user: req.user._id, bookingType: 'HomeService', status: 'Completed', guaranteeDays: { $gt: 0 }, redoOf: null }).lean();
+  if (!first) throw new AppError(404, 'This visit has no guarantee.');
+  if (+first.completedAt + first.guaranteeDays * 86_400_000 < Date.now()) throw new AppError(409, 'The guarantee on this visit has ended.');
+  const scheduledFor = visitTime(req.valid.body.scheduledFor);
+  // One that nobody came to does not use the guarantee up.
+  await Booking.updateMany({ redoOf: first._id, status: 'Pending', scheduledFor: { $lt: new Date() } }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
+  const worker = await User.exists({ _id: first.captain, role: 'captain', status: 'active' });
+  const { user, service, serviceName, image, address, skill } = first;
+  const booking = await Booking.create({ user, service, serviceName, image, address, skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
+    throw error.code === 11000 ? new AppError(409, 'You have already booked the free visit for this job.') : error;
+  });
+  if (worker) await notify(first.captain, `${serviceName}: the problem came back. Please go again, under the guarantee.`, '/captain-dashboard');
+  res.status(201).json(present(booking));
 });
 
 /** What time alone has changed: a stay whose check-out has passed is finished, and a job nobody took in time was missed. */
@@ -219,8 +249,12 @@ const withCaptain = { path: 'captain', select: 'name phone', populate: { path: '
 /** What a guest needs to arrive, once the place is theirs. */
 const withArrival = async (bookings) => {
   const mine = (b) => b.bookingType === 'Stay' && b.status === 'Confirmed';
-  const stays = await Product.find({ _id: { $in: bookings.filter(mine).map((b) => b.service) } }).select('+directions checkInHour rules').lean();
-  return bookings.map((b) => (mine(b) ? { ...b, arrival: stays.find((stay) => String(stay._id) === String(b.service)) } : b));
+  const stays = await Product.find({ _id: { $in: bookings.filter(mine).map((b) => b.service) } }).select('+directions checkInHour rules seller').lean();
+  return bookings.map((b) => {
+    if (!mine(b)) return b;
+    const { seller, ...arrival } = stays.find((stay) => String(stay._id) === String(b.service)) || {};
+    return { ...b, arrival, hasHost: Boolean(seller) };
+  });
 };
 
 router.get('/', async (req, res) => {
@@ -232,6 +266,30 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
   const booking = await Booking.findOne({ _id: req.valid.params.id, user: req.user._id }).populate(withCaptain).lean();
   if (!booking) throw new AppError(404, 'We could not find that booking.');
   res.json(present(booking));
+});
+
+/** Finds a stay for its guest or its host, and says which one is asking. Everyone else gets the same answer as for no booking. */
+const stayFor = async (id, user) => {
+  const stay = await Booking.findOne({ _id: id, bookingType: 'Stay' }).select('user service serviceName status dates').lean();
+  const host = stay && (await Product.findById(stay.service).select('seller').lean())?.seller;
+  const from = stay && (String(stay.user) === String(user) ? 'guest' : String(host) === String(user) ? 'host' : null);
+  if (!from) throw new AppError(404, 'We could not find that booking.');
+  return { stay, host, from };
+};
+
+router.get('/:id/messages', validate({ params: idParam }), async (req, res) => {
+  const { stay, from } = await stayFor(req.valid.params.id, req.user._id);
+  res.json({ side: from, messages: await StayMessage.find({ booking: stay._id }).sort({ at: 1 }).limit(200).select('from text at').lean() });
+});
+
+router.post('/:id/messages', writeLimiter, validate({ params: idParam, body: z.object({ text: text(1, 1000, 'Your message') }) }), async (req, res) => {
+  const { stay, host, from } = await stayFor(req.valid.params.id, req.user._id);
+  if (!host) throw new AppError(409, 'The town runs this place. Write to the help desk instead.');
+  if (stay.status !== 'Confirmed' || +stay.dates.checkOut + 7 * 86_400_000 < Date.now()) throw new AppError(409, 'This booking is over, so messages are closed.');
+  if ((await StayMessage.countDocuments({ booking: stay._id })) >= 200) throw new AppError(409, 'This conversation is full. Write to the help desk instead.');
+  const { _id, at } = await StayMessage.create({ booking: stay._id, user: req.user._id, from, text: req.valid.body.text });
+  await notify(from === 'guest' ? host : stay.user, `${req.user.name.split(' ')[0]} wrote about ${stay.serviceName}.`, from === 'guest' ? '/seller' : '/orders?tab=bookings');
+  res.status(201).json({ _id, from, text: req.valid.body.text, at });
 });
 
 router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {

@@ -41,12 +41,12 @@ no password is stored in this repository.
 | Part | Page | What you can do |
 |---|---|---|
 | Shopping | `/shopping-hub` | Daily deals, sizes that change the price, things bought together, compare, reviews from people who received the item, questions, news of sold-out items |
-| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen |
+| Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen, high-protein and lighter dishes, a table for two hours |
 | Grocery | `/grocery-hub` | Daily deals, single items or a whole list, lists you save and reuse, the next free delivery time |
-| Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, what to know before taking a medicine, tick off daily doses, reminders to buy again |
-| Stays | `/stay-hub` | Only places with a room free on your dates, and a calendar of full nights |
-| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, a start PIN, the captain on the map, saved places, a link for family, an emergency button, then rate them |
-| Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit, ask for the same person again |
+| Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, what to know before taking a medicine, tick off daily doses, reminders to buy again, all of it for your family too, and the same medicine for less once a pharmacist has checked it |
+| Stays | `/stay-hub` | Only places with a room free on your dates, a calendar of full nights, a map, and messages with the host |
+| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, stops on the way or by the hour, a start PIN, the captain on the map, saved places, a link for family, an emergency button, then rate them |
+| Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit, ask for the same person again, see what parts cost, a free visit if the problem comes back |
 | Cart and checkout | `/cart` | Offer codes, town points, gift wrap with a card, two-hour delivery times, an address book, save for later |
 | Orders | `/orders` | Follow the van in 3D, print a receipt, cancel or return single items, return shopping within 7 days |
 | Help | `/help` | Quick answers, and a conversation with the help desk about any order |
@@ -54,6 +54,8 @@ no password is stored in this repository.
 | Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
 | Captain desk | `/captain-dashboard` | Accept rides and visits, start jobs with the PIN, ask before adding an extra cost, give a job up, share your place, see ratings and a week of earnings |
 | Admin desk | `/admin` | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
+
+The site speaks English, Hindi, Marathi and Tamil. Names and descriptions of things for sale stay as they were written.
 
 The bell shows what changed with your orders, bookings and questions.
 
@@ -77,6 +79,12 @@ The bell shows what changed with your orders, bookings and questions.
 - Roles are `user`, `seller`, `captain`, `pharmacist` and `admin`. A pharmacist only sees the prescriptions waiting at `/pharmacy-desk`. The API checks them on every request; the website only hides links.
 - Admin actions are written to a history that the admin desk shows.
 
+### Languages
+
+Pages are written in English. Every piece of text passes through `client/src/i18n` on its way to the screen, so no page has
+to know about languages. `words.txt` holds one sentence a line in all four; add a line there when you add text to a page.
+A sentence that is not in the list stays in English. The translations have not been read by a native speaker yet.
+
 ### The database
 
 Everything is in the MongoDB database named `town`. Each fact is kept in one place, and records point to each other by id.
@@ -85,7 +93,7 @@ Everything is in the MongoDB database named `town`. Each fact is kept in one pla
 |---|---|
 | People, and what only some of them have | `users`, `captains`, `saveditems`, `shoppinglists`, `pointsentries`, `sessions` |
 | Things for sale | `products`, `businesses`, `offers`, `stockalerts`, `staynights` |
-| Buying and booking | `carts`, `orders`, `bookings` |
+| Buying and booking | `carts`, `orders`, `bookings`, `staymessages`, `tables`, `tablehours` |
 | Health | `prescriptions`, `doses`, `refills` |
 | Talking and running the site | `reviews`, `questions`, `tickets`, `notices`, `roleapplications`, `auditlogs`, `settings`, `ratehits` |
 
@@ -131,7 +139,7 @@ The API tests need a MongoDB server that is used only for tests. They create and
 mongod --dbpath ./some-empty-folder --port 27099 --replSet rs0     # in one terminal
 mongosh --port 27099 --eval "rs.initiate()"          # once, for a new folder
 cd server && npm test                                # in another
-cd client && npm run lint && npm run build
+cd client && npm run lint && npm test && npm run build
 ```
 
 Set `TEST_MONGO_URI` to use another address. GitHub runs all of this on every push, from `.github/workflows/check.yml`.

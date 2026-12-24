@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PartPrices from '../components/PartPrices';
 import { useLocation, useParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
@@ -119,6 +120,19 @@ function Together({ id }) {
   return data?.length ? <ProductRow compact title="Often bought together" products={data} /> : null;
 }
 
+/** The same medicine for less, once a pharmacist has checked that it is the same. */
+function Cheaper({ id }) {
+  const { data } = useApi(`/products/${id}/cheaper`);
+  if (!data?.length) return null;
+  return (
+    <Notice>
+      <p className="font-semibold">Same ingredient and strength, for less</p>
+      <ul className="mt-1 grid gap-1">{data.map((other) => <li key={other._id}><Link to={`/product/${other._id}`} className="link">{other.name}</Link>, {inr(other.price)}. Each tablet costs {other.saves}% less.</li>)}</ul>
+      <p className="mt-1 text-soft">Checked by our pharmacist. Ask your doctor before you change a medicine you take regularly.</p>
+    </Notice>
+  );
+}
+
 function BuyBox({ product }) {
   const user = useAuthStore((state) => state.user);
   const [picked, setPicked] = useState({});
@@ -203,6 +217,10 @@ export default function ProductDetails() {
             {product.serviceType === 'Food' && <p>{product.allergens ? product.allergens.length ? <><strong>Contains {product.allergens.join(', ').toLowerCase()}.</strong> Tell the kitchen about a serious allergy, because dishes are cooked side by side.</> : 'None of the common allergens are in the recipe. Dishes are cooked side by side, so tell the kitchen about a serious allergy.' : 'The kitchen has not said what can set off an allergy. Ask before you order if you have one.'}</p>}
             {product.safety && <Notice><p className="font-semibold">Before you take it</p><ul className="my-1 list-disc pl-5">{product.safety.notes.map((note) => <li key={note}>{note}</li>)}</ul><p>Read the leaflet in the pack, and ask a pharmacist if you are unsure. <a className="link" href={product.safety.source} target="_blank" rel="noreferrer">More about this medicine</a></p></Notice>}
             {product.serviceType === 'Stay' && (product.rules || product.checkInHour !== undefined) && <p className="whitespace-pre-line [overflow-wrap:anywhere]">{product.checkInHour !== undefined && <strong className="block">Check in from {clock(product.checkInHour)}</strong>}{product.rules}</p>}
+            {product.kcal > 0 && <p>About {product.kcal} kcal and {product.protein || 0} g of protein in one serving.</p>}
+            {product.guaranteeDays > 0 && <p><strong>Guaranteed for {product.guaranteeDays} days.</strong> If the problem comes back, the same person comes again for nothing.</p>}
+            {loaded && product.salt && <Cheaper id={product._id} />}
+            {product.serviceType === 'HomeService' && <PartPrices skill={product.category} />}
             {loaded ? <BuyBox product={product} /> : <Skeleton className="h-36" />}
             {specs.length > 0 && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 border-t pt-3">

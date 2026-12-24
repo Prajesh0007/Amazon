@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import StayChat from '../components/StayChat';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPicker, Status, Tabs } from '../components/ui';
+import { Field, Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPicker, Status, Tabs } from '../components/ui';
 import VisitForm from '../components/VisitForm';
 import VisitSlots from '../components/VisitSlots';
 import { clock, day, dayAndTime, inr, photoAt, plural } from '../lib/format';
@@ -28,12 +29,15 @@ const OrderRow = ({ order }) => (
 
 const facts = (b) => {
   if (b.bookingType === 'Stay') return `${day(b.dates.checkIn)} to ${day(b.dates.checkOut)}, ${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}${b.status === 'Confirmed' && b.cancelBy ? `. ${canCancel(b) ? `Cancel free until ${dayAndTime(b.cancelBy)}` : 'It can no longer be cancelled'}` : ''}`;
-  if (b.bookingType === 'Ride') return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km`;
+  if (b.rentHours) return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${plural(b.rentHours, 'hour')} from ${b.pickupLocation.address}`;
+  if (b.bookingType === 'Ride') return `${b.later ? `${dayAndTime(b.scheduledFor)}, ` : ''}${b.pickupLocation.address} to ${b.dropLocation.address}, ${b.distanceKm} km${b.stops?.length ? `. Stops at ${b.stops.map((stop) => stop.address).join(' and ')}` : ''}`;
   return `${dayAndTime(b.scheduledFor)}, ${b.address}`;
 };
 /** Ten minutes after someone set off, a customer no longer has to wait for them. */
 const waitedLong = (b) => b.status === 'Arriving' && Date.now() - Date.parse(b.statusHistory.at(-1).at) > 10 * 60_000;
 const canCancel = (b) => (['Pending', 'Confirmed'].includes(b.status) || waitedLong(b)) && (b.bookingType !== 'Stay' || new Date(b.cancelBy || b.dates.checkIn) > new Date());
+const guaranteeEnds = (b) => Date.parse(b.completedAt) + b.guaranteeDays * 86_400_000;
+const canRedo = (b) => b.status === 'Completed' && b.guaranteeDays > 0 && !b.redoOf && guaranteeEnds(b) > Date.now();
 const HUE = { Stay: 'Stay', Ride: 'Ride', HomeService: 'HomeService' };
 
 /** Something the worker wants to add to the bill. */
@@ -46,6 +50,7 @@ function Extra({ booking, extra, onDone }) {
   return (
     <Notice className="mt-2">
       <p>May they add {inr(extra.price)} for {extra.what}?</p>
+      <p className="text-soft">{extra.listed ? 'This is on the price list.' : 'This is not on the price list, so ask what it is for.'}</p>
       <div className="mt-2 flex gap-2"><Button small variant="primary" busy={answer.busy} onClick={() => answer.run(true)}>Yes, add it</Button><Button small busy={answer.busy} onClick={() => answer.run(false)}>No</Button></div>
       {answer.error && <p className="mt-2">{answer.error}</p>}
     </Notice>
@@ -63,6 +68,8 @@ function BookingRow({ booking, onAct, onChange }) {
         {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.numRatings > 0 && `, rated ${booking.captain.rating.toFixed(1)}`}{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
         {booking.rating && <p className="mt-1 text-soft">You gave {booking.rating} of 5</p>}
         {booking.bookingType === 'HomeService' && booking.pin && ['Confirmed', 'Arriving'].includes(booking.status) && <p className="mt-1">Tell them this PIN when they are at your door: <strong className="tracking-[0.18em] tabular-nums">{booking.pin}</strong></p>}
+        {booking.redoOf && <p className="mt-1 font-semibold text-leaf">Free visit under the guarantee</p>}
+        {canRedo(booking) && <p className="mt-1 text-soft">Guaranteed until {day(guaranteeEnds(booking))}</p>}
         {booking.extras?.map((extra) => <Extra key={extra._id} booking={booking} extra={extra} onDone={onChange} />)}
         {booking.arrival && <details className="mt-2"><summary className="font-semibold">Before you arrive</summary><p className="mt-1">Check in from {clock(booking.arrival.checkInHour ?? 14)}.</p>{booking.arrival.directions && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.directions}</p>}{booking.arrival.rules && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.rules}</p>}</details>}
       </div>
@@ -72,7 +79,9 @@ function BookingRow({ booking, onAct, onChange }) {
           {booking.bookingType === 'HomeService' && canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: MoveVisit })}>Change time</Button>}
           {booking.status === 'Completed' && booking.captain && !booking.rating && <Button small variant="primary" onClick={() => onAct({ booking, Act: RateBooking })}>Rate it</Button>}
           {booking.bookingType === 'HomeService' && booking.status === 'Completed' && booking.captain && <Button small onClick={() => onAct({ booking, Act: BookAgain })}>Book {booking.captain.name.split(' ')[0]} again</Button>}
-          {booking.status === 'Missed' && <Button small variant="primary" to={booking.bookingType === 'Ride' ? '/ride-hub' : `/product/${booking.service}#book`}>Book again</Button>}
+          {booking.hasHost && <Button small onClick={() => onAct({ booking, Act: StayChat })}>Message the host</Button>}
+          {canRedo(booking) && <Button small onClick={() => onAct({ booking, Act: RedoVisit })}>It broke again</Button>}
+          {booking.status === 'Missed' && !booking.redoOf && <Button small variant="primary" to={booking.bookingType === 'Ride' ? '/ride-hub' : `/product/${booking.service}#book`}>Book again</Button>}
           {canCancel(booking) && <Button small onClick={() => onAct({ booking, Act: CancelBooking })}>Cancel</Button>}
         </div>
       </div>
@@ -111,6 +120,28 @@ function MoveVisit({ booking, onClose, onDone }) {
         <VisitSlots onChange={setTime} />
         {move.error && <Notice tone="error">{move.error}</Notice>}
         <Button variant="primary" busy={move.busy} disabled={!time} onClick={move.run}>{time ? `Move it to ${dayAndTime(time)}` : 'Choose a time'}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function RedoVisit({ booking, onClose, onDone }) {
+  const [time, setTime] = useState(null);
+  const [problem, setProblem] = useState('');
+  const ask = useAction(async () => {
+    await api.post(`/bookings/${booking._id}/redo`, { scheduledFor: time.toISOString(), problem });
+    toast.success('Visit booked');
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title="A free visit" onClose={onClose}>
+      <div className="grid gap-4">
+        <p>{booking.serviceName} is guaranteed until {day(guaranteeEnds(booking))}. The same person comes back once, for nothing.</p>
+        <VisitSlots onChange={setTime} />
+        <Field label="What went wrong?" maxLength={300} value={problem} onChange={(event) => setProblem(event.target.value)} />
+        {ask.error && <Notice tone="error">{ask.error}</Notice>}
+        <Button variant="primary" busy={ask.busy} disabled={!time || problem.trim().length < 5} onClick={ask.run}>Book the free visit</Button>
       </div>
     </Dialog>
   );

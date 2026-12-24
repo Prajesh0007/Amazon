@@ -99,6 +99,12 @@
     text-wrap: balance;
   }
   h3 { font-weight: 600; line-height: 1.25; text-wrap: balance; }
+  /* Hindi, Marathi and Tamil letters are taller and their words longer than English ones. */
+  :is(:lang(hi), :lang(mr), :lang(ta)) :is(h1, h2, h3) { line-height: 1.35 !important; overflow-wrap: break-word; }
+  :is(:lang(hi), :lang(mr), :lang(ta)) :is(h2, h3) { overflow-wrap: anywhere; }
+  :is(:lang(hi), :lang(mr), :lang(ta)) h1 { font-size: clamp(1.8rem, 3.6vw, 2.9rem) !important; }
+  :lang(ta) { --font-sans: "Mukta", "Mukta Malar", system-ui, sans-serif; --font-display: "Marcellus", "Mukta Malar", Georgia, serif; }
+  :lang(ta) .btn { white-space: normal; }
   button, select, summary, [role="button"] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--hue); outline-offset: 3px; }
@@ -204,6 +210,7 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgb(18 27 33 / 0.5); }
 
+.map-price { display: grid; place-items: center; height: 30px; border-radius: 8px; background: var(--ink); color: var(--haze); font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--paper); }
 .leaflet-container { font: inherit; background: var(--haze); z-index: 0; }
 .leaflet-tile-pane { filter: saturate(0.55); }
 .dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(0.5) brightness(0.9) contrast(0.88); }

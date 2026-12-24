@@ -208,6 +208,23 @@ router.delete('/addresses/:id', protect, validate({ params: idParam }), async (r
   res.json({ user: req.user.toPublic() });
 });
 
+/** The people whose medicines someone looks after. */
+router.post('/family', protect, validate({ body: z.object({ name: text(2, 40, 'The name') }) }), async (req, res) => {
+  if (req.user.family.length >= 6) throw new AppError(409, 'You can look after up to 6 people. Remove one first.');
+  req.user.family.push(req.valid.body);
+  await req.user.save();
+  res.status(201).json({ user: req.user.toPublic() });
+});
+
+/** Their checklist goes with them. Prescriptions stay, because orders may rest on them. */
+router.delete('/family/:id', protect, validate({ params: idParam }), async (req, res) => {
+  const { id } = req.valid.params;
+  req.user.family.pull(id);
+  await req.user.save();
+  await mongoose.model('Dose').deleteMany({ user: req.user._id, who: id });
+  res.json({ user: req.user.toPublic() });
+});
+
 /** Places for rides. */
 router.post('/places', protect, validate({ body: z.object({ name: text(2, 30, 'The name'), address: text(2, 160, 'The place'), lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) }) }), async (req, res) => {
   if (req.user.places.length >= 6) throw new AppError(409, 'You can keep up to 6 places. Remove one first.');
@@ -226,8 +243,8 @@ router.delete('/places/:id', protect, validate({ params: idParam }), async (req,
 router.get('/export', protect, async (req, res) => {
   const user = req.user._id;
   const mine = (name, hide = '') => mongoose.model(name).find({ user }).select(`-user -__v ${hide}`).lean();
-  const [orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points] = await Promise.all([mine('Order', '-idempotencyKey'), mine('Booking', '-captain -captainAt'), mine('Review'), mine('Question'), mine('Refill'), mine('Dose'), mine('Prescription'), mine('Ticket'), mine('SavedItem'), mine('ShoppingList'), mine('PointsEntry')]);
-  res.attachment('my-town-data.json').json({ account: req.user.toPublic(), orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points });
+  const [orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points, stayMessages, tables] = await Promise.all([mine('Order', '-idempotencyKey'), mine('Booking', '-captain -captainAt'), mine('Review'), mine('Question'), mine('Refill'), mine('Dose'), mine('Prescription'), mine('Ticket'), mine('SavedItem'), mine('ShoppingList'), mine('PointsEntry'), mine('StayMessage'), mine('Table')]);
+  res.attachment('my-town-data.json').json({ account: req.user.toPublic(), orders, bookings, reviews, questions, reminders, medicines, prescriptions, help, savedItems, lists, points, stayMessages, tables });
 });
 
 /** Deletes what is personal. Past orders stay for the shops' books, without a name on them. */
@@ -243,12 +260,13 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
-  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
+  await require('./tables').leaveTables(user._id); // Loaded here because that file needs this one's neighbours.
+  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder', 'StayMessage', 'Table'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1, phone: 1 } });
   await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, photos: 1, shareCode: 1, pickupLocation: 1, dropLocation: 1 } });
   await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });
   await Photo.deleteMany({ owner: user._id });
-  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, places: [], addresses: [], points: 0 });
+  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, family: [], places: [], addresses: [], points: 0 });
   user.tokenVersion += 1;
   await user.save();
   await tokens.endAllSessions(user._id);
@@ -297,3 +315,9 @@ router.put(
 
 module.exports = router;
 module.exports.addressSchema = addressSchema;
+/** The id of someone in this person's family, or null for the person themself. */
+module.exports.inFamily = (user, who) => {
+  if (!who) return null;
+  if (!user.family.id(who)) throw new AppError(400, 'Choose someone from your list.');
+  return who;
+};

@@ -5,6 +5,7 @@ import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import useCartStore, { countItems } from '../store/useCartStore';
 import { useMenu } from '../lib/hooks';
+import LanguagePicker from './LanguagePicker';
 import SearchSuggestions from './SearchSuggestions';
 import Updates from './Updates';
 
@@ -75,6 +76,7 @@ export default function Navbar() {
         </div>
 
         <nav className="ml-auto flex items-center gap-0.5" aria-label="Your things">
+          <LanguagePicker />
           <button type="button" onClick={toggleTheme} className="grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11" aria-label={dark ? 'Switch to day' : 'Switch to night'}>
             {dark ? <Sun size={21} aria-hidden="true" /> : <Moon size={21} aria-hidden="true" />}
           </button>

@@ -34,6 +34,14 @@ const productSchema = new mongoose.Schema({
   timeToDeliver: { type: String, default: '2 to 4 days' },
   // Food. No list means nobody has said, which is not the same as none.
   allergens: { type: [String], default: undefined },
+  kcal: { type: Number, min: 0 }, // One serving, about.
+  protein: { type: Number, min: 0 }, // Grams.
+  // Medicine: what is in it and how much there is. Cheaper ones are offered only once a pharmacist has checked both.
+  salt: { type: String },
+  units: { type: Number },
+  saltChecked: { type: Boolean },
+  at: { type: new mongoose.Schema({ lat: Number, lng: Number }, { _id: false }), default: undefined }, // About where a stay is.
+  guaranteeDays: { type: Number }, // A free visit if the problem comes back in this time.
   // Medicine: what to know before taking it, and where that was read.
   safety: { type: new mongoose.Schema({ notes: [String], source: String }, { _id: false }), default: undefined },
   isVeg: { type: Boolean },

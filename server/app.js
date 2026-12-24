@@ -49,6 +49,7 @@ app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
 app.use('/api/notices', requireDb, require('./routes/notices'));
 app.use('/api/refills', requireDb, require('./routes/refills'));
+app.use('/api/tables', requireDb, require('./routes/tables'));
 app.use('/api/groups', requireDb, require('./routes/groups'));
 app.use('/api/repeats', requireDb, require('./routes/repeats'));
 // Called once a day by Vercel, which proves itself with a secret nobody else has.

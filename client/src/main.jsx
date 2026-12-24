@@ -8,6 +8,7 @@ import '@fontsource/mukta/600.css'
 import '@fontsource/mukta/700.css'
 import './index.css'
 import App from './App.jsx'
+import { loadWords } from './i18n'
 import { startTilt } from './lib/tilt'
 import useAppStore from './store/useAppStore'
 import useAuthStore, { onSignedOutAtStart } from './store/useAuthStore'
@@ -35,6 +36,8 @@ startTilt()
 useAppStore.getState().start()
 useAuthStore.getState().start()
 
+// Without the words the site still works, in English.
+await loadWords().catch(() => {})
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />

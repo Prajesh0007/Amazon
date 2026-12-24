@@ -12,6 +12,8 @@ const { pointsEarned, roadDistanceKm, CAPTAIN_SHARE } = require('../services/pri
 const { statement } = require('../services/payouts');
 const { writeLimiter } = require('../middleware/security');
 
+const PARTS = require('../data/parts');
+
 const router = express.Router();
 router.use(protect, requireRole('captain'), async (req, res, next) => {
   req.captain = (await Captain.findOne({ user: req.user._id }).lean()) || { onDuty: false, rating: 0, numRatings: 0, skills: ['Ride'] };
@@ -35,7 +37,8 @@ const openJobs = (req) => ({
     // Captains close to a ride see it a minute before the others.
     { $or: [{ nearUntil: null }, { nearUntil: { $lt: new Date() } }, { near: req.user._id }] },
     // Someone who was asked for by name has two hours before everyone else sees it.
-    { $or: [{ prefer: null }, { prefer: req.user._id }, { createdAt: { $lt: new Date(Date.now() - 2 * 3_600_000) } }] },
+    // A free visit under the guarantee stays with whoever did the job.
+    { $or: [{ prefer: null }, { prefer: req.user._id }, { redoOf: null, createdAt: { $lt: new Date(Date.now() - 2 * 3_600_000) } }] },
   ],
 });
 
@@ -47,6 +50,10 @@ const preview = (b) => ({
   status: b.status,
   payout: payout(b.totalPrice, b.extrasPrice),
   distanceKm: b.distanceKm,
+  stops: b.stops?.map((stop) => stop.address),
+  rentHours: b.rentHours,
+  skill: b.skill,
+  isRedo: Boolean(b.redoOf),
   scheduledFor: b.scheduledFor,
   from: b.pickupLocation?.address,
   to: b.dropLocation?.address,
@@ -113,8 +120,8 @@ router.get('/jobs', async (req, res) => {
 router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
   if (!req.captain.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
   if (await Booking.exists({ captain: req.user._id, bookingType: 'Ride', $or: [{ later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] })) throw new AppError(409, 'Finish your current ride before taking another job.');
-  const nowRide = await Booking.exists({ _id: req.valid.params.id, bookingType: 'Ride', later: false });
-  if (nowRide && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, hours: Booking.hourOf(Date.now()) }))) throw new AppError(409, 'You have another job around now. Finish that one first.');
+  const nowRide = await Booking.findOne({ _id: req.valid.params.id, bookingType: 'Ride', later: false }).select('rentHours').lean();
+  if (nowRide && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, hours: { $in: Booking.hoursOf(Date.now(), nowRide.rentHours || 1) } }))) throw new AppError(409, 'You have another job around now. Finish that one first.');
   // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
   const booking = await Booking.findOneAndUpdate(
     { _id: req.valid.params.id, ...openJobs(req) },
@@ -166,7 +173,11 @@ router.post('/jobs/:id/release', validate({ params: idParam }), async (req, res)
 
 /** Parts or work nobody could know about before. Nothing is added until the customer says yes. */
 router.post('/jobs/:id/extras', writeLimiter, validate({ params: idParam, body: z.object({ what: z.string().trim().min(3, 'Say what it is for.').max(80), price: z.number().int().min(1).max(20_000, 'An extra can be up to ₹20,000.') }) }), async (req, res) => {
-  const job = await Booking.findOneAndUpdate({ _id: req.valid.params.id, captain: req.user._id, bookingType: 'HomeService', status: 'In-Progress', 'extras.4': { $exists: false } }, { $push: { extras: req.valid.body } }, { returnDocument: 'after' }).populate('user', 'name phone');
+  const { what, price } = req.valid.body;
+  const { skill } = (await Booking.findOne({ _id: req.valid.params.id, captain: req.user._id }).select('skill').lean()) || {};
+  const part = PARTS[skill]?.find(([name]) => name.toLowerCase() === what.toLowerCase());
+  if (part && price > part[1]) throw new AppError(400, `${part[0]} costs ₹${part[1]} on the price list.`);
+  const job = await Booking.findOneAndUpdate({ _id: req.valid.params.id, captain: req.user._id, $or: [{ bookingType: 'HomeService' }, { rentHours: { $gt: 0 } }], status: 'In-Progress', 'extras.4': { $exists: false } }, { $push: { extras: { what, price, listed: Boolean(part) } } }, { returnDocument: 'after' }).populate('user', 'name phone');
   if (!job) throw new AppError(409, 'You can add up to five extras while you are working.');
   await notify(job.user._id, `${job.serviceName}: may they add ₹${req.valid.body.price} for ${req.valid.body.what}?`, '/orders?tab=bookings');
   res.status(201).json(accepted(job));

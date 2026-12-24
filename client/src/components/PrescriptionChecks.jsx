@@ -18,7 +18,7 @@ function Check({ item, strict, onDone }) {
   });
   return (
     <li className="block-card grid gap-3 p-5">
-      <div><h2 className="text-2xl">{item.user?.name}</h2><p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p>{item.sentBefore > 0 && <p className="font-semibold text-brick">This exact photo has been sent {item.sentBefore === 1 ? 'once' : `${item.sentBefore} times`} before.</p>}</div>
+      <div><h2 className="text-2xl">{item.patient || item.user?.name}</h2>{item.patient && <p>Sent by {item.user?.name}. The prescription should name {item.patient}.</p>}<p className="text-soft">{item.user?.email}, sent {dayAndTime(item.createdAt)}</p>{item.sentBefore > 0 && <p className="font-semibold text-brick">This exact photo has been sent {item.sentBefore === 1 ? 'once' : `${item.sentBefore} times`} before.</p>}</div>
       <fieldset>
         <legend className="mb-1.5 font-semibold">Packs written on it</legend>
         <div className="grid gap-2">
@@ -34,6 +34,27 @@ function Check({ item, strict, onDone }) {
       <div className="flex flex-wrap gap-2"><Button small onClick={() => setShown(true)}>Open the photo</Button><Button small variant="primary" busy={decide.busy} disabled={!medicines.length} onClick={() => decide.run(true)}>Approve</Button><Button small busy={decide.busy} onClick={() => decide.run(false)}>Decline</Button></div>
       {shown && <PrescriptionPhoto id={item._id} onClose={() => setShown(false)} />}
     </li>
+  );
+}
+
+/** Two packs with the same ingredient are offered to customers as a cheaper choice only when both are ticked here. */
+export function IngredientChecks() {
+  const { data, error, reload, setData } = useApi('/prescriptions/ingredients');
+  const tick = useAction(async (medicine, checked) => {
+    setData((old) => old.map((one) => (one._id === medicine._id ? { ...one, saltChecked: checked } : one)));
+    await api.put(`/prescriptions/ingredients/${medicine._id}`, { checked }).catch((problem) => { reload(); throw problem; });
+  });
+  return (
+    <section className="mt-12">
+      <h2 className="text-3xl">Same ingredient</h2>
+      <p className="mb-4 mt-1 prose-width text-soft">Tick a medicine once you have checked its ingredient, strength and number of tablets. Customers then see the cheaper one of two that match.</p>
+      {(error || tick.error) && <Notice tone="error" className="mb-3">{error || tick.error}</Notice>}
+      <ul className="block-card divide-y px-5">
+        {data?.map((medicine) => (
+          <li key={medicine._id}><label className="flex items-center gap-3 py-3"><input type="checkbox" className="size-5 flex-none accent-[var(--hue)]" checked={Boolean(medicine.saltChecked)} onChange={(event) => tick.run(medicine, event.target.checked)} /><span className="min-w-0 flex-1"><strong className="block">{medicine.name}</strong><span className="text-soft">{medicine.salt}, {medicine.units} in a pack</span></span><span className="tabular-nums">₹{(medicine.price / medicine.units).toFixed(2)} each</span></label></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -35,6 +35,8 @@ const listQuery = z.object({
   ac: flag,
   bestSeller: flag,
   quick: flag,
+  light: flag,
+  filling: flag,
   deal: flag,
   from: optional(z.iso.date()),
   to: optional(z.iso.date()),
@@ -64,6 +66,9 @@ const productBody = z.object({
   amenities: z.array(z.string().trim().min(2).max(30)).max(12).optional(),
   isVeg: z.boolean().optional(),
   allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).optional(),
+  kcal: z.coerce.number().int().min(0).max(5000).optional(),
+  protein: z.coerce.number().int().min(0).max(300).optional(),
+  at: z.object({ lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) }).optional(),
   rules: z.string().trim().max(600).optional(),
   checkInHour: z.coerce.number().int().min(0).max(23).optional(),
   directions: z.string().trim().max(600).optional(),
@@ -124,6 +129,8 @@ router.put('/:id', requireDb, protect, admin, validate({ params: idParam, body: 
   await tellWaiting(product._id);
   res.json(product);
 });
+
+router.get('/:id/cheaper', validate({ params: idParam }), async (req, res) => res.json(await catalogue.cheaperThan(req.valid.params.id)));
 
 /** What people ordered along with this, most often first. */
 router.get('/:id/together', validate({ params: idParam }), async (req, res) => {

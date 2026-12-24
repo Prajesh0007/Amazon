@@ -408,3 +408,4 @@ router.patch('/:id/return', validate({ params: idParam, body: z.object({ accept:
 module.exports = router;
 module.exports.placeOrder = placeOrder;
 module.exports.items = items;
+module.exports.phone = phone;

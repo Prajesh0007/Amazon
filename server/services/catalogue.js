@@ -14,6 +14,8 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const words = (keyword) => (keyword || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
 
 const QUICK_MINUTES = 15;
+const LIGHT_KCAL = 500;
+const FILLING_GRAMS = 20;
 
 const SORTS = {
   newest: { createdAt: -1, _id: 1 },
@@ -31,6 +33,8 @@ const toMongo = (q) => {
   if (q.ac) filter.hasAC = true;
   if (q.bestSeller) filter.isBestSeller = true;
   if (q.quick) filter.cookingTime = { $lte: QUICK_MINUTES };
+  if (q.light) filter.kcal = { $lte: LIGHT_KCAL };
+  if (q.filling) filter.protein = { $gte: FILLING_GRAMS };
   if (q.guests) filter.maxGuests = { $gte: q.guests };
   if (q.minRating) filter.rating = { $gte: q.minRating };
   if (q.minPrice !== undefined || q.maxPrice !== undefined) {
@@ -58,6 +62,8 @@ const matches = (q) => {
     (!q.ac || p.hasAC === true) &&
     (!q.bestSeller || p.isBestSeller) &&
     (!q.quick || p.cookingTime <= QUICK_MINUTES) &&
+    (!q.light || p.kcal <= LIGHT_KCAL) &&
+    (!q.filling || p.protein >= FILLING_GRAMS) &&
     (!q.guests || p.maxGuests >= q.guests) &&
     (!q.minRating || p.rating >= q.minRating) &&
     (q.minPrice === undefined || p.price >= q.minPrice) &&
@@ -140,4 +146,14 @@ async function swapsFor(id) {
   return products.filter((p) => String(p._id) !== String(wanted._id) && p.stock > 0).sort((a, b) => Math.abs(a.price - wanted.price) - Math.abs(b.price - wanted.price)).slice(0, 3);
 }
 
-module.exports = { swapsFor, listProducts, findProduct, facets, listBusinesses };
+/** The same medicine for less, a tablet at a time. Only pairs a pharmacist has checked, and never a sold-out one. */
+async function cheaperThan(id) {
+  if (!isConnected()) return [];
+  const wanted = await Product.findOne({ _id: id, isActive: true, saltChecked: true, salt: { $exists: true } }).lean();
+  if (!wanted) return [];
+  const each = ({ price, units }) => price / units;
+  const others = (await Product.find({ _id: { $ne: wanted._id }, salt: wanted.salt, saltChecked: true, isActive: true, stock: { $gt: 0 } }).limit(20).lean()).map(priced);
+  return others.filter((other) => each(other) < each(priced(wanted))).sort((a, b) => each(a) - each(b)).slice(0, 3).map((other) => ({ ...other, saves: Math.round((1 - each(other) / each(priced(wanted))) * 100) }));
+}
+
+module.exports = { cheaperThan, swapsFor, listProducts, findProduct, facets, listBusinesses };

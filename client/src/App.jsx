@@ -1,5 +1,6 @@
 import { RouterProvider, createBrowserRouter, useLocation, Navigate } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import { ToastBar, Toaster } from 'react-hot-toast';
+import { tr } from './i18n';
 import Layout from './components/Layout';
 import PageProblem from './components/PageProblem';
 import { Button, Empty, Loading } from './components/ui';
@@ -91,7 +92,9 @@ export default function App() {
           duration: 3500,
           style: { background: 'var(--ink)', color: 'var(--haze)', borderRadius: 10, boxShadow: 'none', fontWeight: 600 },
         }}
-      />
+      >
+        {(message) => <ToastBar toast={{ ...message, message: tr(message.message) }} />}
+      </Toaster>
       <RouterProvider router={router} />
     </>
   );

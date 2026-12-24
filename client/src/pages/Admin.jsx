@@ -6,7 +6,7 @@ import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Photo, 
 import { day, dayAndTime, inr, photoAt, plural, shortId } from '../lib/format';
 import Conversation from '../components/Conversation';
 import { Kitchens, Payouts } from '../components/AdminMoney';
-import PrescriptionChecks from '../components/PrescriptionChecks';
+import PrescriptionChecks, { IngredientChecks } from '../components/PrescriptionChecks';
 import SkillPicker from '../components/SkillPicker';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
@@ -259,7 +259,7 @@ function Offers() {
   );
 }
 
-const ACTIONS = { 'captain.skills': 'changed the jobs of a captain', 'review.remove': 'removed a review', 'question.remove': 'removed a question', 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+const ACTIONS = { 'medicine.ingredient': 'checked the ingredient of', 'captain.skills': 'changed the jobs of a captain', 'review.remove': 'removed a review', 'question.remove': 'removed a question', 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');
@@ -285,7 +285,7 @@ export default function Admin() {
         {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
         {tab === 'orders' && <Orders onChange={stats.reload} />}
         {tab === 'applications' && <Applications onChange={stats.reload} />}
-        {tab === 'prescriptions' && <PrescriptionChecks />}
+        {tab === 'prescriptions' && <><PrescriptionChecks /><IngredientChecks /></>}
         {tab === 'listings' && <Listings onChange={stats.reload} />}
         {tab === 'help' && <HelpDesk />}
         {tab === 'offers' && <Offers />}
