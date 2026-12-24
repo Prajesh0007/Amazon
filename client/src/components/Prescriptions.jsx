@@ -29,14 +29,15 @@ export function PrescriptionPhoto({ id, onClose }) {
   );
 }
 
-function List() {
-  const { data, reload } = useApi('/prescriptions');
+function List({ who }) {
+  const { data: all, reload } = useApi('/prescriptions');
+  const data = all?.filter((item) => (item.who || '') === who);
   const now = useNow();
   const picker = useRef(null);
   const [shown, setShown] = useState(null);
   const send = useAction(async (file) => {
     const photo = await shrinkPicture(file).catch(() => { throw Object.assign(new Error(), { response: { data: { message: 'That file could not be opened as a picture. Try a photo instead.' } } }); });
-    await api.post('/prescriptions', photo, { headers: { 'Content-Type': photo.type } });
+    await api.post('/prescriptions', photo, { params: { who: who || undefined }, headers: { 'Content-Type': photo.type } });
     toast.success('Prescription sent');
     reload();
   });
@@ -64,12 +65,12 @@ function List() {
   );
 }
 
-export default function Prescriptions() {
+export default function Prescriptions({ who }) {
   return (
     <section className="block-card p-5 sm:p-6">
       <h2 className="text-2xl">Your prescriptions</h2>
       <p className="mb-3 mt-1 text-soft">Some medicines need one. Send a clear photo, and we check it before you order. Only you and the person who checks it can see it.</p>
-      <SignInGate action="add a prescription"><List /></SignInGate>
+      <SignInGate action="add a prescription"><List who={who} /></SignInGate>
     </section>
   );
 }

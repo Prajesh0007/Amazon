@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { tr } from '../i18n';
 import { useFrame } from '@react-three/fiber';
 import { BoxGeometry, CanvasTexture, MeshBasicMaterial, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { SERVICES } from '../lib/services';
@@ -78,7 +79,7 @@ function Plot({ service, onOpen, large }) {
       <Contact size={[3.1, 2.3]} at={[0, 0.003, -0.05]} strength={0.45} />
       <Outlet id={service.id} />
       <LightPool at={[0, 0.02, 0.86]} size={[2.7, 1.3]} strength={0.55} />
-      <sprite ref={label} material={tag(service.name, active)} position={[0, height, 0.35]} center={[0.5, 0.1]} scale={[base * (512 / 168), base, 1]} renderOrder={5} />
+      <sprite ref={label} material={tag(tr(service.name), active)} position={[0, height, 0.35]} center={[0.5, 0.1]} scale={[base * (512 / 168), base, 1]} renderOrder={5} />
       {onOpen && (
         <mesh
           visible={false}

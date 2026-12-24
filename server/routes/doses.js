@@ -1,8 +1,10 @@
 const express = require('express');
 const Dose = require('../models/Dose');
 const AppError = require('../utils/AppError');
-const { validate, z, text, idParam } = require('../middleware/validate');
+const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
+
+const { inFamily } = require('./auth');
 
 const router = express.Router();
 router.use(protect);
@@ -13,13 +15,13 @@ const dayInIndia = (back = 0) => new Date(Date.now() + 5.5 * 3_600_000 - back * 
 router.get('/', async (req, res) => {
   const doses = await Dose.find({ user: req.user._id }).lean();
   const today = dayInIndia();
-  res.json(doses.map(({ _id, name, times, taken }) => ({ _id, name, times, taken: taken.filter((mark) => mark.startsWith(today)).map((mark) => mark.slice(11)) })));
+  res.json(doses.map(({ _id, who, name, times, taken }) => ({ _id, who, name, times, taken: taken.filter((mark) => mark.startsWith(today)).map((mark) => mark.slice(11)) })));
 });
 
-router.post('/', validate({ body: z.object({ name: text(2, 60, 'The name'), times: z.array(z.enum(TIMES)).min(1, 'Choose at least one time of day.') }) }), async (req, res) => {
-  if ((await Dose.countDocuments({ user: req.user._id })) >= 20) throw new AppError(409, 'The checklist holds up to 20 medicines.');
-  const { name, times } = req.valid.body;
-  const { _id } = await Dose.create({ user: req.user._id, name, times: TIMES.filter((time) => times.includes(time)) });
+router.post('/', validate({ body: z.object({ who: objectId.nullable().default(null), name: text(2, 60, 'The name'), times: z.array(z.enum(TIMES)).min(1, 'Choose at least one time of day.') }) }), async (req, res) => {
+  if ((await Dose.countDocuments({ user: req.user._id })) >= 40) throw new AppError(409, 'The checklists hold up to 40 medicines.');
+  const { who, name, times } = req.valid.body;
+  const { _id } = await Dose.create({ user: req.user._id, who: inFamily(req.user, who), name, times: TIMES.filter((time) => times.includes(time)) });
   res.status(201).json({ _id });
 });
 

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 /** A photo of a prescription. Only its owner and an admin can open it, and it deletes itself after half a year. */
 const prescriptionSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  who: { type: mongoose.Schema.Types.ObjectId, default: null }, // Someone in the family, or empty for the person themself.
   image: { type: Buffer, required: true, select: false },
   bytes: { type: Number, required: true, index: true, select: false },
   print: { type: String, index: true, select: false }, // A hash of the file, to notice one sent before.

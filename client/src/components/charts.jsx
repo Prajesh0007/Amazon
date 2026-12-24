@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { locale } from '../i18n';
 import { inr } from '../lib/format';
 import CountUp from './reactbits/CountUp';
 
@@ -26,7 +27,7 @@ const niceTop = (value) => {
   return [1, 2, 2.5, 5, 10].map((n) => n * unit).find((n) => n >= value);
 };
 const short = (value) => (value >= 100_000 ? `₹${+(value / 100_000).toFixed(1)}L` : value >= 1000 ? `₹${+(value / 1000).toFixed(1)}k` : `₹${value}`);
-const dayName = (date, options) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', ...options });
+const dayName = (date, options) => new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC', ...options });
 
 const Key = ({ color, children }) => <span className="inline-flex items-center gap-2"><span className="size-3 rounded-[3px]" style={{ background: color }} aria-hidden="true" />{children}</span>;
 

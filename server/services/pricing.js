@@ -68,6 +68,9 @@ const roadDistanceKm = (a, b) => {
 
 const rideFare = (product, km) => Math.round(product.price + (product.perKm || 12) * km);
 
+const RENT_KM = 10; // Included in each hour.
+const rentFare = (product, hours) => rideFare(product, hours * RENT_KM);
+
 const DAY = 86_400_000;
 const nightsBetween = (checkIn, checkOut) => Math.round((checkOut - checkIn) / DAY);
 const nightList = (checkIn, nights) =>
@@ -78,4 +81,4 @@ const stayTax = (product, nights) => Math.round(product.price * nights * taxRate
 /** How many are left of this product, or of this exact choice when a seller counts them apart. */
 const stockOf = ({ stock, variants }, choice) => (variants ? variants.find((v) => v.choice === choice)?.stock || 0 : stock);
 
-module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };
+module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };

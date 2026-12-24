@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { clock, day, inr } from '../lib/format';
+import { dayAndTime, clock, day, inr } from '../lib/format';
 import { useAction, useApi } from '../lib/hooks';
 import { Button, Dialog, Empty, Field, Loading, Notice } from './ui';
 
@@ -67,7 +67,15 @@ function Kitchen({ kitchen }) {
 }
 
 export function Kitchens() {
+  const tables = useApi('/tables/all');
   const { data, error } = useApi('/products/businesses', { businessType: 'Restaurant' });
   if (error) return <Notice tone="error">{error}</Notice>;
-  return data ? <ul className="roll grid gap-4 md:grid-cols-2">{data.map((kitchen) => <Kitchen key={kitchen._id} kitchen={kitchen} />)}</ul> : <Loading />;
+  if (!data) return <Loading />;
+  return (
+    <>
+      <ul className="roll grid gap-4 md:grid-cols-2">{data.map((kitchen) => <Kitchen key={kitchen._id} kitchen={kitchen} />)}</ul>
+      <h2 className="mb-3 mt-8 text-2xl">Tables booked</h2>
+      {tables.data?.length ? <ul className="block-card divide-y px-5">{tables.data.map((table) => <li key={table._id} className="py-3"><strong>{dayAndTime(table.at)}, {table.kitchen?.name}</strong><span className="block text-soft">{table.user?.name}, {table.guests} {table.guests === 1 ? 'guest' : 'guests'}, <a className="link" href={`tel:${table.phone}`}>{table.phone}</a></span></li>)}</ul> : <p className="text-soft">No tables are booked.</p>}
+    </>
+  );
 }

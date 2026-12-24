@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { locale } from '../i18n';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { isoDay } from '../lib/format';
 import { useApi } from '../lib/hooks';
@@ -6,7 +7,7 @@ import { useApi } from '../lib/hooks';
 const iso = (date) => date.toISOString().slice(0, 10);
 const next = (day, days = 1) => iso(new Date(Date.parse(day) + days * 86_400_000));
 const monthOf = (day) => `${day.slice(0, 7)}-01`;
-const spoken = (day) => new Date(day).toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+const spoken = (day) => new Date(day).toLocaleDateString(locale, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Press the first day, then the last. Full nights are crossed out, and a stay cannot run across one. */
 export default function StayCalendar({ id, checkIn, checkOut, onPick }) {
@@ -38,7 +39,7 @@ export default function StayCalendar({ id, checkIn, checkOut, onPick }) {
     <div>
       <div className="mb-2 flex items-center justify-between">
         <button type="button" className="chip !px-2" disabled={month <= monthOf(today)} onClick={() => move(-1)} aria-label="Earlier month"><ChevronLeft size={18} aria-hidden="true" /></button>
-        <p className="text-lg font-semibold" aria-live="polite">{first.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })}</p>
+        <p className="text-lg font-semibold" aria-live="polite">{first.toLocaleDateString(locale, { timeZone: 'UTC', month: 'long', year: 'numeric' })}</p>
         <button type="button" className="chip !px-2" disabled={month >= monthOf(isoDay(364))} onClick={() => move(1)} aria-label="Later month"><ChevronRight size={18} aria-hidden="true" /></button>
       </div>
       <div key={month} className="turn-over grid grid-cols-7 gap-1 text-center tabular-nums">

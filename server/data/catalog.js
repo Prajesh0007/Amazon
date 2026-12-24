@@ -52,8 +52,8 @@ const PHOTOS = {
 
 const BUSINESSES = [
   { name: 'Harbour Goods', businessType: 'Warehouse', tags: ['Electronics', 'Fashion', 'Sports'], area: 'Lower Parel', avgDeliveryTime: '1 to 2 days' },
-  { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', hours: { opens: 10, closes: 23 }, avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
-  { name: 'Matunga Mess', businessType: 'Restaurant', tags: ['Indian', 'Thali', 'Dosa'], area: 'Matunga', hours: { opens: 7, closes: 22 }, avgCostForTwo: 450, avgDeliveryTime: '30 mins' },
+  { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', seats: 24, hours: { opens: 10, closes: 23 }, avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
+  { name: 'Matunga Mess', businessType: 'Restaurant', tags: ['Indian', 'Thali', 'Dosa'], area: 'Matunga', seats: 30, hours: { opens: 7, closes: 22 }, avgCostForTwo: 450, avgDeliveryTime: '30 mins' },
   { name: 'Crawford Greens', businessType: 'GroceryStore', tags: ['Fruit', 'Vegetables', 'Dairy'], area: 'Fort', avgDeliveryTime: '12 mins' },
   { name: 'Lotus Pharmacy', businessType: 'Pharmacy', tags: ['Medicine', 'Personal care'], area: 'Dadar', avgDeliveryTime: '30 mins' },
   { name: 'Konkan Stays', businessType: 'Stay', tags: ['Villas', 'Resorts', 'Cabins'], area: 'Alibaug' },
@@ -66,6 +66,7 @@ const BUSINESSES = [
   tags: b.tags,
   avgCostForTwo: b.avgCostForTwo,
   ...(b.hours && { hours: b.hours }),
+  ...(b.seats && { seats: b.seats }),
   avgDeliveryTime: b.avgDeliveryTime,
   isVerified: true,
   rating: 0,
@@ -160,6 +161,9 @@ Bamboo toothbrushes, 4 pack|Personal Care|249|Nirmal|toothbrush|Soft bristles on
 3-ply face masks, 50 pack|Personal Care|199|Arogya|mask|Disposable masks with soft ear loops.|Pack=50;Layers=3
 Dual-head stethoscope|Devices|1299|Arogya|stethoscope|For students and home nurses. Includes spare ear tips.|Tube=56 cm;Head=Stainless steel
 Home first-aid kit|Devices|599|Arogya|kit|Bandages, antiseptic, tape and scissors in one pouch.|Pieces=42;Case=Zip pouch
+Nirog paracetamol 500 mg, 10 tablets|Medicine|12|Nirog|blister|For fever and mild pain. Read the label and do not exceed the stated dose.|Form=Tablet;Pack=10;Prescription=Not needed
+Nirog cetirizine 10 mg, 10 tablets|Medicine|18|Nirog|blister|For sneezing and seasonal allergies. May cause drowsiness.|Form=Tablet;Pack=10;Prescription=Not needed
+Nirog metformin 500 mg, 20 tablets|Medicine|34|Nirog|pills|For type 2 diabetes, taken with food as your doctor told you.|Form=Tablet;Pack=20;Prescription=Needed
 `;
 
 const STAY = `
@@ -276,6 +280,39 @@ const SAFETY = {
   'Metformin 500 mg, 20 tablets': { notes: ['Tell your doctor if you have liver or kidney problems, or a severe infection.', 'Avoid drinking a lot of alcohol while taking it.', 'Tell your doctor about your other medicines.'], source: 'https://www.nhs.uk/medicines/metformin/' },
 };
 
+// The same medicine from another maker has the same caution.
+SAFETY['Nirog paracetamol 500 mg, 10 tablets'] = SAFETY['Paracetamol 500 mg, 15 tablets'];
+SAFETY['Nirog cetirizine 10 mg, 10 tablets'] = SAFETY['Cetirizine 10 mg, 10 tablets'];
+SAFETY['Nirog metformin 500 mg, 20 tablets'] = SAFETY['Metformin 500 mg, 20 tablets'];
+
+/** "Nirog paracetamol 500 mg, 10 tablets" holds 10 of "paracetamol 500 mg tablets". */
+const ingredient = ({ name, category }) => {
+  const [, salt, units, form] = (category === 'Medicine' && /^(?:Nirog )?(.+ \d+ mg), (\d+) (\w+)$/.exec(name)) || [];
+  return salt && { salt: `${salt.toLowerCase()} ${form}`, units: Number(units) };
+};
+
+// Calories and grams of protein in one serving. Estimates, so the site says "about".
+const NUTRITION = {
+  'Double cheese smash burger': [850, 42], 'Paneer tikka burger': [620, 24], 'Farmhouse pizza': [900, 34], 'Smoked chicken pizza': [980, 48],
+  'Salmon sushi platter, 12 pieces': [560, 28], 'Avocado sushi platter, 12 pieces': [480, 11], 'Chicken dum biryani': [780, 36], 'Butter chicken with naan': [920, 44],
+  'Masala dosa': [390, 9], 'Maharashtrian veg thali': [720, 22], 'Punjabi samosa, 4 pieces': [560, 10], 'Paneer and chana curry set': [680, 30],
+  'Penne arrabbiata': [520, 15], 'Pesto farfalle': [640, 19], 'Loaded veg tacos, 3 pieces': [460, 14], 'Rainbow salad bowl': [380, 13],
+  'Flat white': [130, 7], 'Masala chai': [90, 3], 'Strawberry ice cream cone': [220, 4],
+};
+
+// About where each stay is.
+const SPOTS = {
+  'Alibaug pool resort': [18.612, 72.881], 'Lagoon resort, Goa': [15.01, 74.023], 'Hillside overwater retreat': [11.98, 92.99], 'Harbour-view suite': [18.907, 72.815],
+  'Courtyard suite, Jaipur': [26.912, 75.787], 'Heritage suite, Kolkata': [22.573, 88.364], 'Business room near BKC': [19.06, 72.866], 'Studio flat, Indiranagar': [12.978, 77.641],
+  'Garden bedroom, Pune': [18.52, 73.857], 'Palm villa with pool': [15.55, 73.76], 'Glass villa, Lonavala': [18.755, 73.406], 'White villa, Alibaug': [18.655, 72.872],
+  'Forest cabin, Coorg': [12.424, 75.738], 'Snow cabin, Manali': [32.243, 77.189], 'Red hut on the hill': [32.228, 78.071], 'Kerala houseboat': [9.498, 76.339],
+};
+/** Days from "30 days", "1 year" or "Free redo within 48 hours". */
+const daysIn = (text = '') => {
+  const [, count, unit] = /(\d+) (hour|day|year)/.exec(text) || [];
+  return count && Math.round(Number(count) * { hour: 1 / 24, day: 1, year: 365 }[unit]);
+};
+
 const toProduct = (row) => {
   const { details, serviceType } = row;
   const business = serviceType === 'Food' ? row.brand : HUB_BUSINESS[serviceType];
@@ -299,12 +336,14 @@ const toProduct = (row) => {
     ...(CHOICES[row.name] && { choices: CHOICES[row.name] }),
     ...(serviceType === 'Grocery' && row.name.endsWith(', 1 kg') && { choices: weights(row.price) }),
     ...(SAFETY[row.name] && { safety: SAFETY[row.name] }),
+    ...ingredient(row),
   };
 
   if (serviceType === 'Food') {
     base.isVeg = details.veg === '1';
     base.ingredients = details.Ingredients.split(',');
     base.allergens = allergensIn(row, base.ingredients);
+    [base.kcal, base.protein] = NUTRITION[row.name];
     base.cookingTime = Number(details.Minutes);
     base.timeToDeliver = `${Number(details.Minutes) + 10} mins`;
   } else if (serviceType === 'Stay') {
@@ -313,6 +352,7 @@ const toProduct = (row) => {
     base.hasAC = details.AC === '1';
     base.place = details.Place;
     base.amenities = details.Amenities.split(',');
+    base.at = { lat: SPOTS[row.name][0], lng: SPOTS[row.name][1] };
   } else if (serviceType === 'Ride') {
     base.perKm = Number(details.perKm);
     base.maxGuests = Number(details.Seats);
@@ -320,6 +360,7 @@ const toProduct = (row) => {
     base.timeToDeliver = `${details.Eta} mins`;
   } else {
     base.specifications = details;
+    if (daysIn(details.Warranty)) base.guaranteeDays = daysIn(details.Warranty);
     if (details.Prescription === 'Needed') base.needsPrescription = true;
   }
   return base;

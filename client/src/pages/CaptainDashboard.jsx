@@ -5,7 +5,7 @@ import api, { messageFrom } from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import RideMap from '../components/RideMap';
 import { Button, Empty, Field, Loading, Notice, PageHead, Status } from '../components/ui';
-import { dayAndTime, inr } from '../lib/format';
+import { dayAndTime, inr, plural } from '../lib/format';
 import Statement from '../components/Statement';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import Scene from '../three/Scene';
@@ -29,7 +29,10 @@ function useSharing(job, on) {
   return problem;
 }
 
+const way = (job) => (job.rentHours ? `${job.from}, for ${plural(job.rentHours, 'hour')}` : `${job.from} to ${job.to}, ${job.distanceKm} km${job.stops?.length ? `. Stops at ${job.stops.join(' and ')}` : ''}`);
+
 function CurrentJob({ job, onChange }) {
+  const parts = useApi(job.bookingType === 'HomeService' && job.status === 'In-Progress' ? '/bookings/parts' : null, { skill: job.skill }).data || [];
   const [pin, setPin] = useState('');
   const [sharing, setSharing] = useState(false);
   const started = ['Arriving', 'In-Progress'].includes(job.status);
@@ -55,14 +58,15 @@ function CurrentJob({ job, onChange }) {
   const ride = job.bookingType === 'Ride';
   return (
     <li className="block-card overflow-hidden">
-      {ride && <div className="h-56"><RideMap pickup={job.pickupLocation} drop={job.dropLocation} /></div>}
+      {ride && <div className="h-56"><RideMap pickup={job.pickupLocation} drop={job.rentHours ? null : job.dropLocation} /></div>}
       <div className="p-5">
         <Status value={job.status} />
         <h3 className="mt-1 text-2xl">{job.serviceName} for {job.customer}</h3>
         {job.scheduledFor && ride && <p className="font-semibold">Pick up at {dayAndTime(job.scheduledFor)}</p>}
         {job.problem && <p className="mt-1">“{job.problem}”</p>}
         {job.photos?.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{job.photos.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={`The problem, photo ${i + 1}`} className="size-24 rounded-[10px] object-cover" /></a>)}</div>}
-        {ride ? <p className="text-soft">{job.from} to {job.to}, {job.distanceKm} km</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}, {job.address}</p>}
+        {job.isRedo && <p className="font-semibold text-hue">Free visit under the guarantee. There is nothing to collect.</p>}
+        {ride ? <p className="text-soft">{way(job)}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}, {job.address}</p>}
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
           {job.phone && <a className="link inline-flex items-center gap-1.5" href={`tel:${job.phone}`}><Phone size={17} aria-hidden="true" /> {job.phone}</a>}
           {ride && <a className="link inline-flex items-center gap-1.5" target="_blank" rel="noreferrer" href={directions(job.status === 'In-Progress' ? job.dropLocation : job.pickupLocation)}><MapPin size={17} aria-hidden="true" /> Open {job.status === 'In-Progress' ? 'drop-off' : 'pickup'} map</a>}
@@ -71,7 +75,7 @@ function CurrentJob({ job, onChange }) {
         {problem && sharing && <Notice tone="error" className="mt-3">{problem}</Notice>}
         {asksPin && <Field className="mt-3 max-w-40" label="Customer's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
         {job.extras?.length > 0 && <ul className="mt-3">{job.extras.map((row) => <li key={row._id}>{row.what}, {inr(row.price)}: <strong>{{ asked: 'waiting for an answer', agreed: 'added', refused: 'they said no' }[row.state]}</strong></li>)}</ul>}
-        {!ride && job.status === 'In-Progress' && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); ask.run(); }}><Field className="min-w-40 flex-1" label="Extra part or work" required minLength={3} maxLength={80} value={extra.what} onChange={(event) => setExtra({ ...extra, what: event.target.value })} /><Field className="w-28" label="Rupees" type="number" required min="1" max="20000" value={extra.price} onChange={(event) => setExtra({ ...extra, price: event.target.value })} /><Button type="submit" busy={ask.busy}>Ask</Button></form>}
+        {(!ride || job.rentHours) && job.status === 'In-Progress' && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); ask.run(); }}><Field className="min-w-40 flex-1" list={`parts-${job._id}`} label="Extra part or work" required minLength={3} maxLength={80} value={extra.what} onChange={(event) => { const part = parts.find(({ name }) => name === event.target.value); setExtra({ what: event.target.value, price: part ? String(part.price) : extra.price }); }} /><datalist id={`parts-${job._id}`}>{parts.map(({ name, price }) => <option key={name} value={name}>{inr(price)}</option>)}</datalist><Field className="w-28" label="Rupees" type="number" required min="1" max="20000" value={extra.price} onChange={(event) => setExtra({ ...extra, price: event.target.value })} /><Button type="submit" busy={ask.busy}>Ask</Button></form>}
         {(advance.error || ask.error || release.error) && <Notice tone="error" className="mt-3">{advance.error || ask.error || release.error}</Notice>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p><span className="font-semibold text-2xl tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you, collect {inr(job.collect)}</span></p>
@@ -163,7 +167,7 @@ export default function CaptainDashboard() {
               <div className="min-w-0 flex-1 basis-56">
                 <h3 className="text-xl">{job.serviceName}</h3>
                 {job.askedForYou && <p className="font-semibold text-hue">They asked for you</p>}
-                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{job.from} to {job.to}, {job.distanceKm} km{job.awayKm !== undefined && <strong className="block text-ink">{job.awayKm} km from you</strong>}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
+                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{way(job)}{job.awayKm !== undefined && <strong className="block text-ink">{job.awayKm} km from you</strong>}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
                 <p className="mt-1 font-semibold text-2xl tabular-nums">{inr(job.payout)}</p>
               </div>
               <Button busy={taking === job._id} disabled={Boolean(taking)} onClick={() => accept(job)}>Accept<span className="sr-only"> {job.serviceName}</span></Button>

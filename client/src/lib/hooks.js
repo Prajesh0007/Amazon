@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { tr } from '../i18n';
 import { useLocation } from 'react-router-dom';
 import api, { fieldsFrom, messageFrom } from '../api/apiClient';
 
@@ -82,7 +83,7 @@ export function useMenu() {
 
 export function useTitle(title) {
   useEffect(() => {
-    document.title = title ? `${title} | Amazon Clone` : 'Amazon Clone: a demo town of seven shops';
+    document.title = title ? `${tr(title)} | Amazon Clone` : 'Amazon Clone: a demo town of seven shops';
   }, [title]);
 }
 

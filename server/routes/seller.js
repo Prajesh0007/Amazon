@@ -45,7 +45,7 @@ const mine = (req) => ({ seller: req.user._id, $or: [{ isActive: true }, { revie
 /** Only the names count: an extra can change its price without another look. */
 const shape = (choices) => JSON.stringify((choices || []).map(({ name, values }) => [name, values]));
 // Changing what an item is means another look. Its price, stock and sizes can change freely.
-const LOOKED_AT = ['name', 'description', 'category', 'brand', 'serviceType', 'images', 'place', 'allergens', 'rules', 'directions'];
+const LOOKED_AT = ['name', 'description', 'category', 'brand', 'serviceType', 'images', 'place', 'allergens', 'kcal', 'protein', 'at', 'rules', 'directions'];
 
 router.get('/summary', async (req, res) => {
   const [listings, soldOut, week, [sales]] = await Promise.all([

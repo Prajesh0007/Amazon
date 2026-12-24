@@ -7,12 +7,13 @@ import { Button, Field, Notice } from './ui';
 
 const TIMES = ['morning', 'noon', 'evening', 'night'];
 
-function Checklist() {
-  const { data, reload, setData } = useApi('/doses');
+function Checklist({ who }) {
+  const { data: all, reload, setData } = useApi('/doses');
+  const data = all?.filter((dose) => (dose.who || '') === who);
   const [name, setName] = useState('');
   const [times, setTimes] = useState(['morning']);
   const add = useAction(async () => {
-    await api.post('/doses', { name, times });
+    await api.post('/doses', { who: who || null, name, times });
     setName('');
     reload();
   });
@@ -45,12 +46,12 @@ function Checklist() {
   );
 }
 
-export default function Medicines() {
+export default function Medicines({ who }) {
   return (
     <section className="block-card p-5 sm:p-6">
       <h2 className="text-2xl">Today's medicines</h2>
       <p className="mb-3 mt-1 text-soft">Tick each one as you take it. The list starts fresh every day.</p>
-      <SignInGate action="keep a checklist"><Checklist /></SignInGate>
+      <SignInGate action="keep a checklist"><Checklist who={who} /></SignInGate>
     </section>
   );
 }
