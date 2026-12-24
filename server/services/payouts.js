@@ -1,7 +1,7 @@
 const Booking = require('../models/Booking');
 const Order = require('../models/Order');
 const Payout = require('../models/Payout');
-const { CAPTAIN_SHARE, TAX_RATE } = require('./pricing');
+const { CAPTAIN_SHARE } = require('./pricing');
 
 const DAY = 86_400_000;
 const IST = 5.5 * 3_600_000;
@@ -18,13 +18,16 @@ const range = (week) => {
 /** Shopping can come back for 7 days, so a week is settled once the week after it is over. */
 const isReady = (week) => week <= mondayOf(2);
 
-/** What each person's week comes to. Sellers are owed their sales. Captains keep the cash they collect and owe the town its share of it. */
-async function weekOf(kind, week, person) {
-  const at = range(week);
+/**
+ * What the town and each person owe each other for a time. Whoever hands something over has the cash for it: captains and
+ * hosts always, sellers when they deliver themselves. They keep their part and hand over the rest: a fifth of a job, or
+ * the tax. Offers and points were the town's gift, so it makes them up. Below zero means they owe the town.
+ */
+async function sumsFor(kind, at, person) {
   if (kind === 'captain') {
     const rows = await Booking.aggregate([
       { $match: { status: 'Completed', completedAt: at, captain: person || { $ne: null } } },
-      { $group: { _id: '$captain', jobs: { $sum: 1 }, collected: { $sum: '$totalPrice' }, kept: { $sum: { $round: [{ $multiply: ['$totalPrice', CAPTAIN_SHARE] }, 0] } } } },
+      { $group: { _id: '$captain', jobs: { $sum: 1 }, collected: { $sum: '$totalPrice' }, kept: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $round: [{ $multiply: [{ $subtract: ['$totalPrice', { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }, 0] }] } } } },
     ]);
     return rows.map(({ _id, jobs, collected, kept }) => ({ person: _id, jobs, collected, amount: kept - collected }));
   }
@@ -32,15 +35,16 @@ async function weekOf(kind, week, person) {
     Order.aggregate([
       { $match: { status: 'Delivered', deliveredAt: at, 'orderItems.seller': person || { $ne: null } } },
       { $unwind: '$orderItems' },
-      { $match: { 'orderItems.seller': person || { $ne: null } } },
-      { $group: { _id: '$orderItems.seller', jobs: { $sum: '$orderItems.qty' }, amount: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
+      { $match: { 'orderItems.seller': person || { $ne: null }, 'orderItems.gone': null } },
+      { $group: { _id: { order: '$_id', seller: '$orderItems.seller' }, jobs: { $sum: '$orderItems.qty' }, sold: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, cashWith: { $first: '$cashWith' }, cash: { $first: '$totalPrice' }, theirs: { $first: { $add: ['$shippingPrice', '$tipPrice', '$giftPrice'] } } } },
+      { $group: { _id: '$_id.seller', jobs: { $sum: '$jobs' }, amount: { $sum: { $cond: [{ $eq: ['$cashWith', '$_id.seller'] }, { $subtract: [{ $add: ['$sold', '$theirs'] }, '$cash'] }, '$sold'] } } } },
     ]),
     Booking.aggregate([
       { $match: { bookingType: 'Stay', status: 'Confirmed', 'dates.checkOut': at } },
       { $lookup: { from: 'products', localField: 'service', foreignField: '_id', as: 'place' } },
       { $unwind: '$place' },
       { $match: { 'place.seller': person || { $ne: null } } },
-      { $group: { _id: '$place.seller', jobs: { $sum: 1 }, amount: { $sum: { $round: [{ $divide: ['$totalPrice', 1 + TAX_RATE] }, 0] } } } },
+      { $group: { _id: '$place.seller', jobs: { $sum: 1 }, amount: { $sum: { $multiply: [-1, '$taxPrice'] } } } },
     ]),
   ]);
   const sums = new Map();
@@ -51,6 +55,17 @@ async function weekOf(kind, week, person) {
   return [...sums.values()];
 }
 
+const weekOf = (kind, week, person) => sumsFor(kind, range(week), person);
+
+/** Everything not settled yet, whatever the week. */
+async function balance(kind, person) {
+  const [[all], [paid]] = await Promise.all([
+    sumsFor(kind, { $lte: new Date() }, person),
+    Payout.aggregate([{ $match: { person, kind } }, { $group: { _id: null, amount: { $sum: '$amount' } } }]),
+  ]);
+  return (all?.amount || 0) - (paid?.amount || 0);
+}
+
 /** The last six weeks of one person, newest first. */
 async function statement(kind, person) {
   const weeks = [0, 1, 2, 3, 4, 5].map(mondayOf);
@@ -59,4 +74,4 @@ async function statement(kind, person) {
   return weeks.map((week, i) => ({ week, jobs: sums[i][0]?.jobs || 0, amount: settled.get(week)?.amount ?? (sums[i][0]?.amount || 0), state: settled.has(week) ? 'settled' : isReady(week) ? 'ready' : 'counting' })).filter((row) => row.jobs || row.state === 'settled');
 }
 
-module.exports = { weekOf, statement, mondayOf, isReady };
+module.exports = { balance, weekOf, statement, mondayOf, isReady };

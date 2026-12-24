@@ -5,6 +5,7 @@ import api from '../api/apiClient';
 import { inr } from '../lib/format';
 import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
+import PhotoPicker from './PhotoPicker';
 import SignInGate from './SignInGate';
 import { Button, Field, Notice } from './ui';
 import VisitSlots from './VisitSlots';
@@ -17,11 +18,12 @@ export default function VisitForm({ service, again, onDone }) {
   const [problem, setProblem] = useState('');
   const [worker, setWorker] = useState('');
   const user = useAuthStore((state) => state.user);
-  const workers = useApi(user && !again ? '/bookings/workers' : null).data;
+  const workers = useApi(user && !again ? '/bookings/workers' : null, { skill: service.category }).data;
+  const [photos, setPhotos] = useState([]);
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined });
+    await api.post('/bookings/home-service', { service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined, photos });
     toast.success('Visit booked');
     onDone?.();
     navigate('/orders?tab=bookings');
@@ -48,6 +50,7 @@ export default function VisitForm({ service, again, onDone }) {
         <Field label="What is wrong? (optional)" hint="Helps them bring the right parts">
           {(control) => <textarea {...control} className="input" maxLength={300} placeholder="The kitchen tap drips all night." value={problem} onChange={(event) => setProblem(event.target.value)} />}
         </Field>
+        {user && <PhotoPicker label="Photos of the problem (optional)" note="Whoever takes the job sees them." max={3} value={photos} onChange={setPhotos} />}
         {book.error && !book.fields.address && <Notice tone="error">{book.error}</Notice>}
         <Button type="submit" variant="primary" busy={book.busy} disabled={!time || address.trim().length < 8}>{!time ? 'Choose a time' : `Book for ${inr(service.price)}`}</Button>
         <p className="text-soft">Pay in cash after the work is done. Cancel free until someone sets off.</p>

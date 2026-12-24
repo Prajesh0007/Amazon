@@ -21,7 +21,7 @@ export default function PhotoPicker({ label, note = 'The first one is shown on t
     }
   });
   return (
-    <fieldset className="sm:col-span-2">
+    <fieldset className="col-span-full">
       <legend className="mb-1.5 font-semibold">{label}</legend>
       <ul className="flex flex-wrap gap-3">
         {value.map((url, i) => (

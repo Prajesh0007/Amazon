@@ -40,19 +40,19 @@ no password is stored in this repository.
 
 | Part | Page | What you can do |
 |---|---|---|
-| Shopping | `/shopping-hub` | Daily deals, sizes that change the price, things bought together, compare, reviews, questions, news of sold-out items |
+| Shopping | `/shopping-hub` | Daily deals, sizes that change the price, things bought together, compare, reviews from people who received the item, questions, news of sold-out items |
 | Food | `/food-hub` | Pick a kitchen, vegetarian or 15-minute dishes, size and extras, an arrival time, a note for the kitchen |
 | Grocery | `/grocery-hub` | Daily deals, single items or a whole list, lists you save and reuse, the next free delivery time |
-| Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, tick off daily doses, reminders to buy again |
+| Health | `/health-hub` | Send a prescription photo, order those medicines once it is approved, what to know before taking a medicine, tick off daily doses, reminders to buy again |
 | Stays | `/stay-hub` | Only places with a room free on your dates, and a calendar of full nights |
-| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, a start PIN, the captain on the map, then rate them |
+| Rides | `/ride-hub` | Six vehicles, now or up to a week ahead, a start PIN, the captain on the map, saved places, a link for family, an emergency button, then rate them |
 | Home help | `/genius-hub` | Describe the problem, book an hour, move it, rate the visit, ask for the same person again |
 | Cart and checkout | `/cart` | Offer codes, town points, gift wrap with a card, two-hour delivery times, an address book, save for later |
-| Orders | `/orders` | Follow the van in 3D, print a receipt, return shopping within 7 days |
+| Orders | `/orders` | Follow the van in 3D, print a receipt, cancel or return single items, return shopping within 7 days |
 | Help | `/help` | Quick answers, and a conversation with the help desk about any order |
 | Profile | `/profile` | Addresses, signed-in devices, a copy of your data, delete your account |
 | Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
-| Captain desk | `/captain-dashboard` | Accept rides and visits, start rides with the PIN, share your place, see ratings and a week of earnings |
+| Captain desk | `/captain-dashboard` | Accept rides and visits, start jobs with the PIN, ask before adding an extra cost, give a job up, share your place, see ratings and a week of earnings |
 | Admin desk | `/admin` | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
 
 The bell shows what changed with your orders, bookings and questions.
@@ -107,12 +107,17 @@ most six and they are always read together.
 - Taking stock, spending points and saving an order happen together or not at all.
 - A captain cannot hold two planned jobs less than two hours apart.
 - Prescription photos are only sent to their owner and to admins, and are deleted after 180 days.
-- A ride starts only with the passenger's PIN. The captain's place is shown only during the job.
+- A ride or visit starts only with the customer's PIN, and a seller needs one to mark an order delivered. Five wrong tries lock it.
+- Food, groceries with medicine, and shopping are ordered apart, because they arrive at different times.
+- One person can have 5 orders on the way and hold 3 stays, 3 visits and 3 later rides. A code works once per account and per phone number.
+- Captains only see jobs of the kinds an admin has agreed to. Nobody can delete their account while they owe the town.
+- Tax follows the main GST rates by shop and category (`services/pricing.js`). An accountant should confirm them before real sales.
+- Whoever delivers collects the cash, and the weekly statements are worked out from that. The captain's place is shown only during the job.
 - Sizes and colours can each have their own stock. A size that is sold out cannot be ordered, even if others are left.
 - A closed kitchen takes orders only for a delivery time when it is open.
 - A stay can be cancelled until the time its host chose. Hosts can keep nights free.
 - Captains who share where they wait see rides within 5 km a minute before the others.
-- Uploaded photos stop at 300 MB and prescriptions at 100 MB, so pictures can never fill the database and stop orders.
+- Uploaded photos stop at 200 MB for shops, 100 MB for customers, and prescriptions at 100 MB, so pictures can never fill the database and stop orders.
 - A week is settled once, after the week when things could still be returned. This is a record: no money moves.
 - Points pay for up to half of an order, and are given once it is delivered. A return takes them back, even if spent.
 - An offer code works once per person, and the total on screen is the total charged.

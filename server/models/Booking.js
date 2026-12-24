@@ -27,6 +27,14 @@ const bookingSchema = new mongoose.Schema({
   later: { type: Boolean, default: false },
   near: { type: [mongoose.Schema.Types.ObjectId], default: undefined }, // Captains close by, who see a ride first.
   nearUntil: { type: Date },
+  pinMisses: { type: Number, default: 0 },
+  skill: { type: String }, // What a home visit needs its worker to know.
+  photos: { type: [String], default: undefined }, // Of the problem.
+  extras: { type: [{ what: { type: String, maxlength: 80 }, price: Number, state: { type: String, enum: ['asked', 'agreed', 'refused'], default: 'asked' } }], default: undefined },
+  extrasPrice: { type: Number, default: 0 }, // Agreed parts, already in the total. The worker keeps all of this.
+  taxPrice: { type: Number, default: 0 },
+  passedBy: { type: [mongoose.Schema.Types.ObjectId], default: undefined }, // Captains who gave this job up.
+  shareCode: { type: String, index: { unique: true, sparse: true } }, // Lets family follow the trip.
   pin: { type: String }, // The passenger tells it to the captain, so nobody gets into the wrong car.
   captainAt: { lat: Number, lng: Number, at: Date }, // Only while the captain is on the way or driving.
   prefer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Offered to this captain first.

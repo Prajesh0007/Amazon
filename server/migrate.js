@@ -12,8 +12,10 @@ const Product = require('./models/Product');
 const Booking = require('./models/Booking');
 const StayNight = require('./models/StayNight');
 const Photo = require('./models/Photo');
+const Order = require('./models/Order');
+const User = require('./models/User');
 const Prescription = require('./models/Prescription');
-const { BUSINESSES } = require('./data/catalog');
+const { BUSINESSES, PRODUCTS } = require('./data/catalog');
 
 const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
 const addOnce = (filter, fields) => ({ updateOne: { filter, update: { $setOnInsert: { ...fields, ...stamp() } }, upsert: true, timestamps: false } });
@@ -34,7 +36,7 @@ async function moveUser(users, user) {
 
 async function migrate() {
   // The unique indexes come first: they are what makes a second run add nothing. This also drops the one on the old seller field.
-  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product, Booking, StayNight, Photo, Prescription].map((Model) => Model.syncIndexes()));
+  await Promise.all([Captain, SavedItem, ShoppingList, StockAlert, PointsEntry, Product, Booking, StayNight, Photo, Prescription, Order].map((Model) => Model.syncIndexes()));
   const [users, products, reviews] = ['users', 'products', 'reviews'].map((name) => mongoose.connection.collection(name));
   let moved = 0;
   for await (const user of users.find({ $or: ['address', 'wishlist', 'lists', 'onDuty', 'rating', 'numRatings'].map((field) => ({ [field]: { $exists: true } })) })) {
@@ -66,6 +68,23 @@ async function migrate() {
   // The two kitchens that were always open get their hours, unless someone has already set them.
   await Promise.all(BUSINESSES.filter((b) => b.hours).map((b) => mongoose.connection.collection('businesses').updateOne({ _id: new mongoose.Types.ObjectId(b._id), hours: { $exists: false } }, { $set: { hours: b.hours } })));
   await Promise.all([Photo, Prescription].map((Model) => Model.collection.updateMany({ bytes: { $exists: false } }, [{ $set: { bytes: { $binarySize: '$image' } } }])));
+  await Captain.updateMany({ skills: { $exists: false } }, { $set: { skills: ['Ride'] } });
+  await Photo.updateMany({ shop: { $exists: false }, owner: { $in: await User.find({ role: { $in: ['seller', 'admin'] } }).distinct('_id') } }, { $set: { shop: true } });
+  await Photo.updateMany({ shop: { $exists: false } }, { $set: { shop: false } });
+  await planned.updateMany({ bookingType: 'Stay', taxPrice: { $exists: false } }, [{ $set: { taxPrice: { $round: [{ $subtract: ['$totalPrice', { $divide: ['$totalPrice', 1.18] }] }, 0] } } }]); // The rate they were booked at.
+  for await (const { _id, service } of planned.find({ bookingType: 'HomeService', skill: { $exists: false } }, { projection: { service: 1 } })) {
+    const kind = (await products.findOne({ _id: service }, { projection: { category: 1 } }))?.category;
+    if (kind) await planned.updateOne({ _id }, { $set: { skill: kind } });
+  }
+  // Everything still on its way gets a PIN, which its customer now sees.
+  const pin = [{ $set: { pin: { $substrBytes: [{ $toString: { $toInt: { $add: [10_000, { $multiply: [{ $rand: {} }, 9_999] }] } } }, 1, 4] } } }];
+  await Order.collection.updateMany({ pin: { $exists: false }, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }, pin);
+  await planned.updateMany({ pin: { $exists: false }, bookingType: { $in: ['Ride', 'HomeService'] }, status: { $in: ['Pending', 'Confirmed', 'Arriving'] } }, pin);
+  // Fruit and vegetables now come in weights. What people saved before meant a whole kilo.
+  for (const { _id, choices } of PRODUCTS.filter((item) => item.serviceType === 'Grocery' && item.choices)) {
+    const product = new mongoose.Types.ObjectId(_id);
+    await Promise.all(['carts', 'shoppinglists', 'repeatorders'].map((name) => mongoose.connection.collection(name).updateMany({ 'items.product': product }, { $set: { 'items.$[line].choice': choices[0].values[0] } }, { arrayFilters: [{ 'line.product': product, 'line.choice': { $in: ['', null] } }] })));
+  }
   return { people: moved };
 }
 

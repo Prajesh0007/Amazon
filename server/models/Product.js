@@ -27,11 +27,15 @@ const productSchema = new mongoose.Schema({
   needsPrescription: { type: Boolean },
   // A seller's listing is off sale until an admin has looked at it. Empty once approved.
   review: { type: String, enum: ['waiting', 'declined'] },
+  paused: { type: Boolean }, // Hidden because its seller is suspended. Comes back with them.
   reviewNote: { type: String, maxlength: 200 },
   isActive: { type: Boolean, default: true }, // Removed listings are hidden, so old orders still link to them.
   isBestSeller: { type: Boolean, default: false },
   timeToDeliver: { type: String, default: '2 to 4 days' },
-  // Food
+  // Food. No list means nobody has said, which is not the same as none.
+  allergens: { type: [String], default: undefined },
+  // Medicine: what to know before taking it, and where that was read.
+  safety: { type: new mongoose.Schema({ notes: [String], source: String }, { _id: false }), default: undefined },
   isVeg: { type: Boolean },
   ingredients: { type: [String], default: undefined },
   cookingTime: { type: Number },
@@ -40,6 +44,9 @@ const productSchema = new mongoose.Schema({
   place: { type: String },
   maxGuests: { type: Number },
   hasAC: { type: Boolean },
+  rules: { type: String, maxlength: 600 },
+  checkInHour: { type: Number, min: 0, max: 23 },
+  directions: { type: String, maxlength: 600, select: false }, // Only for guests who have booked.
   cancelDays: { type: Number, min: 0, max: 14 }, // A stay can be cancelled until this many days before check-in.
   blocked: { type: [String], default: undefined }, // Nights the host keeps free, YYYY-MM-DD.
   perKm: { type: Number, min: 0 },

@@ -5,6 +5,7 @@ const prescriptionSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   image: { type: Buffer, required: true, select: false },
   bytes: { type: Number, required: true, index: true, select: false },
+  print: { type: String, index: true, select: false }, // A hash of the file, to notice one sent before.
   type: { type: String, required: true },
   status: { type: String, enum: ['waiting', 'approved', 'declined'], default: 'waiting' },
   note: { type: String, maxlength: 200 },

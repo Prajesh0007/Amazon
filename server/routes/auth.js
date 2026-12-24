@@ -13,6 +13,7 @@ const SavedItem = require('../models/SavedItem');
 const crypto = require('crypto');
 const env = require('../config/env');
 const { priced } = require('../services/pricing');
+const { balance } = require('../services/payouts');
 const AppError = require('../utils/AppError');
 const { validate, z, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
@@ -207,6 +208,20 @@ router.delete('/addresses/:id', protect, validate({ params: idParam }), async (r
   res.json({ user: req.user.toPublic() });
 });
 
+/** Places for rides. */
+router.post('/places', protect, validate({ body: z.object({ name: text(2, 30, 'The name'), address: text(2, 160, 'The place'), lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) }) }), async (req, res) => {
+  if (req.user.places.length >= 6) throw new AppError(409, 'You can keep up to 6 places. Remove one first.');
+  req.user.places.push(req.valid.body);
+  await req.user.save();
+  res.status(201).json({ user: req.user.toPublic() });
+});
+
+router.delete('/places/:id', protect, validate({ params: idParam }), async (req, res) => {
+  req.user.places.pull(req.valid.params.id);
+  await req.user.save();
+  res.json({ user: req.user.toPublic() });
+});
+
 /** Everything the site keeps about this person, in one file. */
 router.get('/export', protect, async (req, res) => {
   const user = req.user._id;
@@ -220,17 +235,20 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   const user = await User.findById(req.user._id).select('+password');
   if (!(await user.comparePassword(req.valid.body.password))) throw new AppError(400, 'That password is not right.');
   if (user.role === 'admin') throw new AppError(409, 'An admin account cannot be deleted here. Ask another admin to change your role first.');
+  // Both desks are asked, because a debt stays when a role is taken away.
+  const owed = -(await Promise.all(['captain', 'seller'].map((kind) => balance(kind, user._id)))).reduce((sum, amount) => sum + Math.min(0, amount), 0);
+  if (owed) throw new AppError(409, `You still have ₹${owed.toLocaleString('en-IN')} to hand over to the town. Settle it first, then delete your account.`);
   const listings = await Product.find({ seller: user._id }).distinct('_id');
   const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } }, $nor: [{ status: 'Pending', scheduledFor: { $lt: new Date() } }] };
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
   await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
-  await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1 } });
-  await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, pickupLocation: 1, dropLocation: 1 } });
+  await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1, phone: 1 } });
+  await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, photos: 1, shareCode: 1, pickupLocation: 1, dropLocation: 1 } });
   await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });
   await Photo.deleteMany({ owner: user._id });
-  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, addresses: [], points: 0 });
+  Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, places: [], addresses: [], points: 0 });
   user.tokenVersion += 1;
   await user.save();
   await tokens.endAllSessions(user._id);

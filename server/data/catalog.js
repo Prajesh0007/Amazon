@@ -238,6 +238,8 @@ const DELIVERY = { Shopping: '1 to 2 days', Grocery: '12 mins', Pharmacy: '30 mi
 const SIZES = { name: 'Size', values: ['S', 'M', 'L', 'XL'] };
 const PIZZA = { name: 'Size', values: ['Medium', 'Large'], add: [0, 160] };
 const SPICE = { name: 'Spice', values: ['Mild', 'Medium', 'Hot'] };
+/** Smaller amounts cost a little more for their weight. */
+const weights = (price) => [{ name: 'Weight', values: ['1 kg', '500 g', '250 g'], add: [0, Math.round(price * 0.52) - price, Math.round(price * 0.28) - price] }];
 const CHOICES = {
   'Running shoes': [{ name: 'Size', values: ['UK 6', 'UK 7', 'UK 8', 'UK 9', 'UK 10'] }],
   'Heavyweight cotton T-shirt': [SIZES, { name: 'Colour', values: ['White', 'Black', 'Navy', 'Sand'] }],
@@ -260,6 +262,20 @@ const OFFERS = [
   { code: 'HARBOUR15', text: '15% off shopping over ₹2,000, up to ₹750', percent: 15, maxOff: 750, minSpend: 2000, serviceType: 'Shopping' },
 ].map((offer) => ({ ...offer, _id: makeId(`offer:${offer.code}`) }));
 
+// What the ingredients of the sample dishes can set off.
+const ALLERGENS = { Cheddar: ['Milk'], Mozzarella: ['Milk'], Paneer: ['Milk'], Butter: ['Milk'], Cream: ['Milk'], Curd: ['Milk'], Milk: ['Milk'], 'Hard cheese': ['Milk'], 'Sesame bun': ['Gluten', 'Sesame'], Sesame: ['Sesame'], Salmon: ['Fish'], Chapati: ['Gluten'], 'Wheat flour': ['Gluten'], Penne: ['Gluten'], Farfalle: ['Gluten'], Cashew: ['Nuts'], 'Mustard seed': ['Mustard'] };
+// In the dish, though its ingredients do not say so: a base, a naan, a cone, a dip.
+const ALSO = { Pizza: ['Gluten'], 'Butter chicken with naan': ['Gluten'], 'Strawberry ice cream cone': ['Gluten'], Sushi: ['Soy'] };
+const allergensIn = (row, ingredients) => [...new Set([...ingredients.flatMap((name) => ALLERGENS[name] || []), ...(ALSO[row.category] || ALSO[row.name] || [])])].sort();
+
+// Short cautions, never a dose. A pharmacist should check them before anything real is sold.
+const SAFETY = {
+  'Paracetamol 500 mg, 15 tablets': { notes: ['Do not take it with anything else that contains paracetamol, such as many cold and flu medicines.', 'Ask a doctor first if you have liver or kidney problems.'], source: 'https://www.nhs.uk/medicines/paracetamol-for-adults/' },
+  'Cetirizine 10 mg, 10 tablets': { notes: ['It makes some people sleepy. Do not drive until you know how it affects you.', 'Ask a doctor first if you have kidney problems.'], source: 'https://www.nhs.uk/medicines/cetirizine/' },
+  'Amoxicillin 500 mg, 10 capsules': { notes: ['Never take it if you are allergic to penicillin.', 'Finish the course your doctor gave you, even if you feel better.', 'It does not work against colds or flu.'], source: 'https://www.nhs.uk/medicines/amoxicillin/' },
+  'Metformin 500 mg, 20 tablets': { notes: ['Tell your doctor if you have liver or kidney problems, or a severe infection.', 'Avoid drinking a lot of alcohol while taking it.', 'Tell your doctor about your other medicines.'], source: 'https://www.nhs.uk/medicines/metformin/' },
+};
+
 const toProduct = (row) => {
   const { details, serviceType } = row;
   const business = serviceType === 'Food' ? row.brand : HUB_BUSINESS[serviceType];
@@ -281,11 +297,14 @@ const toProduct = (row) => {
     timeToDeliver: DELIVERY[serviceType],
     specifications: {},
     ...(CHOICES[row.name] && { choices: CHOICES[row.name] }),
+    ...(serviceType === 'Grocery' && row.name.endsWith(', 1 kg') && { choices: weights(row.price) }),
+    ...(SAFETY[row.name] && { safety: SAFETY[row.name] }),
   };
 
   if (serviceType === 'Food') {
     base.isVeg = details.veg === '1';
     base.ingredients = details.Ingredients.split(',');
+    base.allergens = allergensIn(row, base.ingredients);
     base.cookingTime = Number(details.Minutes);
     base.timeToDeliver = `${Number(details.Minutes) + 10} mins`;
   } else if (serviceType === 'Stay') {

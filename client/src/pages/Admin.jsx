@@ -7,6 +7,7 @@ import { day, dayAndTime, inr, photoAt, plural, shortId } from '../lib/format';
 import Conversation from '../components/Conversation';
 import { Kitchens, Payouts } from '../components/AdminMoney';
 import PrescriptionChecks from '../components/PrescriptionChecks';
+import SkillPicker from '../components/SkillPicker';
 import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
@@ -59,7 +60,7 @@ function Orders({ onChange }) {
       <ul className="roll grid gap-3">
         {list.data?.orders.map((order) => (
           <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
-            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
+            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
             <Status value={order.status} />
             <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
             <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => change(order, 'status', { status }, status.toLowerCase())}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
@@ -67,9 +68,28 @@ function Orders({ onChange }) {
           </li>
         ))}
       </ul>
-      {list.data?.orders.length > 0 && <Button small className="mt-4" onClick={() => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Customer', 'City', 'Items', 'Discount', 'Total'], ...list.data.orders.map((order) => [shortId(order._id), day(order.createdAt), order.status, order.user?.name, order.shippingAddress.city, order.orderItems.map((line) => `${line.qty} x ${line.name}`).join('; '), order.discount, order.totalPrice])])}>Download this page as a spreadsheet</Button>}
+      {list.data?.orders.length > 0 && <Button small className="mt-4" onClick={() => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Customer', 'City', 'Items', 'Discount', 'Total'], ...list.data.orders.map((order) => [shortId(order._id), day(order.createdAt), order.status, order.user?.name, order.shippingAddress.city, order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} x ${line.name}`).join('; '), order.discount, order.totalPrice])])}>Download this page as a spreadsheet</Button>}
       {list.data && <Pager page={list.data.page} pages={list.data.pages} onPage={(page) => setFilter({ ...filter, page })} />}
     </>
+  );
+}
+
+function Skills({ person, onClose, onDone }) {
+  const [skills, setSkills] = useState(person.skills);
+  const save = useAction(async () => {
+    await api.put(`/admin/captains/${person._id}/skills`, { skills });
+    toast.success(`${person.name}'s jobs are changed`);
+    onDone();
+    onClose();
+  });
+  return (
+    <Dialog title={`Jobs for ${person.name}`} onClose={onClose}>
+      <div className="grid gap-4">
+        <SkillPicker label="They only see jobs of these kinds" value={skills} onChange={setSkills} />
+        {save.error && <Notice tone="error">{save.error}</Notice>}
+        <Button variant="primary" className="justify-self-start" busy={save.busy} disabled={!skills.length} onClick={save.run}>Save</Button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -97,6 +117,7 @@ function People() {
   const q = useDebounced(search.trim());
   const list = useApi('/admin/users', { page, ...(q && { q }) });
   const [change, setChange] = useState(null);
+  const [skilled, setSkilled] = useState(null);
   return (
     <>
       <Field className="mb-4 max-w-md" label="Find by name or email" type="search" maxLength={80} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
@@ -112,6 +133,7 @@ function People() {
                 <select className="input !w-auto" aria-label={`Role of ${person.name}`} value={person.role} disabled={person._id === me} onChange={(event) => setChange({ person, body: { role: event.target.value }, text: `${person.name} will become: ${ROLES[event.target.value].toLowerCase()}.` })}>
                   {Object.entries(ROLES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
+                {person.role === 'captain' && <Button small onClick={() => setSkilled(person)}>Jobs</Button>}
                 <Button small disabled={person._id === me} onClick={() => setChange(person.status === 'suspended' ? { person, body: { status: 'active' }, text: `${person.name} will be able to sign in again.` } : { person, body: { status: 'suspended' }, text: `${person.name} will not be able to sign in until you restore the account.` })}>{person.status === 'suspended' ? 'Restore' : 'Suspend'}<span className="sr-only"> {person.name}</span></Button>
               </li>
             ))}
@@ -119,6 +141,7 @@ function People() {
           <Pager page={list.data.page} pages={list.data.pages} onPage={setPage} />
         </>
       )}
+      {skilled && <Skills person={skilled} onClose={() => setSkilled(null)} onDone={list.reload} />}
       {change && <ChangePerson change={change} onClose={() => setChange(null)} onDone={list.reload} />}
     </>
   );
@@ -149,6 +172,7 @@ function Applications({ onChange }) {
           <h2 className="text-2xl">{application.businessName}</h2>
           <p className="text-soft">{application.user?.name}, {application.user?.email}</p>
           <p className="mt-2">Wants to be a <strong>{application.role}</strong>. Applied {day(application.createdAt)}.</p>
+          {application.skills && <p className="mt-2">Says they can do: {application.skills.join(', ')}. Ask for a licence or certificate before you approve.</p>}
           {application.note && <p className="mt-2">{application.note}</p>}
           <div className="mt-4 flex gap-3"><Button small variant="primary" disabled={busy === application._id} onClick={() => decide(application, true)}>Approve</Button><Button small disabled={busy === application._id} onClick={() => decide(application, false)}>Decline</Button></div>
         </li>
@@ -235,7 +259,7 @@ function Offers() {
   );
 }
 
-const ACTIONS = { 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
+const ACTIONS = { 'captain.skills': 'changed the jobs of a captain', 'review.remove': 'removed a review', 'question.remove': 'removed a question', 'kitchen.hours': 'changed kitchen hours', 'payout.settle': 'settled a week', 'listing.approve': 'approved a listing', 'listing.decline': 'declined a listing', 'prescription.approve': 'approved a prescription', 'prescription.decline': 'declined a prescription', 'offer.create': 'started an offer:', 'offer.start': 'restarted an offer:', 'offer.stop': 'stopped an offer:', 'order.return': 'decided a return:', 'user.update': 'changed the account', 'application.approved': 'approved the application of', 'application.rejected': 'declined the application of' };
 
 function History() {
   const list = useApi('/admin/audit');

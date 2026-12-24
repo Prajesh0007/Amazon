@@ -42,8 +42,10 @@ router.use(protect, requireRole('seller'));
 const SOLD = { $nin: ['Cancelled', 'Returned'] };
 /** On sale, waiting to be looked at, or declined. Removed listings are none of these. */
 const mine = (req) => ({ seller: req.user._id, $or: [{ isActive: true }, { review: { $exists: true } }] });
+/** Only the names count: an extra can change its price without another look. */
+const shape = (choices) => JSON.stringify((choices || []).map(({ name, values }) => [name, values]));
 // Changing what an item is means another look. Its price, stock and sizes can change freely.
-const LOOKED_AT = ['name', 'description', 'category', 'brand', 'serviceType', 'images', 'place'];
+const LOOKED_AT = ['name', 'description', 'category', 'brand', 'serviceType', 'images', 'place', 'allergens', 'rules', 'directions'];
 
 router.get('/summary', async (req, res) => {
   const [listings, soldOut, week, [sales]] = await Promise.all([
@@ -52,13 +54,13 @@ router.get('/summary', async (req, res) => {
     Order.aggregate([
       { $match: { 'orderItems.seller': req.user._id, status: SOLD, createdAt: { $gte: weekAgo() } } },
       { $unwind: '$orderItems' },
-      { $match: { 'orderItems.seller': req.user._id } },
+      { $match: { 'orderItems.seller': req.user._id, 'orderItems.gone': null } },
       { $group: { _id: byDay('$createdAt'), revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
     ]),
     Order.aggregate([
       { $match: { 'orderItems.seller': req.user._id, status: SOLD } },
       { $unwind: '$orderItems' },
-      { $match: { 'orderItems.seller': req.user._id } },
+      { $match: { 'orderItems.seller': req.user._id, 'orderItems.gone': null } },
       { $group: { _id: null, units: { $sum: '$orderItems.qty' }, revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, orders: { $addToSet: '$_id' } } },
     ]),
   ]);
@@ -77,7 +79,7 @@ router.get('/questions', async (req, res) => {
   res.json(await Question.find({ product: { $in: products }, isAnswered: false }).sort({ createdAt: 1 }).limit(50).select('-user').populate('product', 'name').lean());
 });
 
-router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).sort({ createdAt: -1 }).limit(200).lean()));
+router.get('/products', async (req, res) => res.json(await Product.find(mine(req)).select('+directions').sort({ createdAt: -1 }).limit(200).lean()));
 
 router.post('/products', writeLimiter, validate({ body: listing }), async (req, res) => {
   const { serviceType, place, maxGuests } = req.valid.body;
@@ -91,9 +93,9 @@ router.post('/products', writeLimiter, validate({ body: listing }), async (req, 
 router.put('/products/:id', validate({ params: idParam, body: listing.partial().extend({ stockWas: z.number().int().min(0).optional() }) }), async (req, res) => {
   const { stockWas, ...changes } = req.valid.body;
   const own = { _id: req.valid.params.id, ...mine(req) };
-  const before = await Product.findOne(own).lean();
+  const before = await Product.findOne(own).select('+directions').lean();
   if (!before) throw new AppError(404, 'We could not find that listing.');
-  const again = before.review || LOOKED_AT.some((field) => field in changes && JSON.stringify(changes[field] ?? '') !== JSON.stringify(before[field] ?? ''));
+  const again = before.review || LOOKED_AT.some((field) => field in changes && JSON.stringify(changes[field] ?? '') !== JSON.stringify(before[field] ?? '')) || ('choices' in changes && shape(changes.choices) !== shape(before.choices));
   const drop = countApart(changes, before);
   if (again) Object.assign(changes, { isActive: false, review: 'waiting' });
   // Stock is set only if none was sold since the form was opened, so a sale is never undone.
@@ -120,7 +122,8 @@ router.get('/orders', async (req, res) => {
         status: order.status,
         createdAt: order.createdAt,
         items,
-        itemsTotal: items.reduce((sum, line) => sum + line.price * line.qty, 0),
+        phone: canUpdate ? order.phone : undefined,
+        itemsTotal: items.filter((line) => !line.gone).reduce((sum, line) => sum + line.price * line.qty, 0),
         canUpdate,
         note: order.note,
         slot: order.slot,

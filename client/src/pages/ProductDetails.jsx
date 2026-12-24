@@ -18,7 +18,7 @@ import ProductRow from '../components/ProductRow';
 import { extraFor, stockOf } from '../lib/price';
 import Swaps from '../components/Swaps';
 import VisitForm from '../components/VisitForm';
-import { inr, photoAt } from '../lib/format';
+import { clock, inr, photoAt } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 import { photoName } from '../lib/photo';
@@ -136,7 +136,7 @@ function BuyBox({ product }) {
       <p className={stock === 0 ? 'font-semibold text-brick' : stock < 10 ? 'font-semibold' : 'text-soft'}>{stock === 0 ? (gone ? 'Sold out for now' : `Sold out in ${choice}`) : stock < 10 ? `Only ${stock} left` : 'In stock'}</p>
       {product.timeToDeliver && stock > 0 && <p>Arrives in {product.timeToDeliver}</p>}
       {!gone && <Choices choices={choices} picked={picked} onPick={setPicked} />}
-      {!missing.length && extraFor(product, choice) > 0 && <p className="text-xl font-semibold tabular-nums"><Price product={product} extra={extraFor(product, choice)} /></p>}
+      {!missing.length && extraFor(product, choice) !== 0 && <p className="text-xl font-semibold tabular-nums"><Price product={product} extra={extraFor(product, choice)} /></p>}
       {product.needsPrescription && <Notice><p>This needs a prescription. <Link to="/health-hub" className="link">Add yours on the health page</Link> and you can order once it is approved.</p></Notice>}
       {gone ? <><TellMe id={product._id} />{product.serviceType === 'Grocery' && <Swaps product={product} />}</> : (
         <div className="flex flex-wrap items-center gap-3">
@@ -200,6 +200,9 @@ export default function ProductDetails() {
             <p className="font-semibold text-4xl tabular-nums"><Price product={product} /> {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
             <p className="prose-width text-lg">{product.description}</p>
             {product.amenities?.length > 0 && <ul className="flex flex-wrap gap-2">{product.amenities.map((name) => <li key={name} className="rounded-[8px] border bg-paper px-3 py-1">{name}</li>)}</ul>}
+            {product.serviceType === 'Food' && <p>{product.allergens ? product.allergens.length ? <><strong>Contains {product.allergens.join(', ').toLowerCase()}.</strong> Tell the kitchen about a serious allergy, because dishes are cooked side by side.</> : 'None of the common allergens are in the recipe. Dishes are cooked side by side, so tell the kitchen about a serious allergy.' : 'The kitchen has not said what can set off an allergy. Ask before you order if you have one.'}</p>}
+            {product.safety && <Notice><p className="font-semibold">Before you take it</p><ul className="my-1 list-disc pl-5">{product.safety.notes.map((note) => <li key={note}>{note}</li>)}</ul><p>Read the leaflet in the pack, and ask a pharmacist if you are unsure. <a className="link" href={product.safety.source} target="_blank" rel="noreferrer">More about this medicine</a></p></Notice>}
+            {product.serviceType === 'Stay' && (product.rules || product.checkInHour !== undefined) && <p className="whitespace-pre-line [overflow-wrap:anywhere]">{product.checkInHour !== undefined && <strong className="block">Check in from {clock(product.checkInHour)}</strong>}{product.rules}</p>}
             {loaded ? <BuyBox product={product} /> : <Skeleton className="h-36" />}
             {specs.length > 0 && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 border-t pt-3">

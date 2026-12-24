@@ -7,7 +7,7 @@ import SignInGate from '../components/SignInGate';
 import { Button, Field, Notice, Status } from '../components/ui';
 import { Link } from '../components/Link';
 import { dayAndTime, inr } from '../lib/format';
-import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
+import { useAction, useApi, useInterval, useNow, useTitle } from '../lib/hooks';
 import { PLACES } from '../lib/places';
 import useAuthStore from '../store/useAuthStore';
 import Scene from '../three/Scene';
@@ -20,18 +20,36 @@ const NOTES = {
   'In-Progress': 'You are on your way. Pay in cash when you arrive.',
 };
 
-function PlacePicker({ label, letter, value, onChange, exclude, active, onFocus }) {
-  const listed = PLACES.some((place) => place.address === value?.address);
+function PlacePicker({ label, letter, value, onChange, exclude, active, onFocus, saved }) {
+  const all = [...saved.map(({ name, address, lat, lng }) => ({ name, address, lat, lng })), ...PLACES];
+  const listed = all.some((place) => place.address === value?.address);
   return (
     <Field label={`${letter}. ${label}`}>
       {(control) => (
-        <select {...control} className={`input ${active ? '!border-hue' : ''}`} value={value ? value.address : ''} onFocus={onFocus} onChange={(event) => onChange(PLACES.find((place) => place.address === event.target.value) || null)}>
+        <select {...control} className={`input ${active ? '!border-hue' : ''}`} value={value ? value.address : ''} onFocus={onFocus} onChange={(event) => onChange(all.find((place) => place.address === event.target.value) || null)}>
           <option value="">Choose a place</option>
           {value && !listed && <option value={value.address}>{value.address}</option>}
-          {PLACES.filter((place) => place.address !== exclude?.address).map((place) => <option key={place.address}>{place.address}</option>)}
+          {all.filter((place) => place.address !== exclude?.address).map((place, i) => <option key={i} value={place.address}>{place.name ? `${place.name}: ${place.address}` : place.address}</option>)}
         </select>
       )}
     </Field>
+  );
+}
+
+/** Keeps the drop-off as Home, Work or anything else, or forgets it. */
+function SavePlace({ place, saved }) {
+  const [name, setName] = useState(null);
+  const setUser = (user) => useAuthStore.setState({ user });
+  const kept = saved.find((other) => other.address === place.address);
+  const save = useAction(async () => setUser((await api.post('/auth/places', { name, address: place.address, lat: place.lat, lng: place.lng })).data.user));
+  const forget = useAction(async () => setUser((await api.delete(`/auth/places/${kept._id}`)).data.user));
+  if (kept) return <button type="button" className="link justify-self-start" disabled={forget.busy} onClick={forget.run}>Forget {kept.name}</button>;
+  if (name === null) return <button type="button" className="link justify-self-start" onClick={() => setName('Home')}>Save this drop-off for next time</button>;
+  return (
+    <div>
+      <div className="flex items-end gap-2"><Field className="min-w-0 flex-1" label="Call it" maxLength={30} value={name} onChange={(event) => setName(event.target.value)} /><Button busy={save.busy} disabled={name.trim().length < 2} onClick={save.run}>Save</Button></div>
+      {save.error && <Notice tone="error" className="mt-2">{save.error}</Notice>}
+    </div>
   );
 }
 
@@ -40,6 +58,14 @@ const localTime = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_00
 const STARTED = ['Arriving', 'In-Progress'];
 
 function CurrentRide({ ride, onChange }) {
+  const now = useNow();
+  const share = useAction(async () => {
+    const { code } = (await api.post(`/bookings/${ride._id}/share`)).data;
+    const link = { title: 'Follow my ride', url: `${window.location.origin}/trip/${code}` };
+    if (navigator.share) return navigator.share(link).catch(() => {});
+    await navigator.clipboard.writeText(link.url);
+    return toast.success('Link copied. Whoever opens it can follow until you arrive.');
+  });
   const cancel = useAction(async () => {
     await api.post(`/bookings/${ride._id}/cancel`);
     toast('Ride cancelled');
@@ -56,9 +82,11 @@ function CurrentRide({ ride, onChange }) {
       {ride.captainAt && <p className="mt-3 text-soft">The dot on the map is your captain, seen {dayAndTime(ride.captainAt.at)}.</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
-        {['Pending', 'Confirmed'].includes(ride.status) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
+        {(['Pending', 'Confirmed'].includes(ride.status) || (ride.status === 'Arriving' && now - Date.parse(ride.statusHistory.at(-1).at) > 10 * 60_000)) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
       </div>
       {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
+      {ride.captain && <div className="mt-4 flex flex-wrap gap-2 border-t pt-4"><Button small busy={share.busy} onClick={share.run}>Share this trip</Button><a className="btn btn-sm !border-brick font-semibold text-brick" href="tel:112">Emergency, call 112</a></div>}
+      {share.error && <Notice tone="error" className="mt-3">{share.error}</Notice>}
     </div>
   );
 }
@@ -123,12 +151,13 @@ export default function RideHub() {
           ) : (
             <>
               <div className="block-card grid gap-3 p-4 sm:p-5">
-                <PlacePicker label="Pickup" letter="A" value={pickup} exclude={drop} active={field === 'pickup'} onFocus={() => setField('pickup')} onChange={(value) => setTrip({ ...trip, pickup: value })} />
+                <PlacePicker saved={user?.places || []} label="Pickup" letter="A" value={pickup} exclude={drop} active={field === 'pickup'} onFocus={() => setField('pickup')} onChange={(value) => setTrip({ ...trip, pickup: value })} />
                 <div className="flex flex-wrap gap-2">
                   <Button small onClick={locate}><LocateFixed size={17} aria-hidden="true" /> Use my location</Button>
                   <Button small onClick={() => setTrip({ pickup: drop, drop: pickup })}><ArrowUpDown size={17} aria-hidden="true" /> Swap</Button>
                 </div>
-                <PlacePicker label="Drop-off" letter="B" value={drop} exclude={pickup} active={field === 'drop'} onFocus={() => setField('drop')} onChange={(value) => setTrip({ ...trip, drop: value })} />
+                <PlacePicker saved={user?.places || []} label="Drop-off" letter="B" value={drop} exclude={pickup} active={field === 'drop'} onFocus={() => setField('drop')} onChange={(value) => setTrip({ ...trip, drop: value })} />
+                {user && drop && <SavePlace key={drop.address} place={drop} saved={user.places || []} />}
                 <p className="text-soft">Or tap the map to set the {field === 'pickup' ? 'pickup' : 'drop-off'}.</p>
               </div>
 

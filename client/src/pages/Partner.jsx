@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
+import SkillPicker from '../components/SkillPicker';
 import { Button, Field, Loading, Notice, PageHead } from '../components/ui';
 import { day } from '../lib/format';
 import { useAction, useApi, useTitle } from '../lib/hooks';
@@ -19,8 +20,9 @@ export default function Partner() {
   const mine = useApi('/applications/mine');
   const [role, setRole] = useState('seller');
   const [form, setForm] = useState({ businessName: '', note: '' });
+  const [skills, setSkills] = useState([]);
   const send = useAction(async () => {
-    const { data } = await api.post('/applications', { role, businessName: form.businessName, note: form.note || undefined });
+    const { data } = await api.post('/applications', { role, businessName: form.businessName, note: form.note || undefined, skills: role === 'captain' ? skills : undefined });
     mine.setData(data);
     toast.success('Application sent');
   });
@@ -61,11 +63,12 @@ export default function Partner() {
           </fieldset>
           <div className="block-card grid max-w-xl gap-4 p-5 sm:p-6">
             <Field label={JOBS[role].name} required minLength={2} maxLength={80} value={form.businessName} error={send.fields.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} />
+            {role === 'captain' && <SkillPicker label="What can you do?" value={skills} onChange={setSkills} />}
             <Field label={JOBS[role].note} error={send.fields.note}>
               {(control) => <textarea {...control} className="input" maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />}
             </Field>
             {send.error && !Object.keys(send.fields).length && <Notice tone="error">{send.error}</Notice>}
-            <Button type="submit" variant="primary" busy={send.busy} className="justify-self-start">Send application</Button>
+            <Button type="submit" variant="primary" busy={send.busy} disabled={role === 'captain' && !skills.length} className="justify-self-start">Send application</Button>
           </div>
         </form>
       )}

@@ -21,6 +21,8 @@ const seed = require('../seed');
 const User = require('../models/User');
 const Business = require('../models/Business');
 const Product = require('../models/Product');
+const Captain = require('../models/Captain');
+const { SKILLS } = require('../routes/applications');
 const { isDeal } = require('../services/pricing');
 
 const start = async () => {
@@ -50,6 +52,7 @@ const person = async (role = 'user', extra = {}) => {
   user.unmarkModified('password');
   await user.save();
   await User.updateOne({ _id: user._id }, { $set: { password: await passwordHash } });
+  if (role === 'captain') await Captain.create({ user: user._id, skills: SKILLS });
   const login = await request(app).post('/api/auth/login').set('X-Forwarded-For', ip).send({ email, password: PASSWORD });
   if (login.status !== 200) throw new Error(`sign-in failed: ${login.status} ${login.text}`);
   const send = (method) => (url, body) => {
@@ -66,6 +69,6 @@ const product = async (serviceType, where = {}) => (await Product.find({ service
 const approveListings = () => Product.updateMany({ review: 'waiting' }, { $set: { isActive: true }, $unset: { review: 1 } });
 
 const ADDRESS = { address: '12 Hill Road', city: 'Mumbai', postalCode: '400050', country: 'India' };
-const orderBody = (items, extra = {}) => ({ items, shippingAddress: ADDRESS, paymentMethod: 'Cash on delivery', idempotencyKey: crypto.randomUUID(), ...extra });
+const orderBody = (items, extra = {}) => ({ items, shippingAddress: ADDRESS, phone: `9${crypto.randomInt(1e8, 1e9)}`, paymentMethod: 'Cash on delivery', idempotencyKey: crypto.randomUUID(), ...extra });
 
 module.exports = { app, request, start, stop, person, product, approveListings, orderBody, ADDRESS, PASSWORD };

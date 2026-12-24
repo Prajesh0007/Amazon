@@ -13,24 +13,30 @@ import Scene from '../three/Scene';
 const STEPS = ['Placed', 'Packed', 'Out for delivery', 'Delivered'];
 
 const RETURN_DAYS = 7;
-const canReturn = (order) => order.status === 'Delivered' && !order.returnRequest && order.orderItems.every((line) => line.serviceType === 'Shopping') && Date.now() - Date.parse(order.deliveredAt) < RETURN_DAYS * 86_400_000;
+const canReturn = (order) => order.status === 'Delivered' && !order.returnRequest && order.orderItems.every((line) => line.serviceType === 'Shopping') && order.orderItems.some((line) => !line.gone) && Date.now() - Date.parse(order.deliveredAt) < RETURN_DAYS * 86_400_000;
 const RETURN_WORDS = { asked: 'You asked to return this. The seller will answer soon.', accepted: 'Your return was accepted and your money is on its way back.', declined: 'The seller did not accept this return.' };
 
-function AskReturn({ id, onClose, onDone }) {
+function AskReturn({ order, onClose, onDone }) {
   const [reason, setReason] = useState('');
+  const lines = order.orderItems.map((line, index) => ({ ...line, index })).filter((line) => !line.gone);
+  const [items, setItems] = useState(lines.length === 1 ? [lines[0].index] : []);
   const ask = useAction(async () => {
-    onDone((await api.post(`/orders/${id}/return`, { reason })).data);
+    onDone((await api.post(`/orders/${order._id}/return`, { reason, items })).data);
     toast('Return requested');
     onClose();
   });
   return (
-    <Dialog title="Return this order" onClose={onClose}>
+    <Dialog title="Return something" onClose={onClose}>
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); ask.run(); }}>
+        <fieldset className="grid gap-2">
+          <legend className="mb-1.5 font-semibold">What do you want to send back?</legend>
+          {lines.map((line) => <label key={line.index} className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={items.includes(line.index)} onChange={(event) => setItems(event.target.checked ? [...items, line.index] : items.filter((index) => index !== line.index))} /> {line.qty} × {line.name}{line.choice && `, ${line.choice}`}</label>)}
+        </fieldset>
         <Field label="What is wrong with it?" error={ask.fields.reason}>
           {(control) => <textarea {...control} className="input" required minLength={5} maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />}
         </Field>
         {ask.error && !ask.fields.reason && <Notice tone="error">{ask.error}</Notice>}
-        <Button type="submit" variant="primary" busy={ask.busy} disabled={reason.trim().length < 5} className="justify-self-start">Ask to return it</Button>
+        <Button type="submit" variant="primary" busy={ask.busy} disabled={reason.trim().length < 5 || !items.length} className="justify-self-start">Ask to return it</Button>
       </form>
     </Dialog>
   );
@@ -72,6 +78,10 @@ export default function OrderDetails() {
     toast('Order cancelled');
   });
 
+  const drop = useAction(async (index) => {
+    setData((await api.post(`/orders/${id}/items/${index}/cancel`)).data);
+    toast('Item cancelled');
+  });
   const weekly = useAction(async () => {
     await api.post('/repeats', { order: id });
     toast.success('Set. It is ordered again a week from today, at that day\'s prices. Stop it on the grocery page.');
@@ -80,7 +90,7 @@ export default function OrderDetails() {
   if (!order) return <Loading />;
 
   const again = () => {
-    order.orderItems.forEach((line) => useCartStore.getState().add({ _id: line.product, name: line.name, price: line.price, images: [line.image], serviceType: line.serviceType }, line.qty, line.choice));
+    order.orderItems.filter((line) => !line.gone).forEach((line) => useCartStore.getState().add({ _id: line.product, name: line.name, price: line.price, images: [line.image], serviceType: line.serviceType }, line.qty, line.choice));
     navigate('/cart');
   };
 
@@ -114,19 +124,22 @@ export default function OrderDetails() {
           <section className="block-card px-5">
             <h2 className="border-b py-4 text-2xl">Items</h2>
             <ul>
-              {order.orderItems.map((line) => (
+              {order.orderItems.map((line, index) => (
                 <li key={line.product + line.choice} className="flex items-center gap-4 border-b py-3.5 last:border-0">
                   <Photo src={photoAt(line.image, 160)} className="size-16 flex-none rounded-[10px]" />
-                  <div className="min-w-0 flex-1"><Link to={`/product/${line.product}`} className="font-semibold hover:underline">{line.name}</Link><p className="tabular-nums text-soft">{line.choice && `${line.choice}, `}{line.qty} × {inr(line.price)}</p></div>
-                  <p className="font-semibold text-lg tabular-nums">{inr(line.qty * line.price)}</p>
+                  <div className="min-w-0 flex-1"><Link to={`/product/${line.product}`} className="font-semibold hover:underline">{line.name}</Link><p className="tabular-nums text-soft">{line.choice && `${line.choice}, `}{line.qty} × {inr(line.price)}</p>{line.gone ? <p className="font-semibold text-brick">{line.gone === 'returned' ? 'Returned' : 'Cancelled'}</p> : order.status === 'Placed' && order.orderItems.length > 1 && <button type="button" className="link no-print" disabled={drop.busy} onClick={() => drop.run(index)}>Cancel this item<span className="sr-only">, {line.name}</span></button>}</div>
+                  <p className={`text-lg tabular-nums ${line.gone ? 'text-soft line-through' : 'font-semibold'}`}>{inr(line.qty * line.price)}</p>
                 </li>
               ))}
             </ul>
+            {drop.error && <Notice tone="error" className="my-4">{drop.error}</Notice>}
           </section>
         </div>
         <aside className="arrives grid gap-6">
+          {order.pin && ['Placed', 'Packed', 'Out for delivery'].includes(order.status) && <section className="block-card p-5"><h2 className="text-xl">Your delivery PIN</h2><p className="my-1 text-4xl font-semibold tracking-[0.18em] tabular-nums">{order.pin}</p><p className="text-soft">Tell it to the driver only when you have your order in your hands.</p></section>}
           <section className="block-card p-5">
-            <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax, 18%', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice], order.giftPrice > 0 && ['Gift wrap', order.giftPrice], order.pointsUsed > 0 && ['Town points', `−${inr(order.pointsUsed)}`]]} total={order.totalPrice} />
+            <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice], order.giftPrice > 0 && ['Gift wrap', order.giftPrice], order.pointsUsed > 0 && ['Town points', `−${inr(order.pointsUsed)}`]]} total={order.totalPrice} />
+            {order.refunded > 0 && <p className="mt-3 font-semibold">{inr(order.refunded)} given back</p>}
             <p className="mt-3 text-soft">{order.isPaid ? `Paid in cash on ${day(order.paidAt)}` : order.status === 'Returned' ? 'Money returned' : order.status === 'Cancelled' ? 'Not charged' : 'Pay in cash on delivery'}</p>
           </section>
           <section className="block-card p-5">
@@ -135,16 +148,16 @@ export default function OrderDetails() {
           </section>
           <div className="no-print flex flex-wrap gap-3">
             <Button onClick={again}>Order again</Button>
-            {order.status !== 'Cancelled' && order.orderItems.some((line) => line.serviceType === 'Grocery') && <Button busy={weekly.busy} onClick={weekly.run}>Repeat groceries every week</Button>}
+            {order.status !== 'Cancelled' && order.orderItems.some((line) => line.serviceType === 'Grocery' && !line.gone) && <Button busy={weekly.busy} onClick={weekly.run}>Repeat groceries every week</Button>}
             {weekly.error && <Notice tone="error">{weekly.error}</Notice>}
             <Button onClick={() => window.print()}>Print receipt</Button>
             <Button to={`/help?order=${order._id}`}>Get help</Button>
-            {canReturn(order) && <Button onClick={() => setReturning(true)}>Return it</Button>}
+            {canReturn(order) && <Button onClick={() => setReturning(true)}>Return something</Button>}
             {['Placed', 'Packed'].includes(order.status) && <Button onClick={() => setAsking(true)}>Cancel order</Button>}
           </div>
         </aside>
       </div>
-      {returning && <AskReturn id={id} onClose={() => setReturning(false)} onDone={setData} />}
+      {returning && <AskReturn order={order} onClose={() => setReturning(false)} onDone={setData} />}
       {asking && (
         <Dialog title="Cancel this order?" onClose={() => setAsking(false)}>
           <p>All items go back on the shelf and you pay nothing.</p>

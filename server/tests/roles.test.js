@@ -44,7 +44,7 @@ test('nobody can make themselves a seller; an admin decides', async () => {
   assert.equal((await applicant.put('/api/seller/register')).status, 403, 'the old shortcut is gone');
   assert.equal((await applicant.post('/api/applications', { role: 'admin', businessName: 'Nice try' })).status, 400);
   assert.equal((await applicant.post('/api/applications', { role: 'seller', businessName: 'Mug Shop' })).status, 201);
-  assert.equal((await applicant.post('/api/applications', { role: 'captain', businessName: 'Again' })).status, 409);
+  assert.equal((await applicant.post('/api/applications', { role: 'captain', businessName: 'Again', skills: ['Ride'] })).status, 409);
 
   const [application] = (await admin.get('/api/admin/applications')).body;
   assert.equal((await applicant.post(`/api/admin/applications/${application._id}/decision`, { approve: true })).status, 403);

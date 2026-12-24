@@ -24,6 +24,8 @@ const orderSchema = new mongoose.Schema({
     serviceType: { type: String },
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    tax: { type: Number }, // Of the whole line, after its share of any offer.
+    gone: { type: String, enum: ['cancelled', 'returned'] }, // Taken out later. The totals below leave it out.
     prescription: { type: mongoose.Schema.Types.ObjectId, ref: 'Prescription' }, // The one whose packs this line used.
   }],
   shippingAddress: {
@@ -32,6 +34,11 @@ const orderSchema = new mongoose.Schema({
     postalCode: { type: String, required: true },
     country: { type: String, required: true },
   },
+  phone: { type: String }, // Ten digits, for whoever brings it.
+  pin: { type: String }, // The customer reads it out at the door, so nothing is marked delivered that did not arrive.
+  pinMisses: { type: Number, default: 0 },
+  cashWith: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // The seller who brought it and took the cash. Empty when the town did.
+  refunded: { type: Number, default: 0 },
   paymentMethod: { type: String, enum: ['Cash on delivery'], required: true },
   itemsPrice: { type: Number, required: true, min: 0 },
   taxPrice: { type: Number, required: true, min: 0 },
@@ -46,7 +53,7 @@ const orderSchema = new mongoose.Schema({
   eta: { type: Date },
   note: { type: String, maxlength: 200 },
   slot: { type: Date }, // The start of a two-hour delivery time. Empty means as soon as possible.
-  returnRequest: { reason: String, at: Date, status: { type: String, enum: ['asked', 'accepted', 'declined'] } },
+  returnRequest: { reason: String, items: { type: [Number], default: undefined }, at: Date, status: { type: String, enum: ['asked', 'accepted', 'declined'] } },
   totalPrice: { type: Number, required: true, min: 0 },
   status: { type: String, enum: ORDER_STATUSES, default: 'Placed' },
   statusHistory: [{ _id: false, status: String, at: { type: Date, default: Date.now } }],
@@ -61,6 +68,8 @@ orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ user: 1, idempotencyKey: 1 }, { unique: true });
 // A code works once per person, even if two orders arrive together. Cancelling frees it.
 orderSchema.index({ user: 1, offer: 1 }, { unique: true, partialFilterExpression: { offer: { $type: 'string' } } });
+// And once per phone number, so a new account does not get it again.
+orderSchema.index({ phone: 1, offer: 1 }, { unique: true, partialFilterExpression: { offer: { $type: 'string' }, phone: { $type: 'string' } } });
 orderSchema.index({ slot: 1 }, { sparse: true });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ 'orderItems.seller': 1, createdAt: -1 });

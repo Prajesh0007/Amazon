@@ -48,6 +48,7 @@ const router = createBrowserRouter([{
       page('forgot', () => import('./pages/EmailLink'), { kind: 'forgot' }),
       page('reset', () => import('./pages/EmailLink'), { kind: 'reset' }),
       page('verify', () => import('./pages/EmailLink'), { kind: 'verify' }),
+      page('trip/:code', () => import('./pages/Trip')),
       page('product/:id', () => import('./pages/ProductDetails')),
       page('search', () => import('./pages/Search')),
       page('cart', () => import('./pages/Cart')),

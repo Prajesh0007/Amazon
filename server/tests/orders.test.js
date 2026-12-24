@@ -17,7 +17,7 @@ test('totals come from the database, not from the browser', async () => {
   assert.equal(res.status, 201);
   const items = item.price * 2;
   assert.equal(res.body.itemsPrice, items);
-  assert.equal(res.body.taxPrice, Math.round(items * 0.18));
+  assert.equal(res.body.taxPrice, res.body.orderItems.reduce((sum, row) => sum + row.tax, 0));
   assert.equal(res.body.shippingPrice, items >= 1000 ? 0 : 150);
   assert.equal(res.body.totalPrice, items + res.body.taxPrice + res.body.shippingPrice);
   assert.equal(res.body.isPaid, false);
@@ -111,22 +111,26 @@ test('an order moves forward one step at a time', async () => {
   assert.equal(done.body.statusHistory.length, 4);
 });
 
-test('one review per person, and only real buyers are marked verified', async () => {
+test('one review per person, and only from people who received it', async () => {
   const [buyer, visitor, admin] = [await person(), await person(), await person('admin')];
   const item = await product('Shopping', { category: 'Computing' });
   const url = `/api/products/${item._id}/reviews`;
-  const { body } = await buyer.post('/api/orders', orderBody([line(item)]));
-  for (const status of ['Packed', 'Out for delivery', 'Delivered']) await admin.patch(`/api/orders/${body._id}/status`, { status });
+  const receive = async (who) => {
+    const { body } = await who.post('/api/orders', orderBody([line(item)]));
+    for (const status of ['Packed', 'Out for delivery', 'Delivered']) await admin.patch(`/api/orders/${body._id}/status`, { status });
+  };
+  await receive(buyer);
 
   assert.equal((await buyer.post(url, { rating: 5, comment: 'Works very well.', isVerified: false })).status, 201);
-  assert.equal((await visitor.post(url, { rating: 2, comment: 'Never tried it.', isVerified: true })).status, 201);
+  assert.equal((await visitor.post(url, { rating: 2, comment: 'Never tried it.', isVerified: true })).status, 403);
+  await receive(visitor);
+  assert.equal((await visitor.post(url, { rating: 2, comment: 'Not for me.' })).status, 201);
   assert.equal((await visitor.post(url, { rating: 3, comment: 'Changed my mind.' })).status, 201);
   assert.equal((await visitor.post(url, { rating: 9, comment: 'Out of range' })).status, 400);
 
   const res = await request(app).get(url);
   assert.equal(res.body.total, 2);
   assert.deepEqual(res.body.breakdown, { 5: 1, 4: 0, 3: 1, 2: 0, 1: 0 });
-  assert.deepEqual(res.body.reviews.map((r) => r.isVerified).sort(), [false, true]);
   assert.equal(JSON.stringify(res.body).includes(buyer.id), false, 'user ids are not exposed');
   assert.equal((await Product.findById(item._id)).rating, 4);
 });

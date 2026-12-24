@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const Prescription = require('../models/Prescription');
 const Product = require('../models/Product');
 const AuditLog = require('../models/AuditLog');
@@ -22,11 +23,16 @@ router.post('/', writeLimiter, readPicture, async (req, res) => {
   const type = pictureType(req.body, 'Choose a photo of your prescription: a JPEG, PNG or WebP picture.');
   if ((await Prescription.countDocuments({ user: req.user._id, status: 'waiting' })) >= 3) throw new AppError(409, 'Three prescriptions are already waiting. We will look at those first.');
   await checkSpace(Prescription, 100);
-  const { _id, status, createdAt } = await Prescription.create({ user: req.user._id, image: req.body, bytes: req.body.length, type });
+  const { _id, status, createdAt } = await Prescription.create({ user: req.user._id, image: req.body, bytes: req.body.length, print: crypto.createHash('sha256').update(req.body).digest('hex'), type });
   res.status(201).json({ _id, status, createdAt });
 });
 
-router.get('/waiting', checker, async (req, res) => res.json(await Prescription.find({ status: 'waiting' }).sort({ createdAt: 1 }).limit(50).populate('user', 'name email').lean()));
+// shortcut: notices the same file, not a new photo of the same paper. Compare the pictures themselves if that starts to happen.
+router.get('/waiting', checker, async (req, res) => {
+  const waiting = await Prescription.find({ status: 'waiting' }).sort({ createdAt: 1 }).limit(50).select('+print').populate('user', 'name email').lean();
+  const twins = await Prescription.find({ print: { $in: waiting.map((item) => item.print).filter(Boolean) } }).select('+print').lean();
+  res.json(waiting.map(({ print, ...item }) => ({ ...item, sentBefore: twins.filter((other) => print && other.print === print && String(other._id) !== String(item._id)).length })));
+});
 
 /** What an approval can be for. */
 router.get('/medicines', checker, async (req, res) => res.json(await Product.find({ needsPrescription: true, isActive: true }).select('name').sort({ name: 1 }).lean()));
