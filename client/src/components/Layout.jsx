@@ -45,8 +45,8 @@ export default function Layout() {
       {pathname !== '/' && !site && <footer className="relative z-[1] mt-20 border-t bg-paper">
         <div className="arrives wrap grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
-            <p className="font-display text-2xl">Amazon Clone</p>
-            <p className="mt-2 max-w-sm text-soft">A student demo project. It is not connected to Amazon, nothing here is really for sale, and no payment is ever taken.</p>
+            <p className="font-display text-2xl">Melon</p>
+            <p className="mt-2 max-w-sm text-soft">A student demo project. Nothing here is really for sale, and no payment is ever taken.</p>
           </div>
           <FooterList title="Visit" links={SERVICES.map(({ name, path }) => [name, path])} />
           <FooterList title="You" links={[['Orders and bookings', '/orders'], ['Saved items', '/wishlist'], ['Your activity', '/consumer-hub'], ['Profile', '/profile'], ['Help', '/help']]} />

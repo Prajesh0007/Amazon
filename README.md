@@ -1,7 +1,7 @@
-# Amazon Clone
+# Melon
 
 Seven shops in one small 3D town: shopping, food, grocery, health, stays, rides and home help, plus desks for
-sellers, captains and admins. It is a student project. It is not connected to Amazon, and no payment is ever taken.
+sellers, captains and admins. It is a student project, and nothing in it is really for sale.
 
 ## Run it on your computer
 

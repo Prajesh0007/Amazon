@@ -261,7 +261,7 @@ function van(b) {
   b.tube('rubber', [[-l / 2 - 0.0015, 0.12, 0], [-l / 2 - 0.0015, 0.3, 0], [-l / 2 + 0.002, 0.44, 0]], 0.0016, '#050607', { n: 8 });
 }
 
-const VAN_NAMES = { repair: ['Fixmate', 'Home services', '#e2701b'], delivery: ['Town Post', 'Every shop, one van', '#2c6b6d'] };
+const VAN_NAMES = { repair: ['Fixmate', 'Home services', '#e2701b'], delivery: ['Melon Post', 'Every shop, one van', '#2c6b6d'] };
 
 export function Van({ speed = 0, delivery, ...rest }) {
   const [name, line, ink] = VAN_NAMES[delivery ? 'delivery' : 'repair'];

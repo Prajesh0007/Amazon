@@ -64,7 +64,7 @@ export default function Home() {
       {!ready && <div className="absolute inset-0 overflow-y-auto"><ShopDoors /><p role="status" className="pointer-events-none fixed inset-x-0 bottom-6 text-center font-display text-xl text-white">Opening the city</p></div>}
       {ready && !flat && (
         <>
-          <p className={`pointer-events-none absolute left-3 right-3 top-20 z-10 mx-auto w-fit max-w-lg rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:bottom-24 sm:top-auto sm:max-w-md ${moved ? 'opacity-0' : ''}`}>Drag or scroll to travel. Pinch or press + to fly closer. Choose “Look around” to look anywhere. Press a building to go in.</p>
+          <p className={`pointer-events-none absolute bottom-24 left-3 right-20 z-10 mx-auto w-fit max-w-lg rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:right-3 sm:max-w-md ${moved ? 'opacity-0' : ''}`}>Drag or scroll to travel. Pinch or press + to fly closer. Choose “Look around” to look anywhere. Press a building to go in.</p>
           <div role="group" aria-label="What dragging does" className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 gap-2">
             {[['travel', 'Travel', Hand], ['look', 'Look around', Eye]].map(([id, name, Icon]) => <button key={id} type="button" className="chip !min-h-12" aria-pressed={mode === id} onClick={() => { setMode(id); tell('mode', id); }}><Icon size={19} aria-hidden="true" />{name}</button>)}
           </div>

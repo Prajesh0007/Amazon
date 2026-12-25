@@ -92,7 +92,7 @@ export function useMenu() {
 
 export function useTitle(title) {
   useEffect(() => {
-    document.title = title ? `${tr(title)} | Amazon Clone` : 'Amazon Clone: a demo town of seven shops';
+    document.title = title ? `${tr(title)} | Melon` : 'Melon: seven shops in one city';
   }, [title]);
 }
 

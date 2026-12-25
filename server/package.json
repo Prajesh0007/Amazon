@@ -1,7 +1,7 @@
 {
-  "name": "amazon-clone-server",
+  "name": "melon-server",
   "version": "1.0.0",
-  "description": "API for the Amazon Clone super app",
+  "description": "API for Melon",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

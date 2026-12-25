@@ -71,7 +71,7 @@ async function useCode(user, input) {
 async function begin(user) {
   const secret = newSecret();
   await User.updateOne({ _id: user._id }, { $set: { 'twoStep.pending': seal(secret), 'twoStep.pendingUntil': new Date(Date.now() + LOCK_MS) } });
-  return { secret: base32(secret), link: `otpauth://totp/Town:${encodeURIComponent(user.email)}?secret=${base32(secret)}&issuer=Town` };
+  return { secret: base32(secret), link: `otpauth://totp/Melon:${encodeURIComponent(user.email)}?secret=${base32(secret)}&issuer=Melon` };
 }
 
 /** Turns it on once the phone has shown a right code. Answers with the backup codes, which are never shown again. */

@@ -14,7 +14,7 @@ export async function payOnline(body, method) {
   const { data: opened } = await api.post('/pay', body);
   const paid = await new Promise((ok) => {
     new window.Razorpay({
-      key: opened.key, order_id: opened.order, amount: opened.amount, currency: 'INR', name: 'Amazon Clone', description: 'Your order',
+      key: opened.key, order_id: opened.order, amount: opened.amount, currency: 'INR', name: 'Melon', description: 'Your order',
       prefill: { name: opened.name, email: opened.email, contact: `+91${opened.phone}`, method },
       theme: { color: '#1f6f6c' },
       handler: ok,

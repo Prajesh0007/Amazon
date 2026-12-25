@@ -20,7 +20,7 @@ const signAccessToken = (user) => {
   return jwt.sign({ tv: user.tokenVersion || 0 }, env.jwtSecret, {
     subject: String(user._id),
     algorithm: 'HS256',
-    issuer: 'amazon-clone',
+    issuer: 'melon',
     audience: 'web',
     expiresIn: `${env.accessTokenMinutes}m`,
   });
@@ -28,7 +28,7 @@ const signAccessToken = (user) => {
 
 const verifyAccessToken = (token) => {
   requireSecret();
-  return jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'], issuer: 'amazon-clone', audience: 'web' });
+  return jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'], issuer: 'melon', audience: 'web' });
 };
 
 const cookieOptions = () => ({

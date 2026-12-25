@@ -92,7 +92,7 @@ export default function Navbar() {
           <span className="grid size-8 grid-cols-2 sm:size-9 gap-[3px] rounded-[9px] bg-ink p-[7px]" aria-hidden="true">
             <span className="rounded-[2px] bg-taxi" /><span className="rounded-[2px] bg-[#8cc4c2]" /><span className="rounded-[2px] bg-[#e3a497]" /><span className="rounded-[2px] bg-white" />
           </span>
-          <span className="whitespace-nowrap max-[23.4rem]:sr-only">{shopping ? 'Amazon Clone' : 'Back to town'}</span>
+          <span className="whitespace-nowrap max-[23.4rem]:sr-only">{shopping ? 'Melon' : 'Back to town'}</span>
         </Link>
 
         <div className="order-last w-full lg:order-none lg:w-auto lg:flex-1">

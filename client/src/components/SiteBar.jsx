@@ -19,7 +19,7 @@ export default function SiteBar({ site }) {
       {moving && <span className="page-loading" aria-hidden="true" />}
       <div className="wrap flex items-center gap-2 py-2.5">
         <Link to={site.home} className="mr-auto flex min-w-0 items-center gap-2.5 font-display text-xl leading-none sm:text-2xl">
-          <span className="grid size-9 flex-none place-items-center rounded-[10px] bg-hue text-paper" aria-hidden="true">{site.name.slice(5, 6)}</span><span className="truncate">{site.name}</span>
+          <span className="grid size-9 flex-none place-items-center rounded-[10px] bg-hue text-paper" aria-hidden="true">{site.name.split(' ')[1][0]}</span><span className="truncate">{site.name}</span>
         </Link>
         <LanguagePicker />
         <ThemeButton dark={dark} className="grid size-10 place-items-center icon-key sm:size-11" />

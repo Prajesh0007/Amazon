@@ -8,7 +8,7 @@ async function sendMail(to, subject, text) {
   try {
     const response = await fetch(env.resendUrl, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env.resendKey}`, 'Content-Type': 'application/json', 'User-Agent': 'amazon-clone/1.0' },
+      headers: { Authorization: `Bearer ${env.resendKey}`, 'Content-Type': 'application/json', 'User-Agent': 'melon/1.0' },
       body: JSON.stringify({ from: env.mailFrom, to: [to], subject, text }),
       signal: AbortSignal.timeout(8000),
     });

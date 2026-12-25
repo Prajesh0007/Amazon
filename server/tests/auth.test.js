@@ -61,7 +61,7 @@ test('guessing is blocked after 8 tries, but the owner can still sign in from el
 test('forged, unsigned and expired tokens are refused', async () => {
   const user = await person();
   const claims = { tv: 0 };
-  const options = { subject: user.id, issuer: 'amazon-clone', audience: 'web' };
+  const options = { subject: user.id, issuer: 'melon', audience: 'web' };
   const bad = [
     'not-a-token',
     jwt.sign(claims, 'the-wrong-secret', options),
