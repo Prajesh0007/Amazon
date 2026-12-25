@@ -14,7 +14,9 @@ const { statement } = require('../services/payouts');
 const { writeLimiter } = require('../middleware/security');
 
 const PARTS = require('../data/parts');
-const env = require('../config/env');
+const { assignVisit, assignWaiting, cellOf, edgeOf, hasReached, nearby } = require('../services/dispatch');
+
+const reaches = (req) => (b) => b.bookingType !== 'Ride' || b.later || hasReached(b, req.captain.place);
 
 const router = express.Router();
 router.use(protect, requireRole('captain'), async (req, res, next) => {
@@ -37,11 +39,8 @@ const openJobs = (req) => ({
   passedBy: { $ne: req.user._id },
   $and: [
     { $or: [...(req.captain.skills.includes('Ride') ? [{ bookingType: 'Ride' }] : []), { bookingType: 'HomeService', skill: { $in: req.captain.skills } }] },
-    // An admin chooses who does a home visit, unless the customer already did or the admin is away.
-    { $or: [{ bookingType: 'Ride' }, { prefer: req.user._id }, { createdAt: { $lt: new Date(Date.now() - env.assignMinutes * 60_000) } }] },
+    { $or: [{ bookingType: 'HomeService' }, { later: true }, nearby(req.captain.place)] },
     { $or: [{ bookingType: 'Ride', later: false }, { scheduledFor: { $gt: new Date() } }] },
-    // Captains close to a ride see it a minute before the others.
-    { $or: [{ nearUntil: null }, { nearUntil: { $lt: new Date() } }, { near: req.user._id }] },
     // Someone who was asked for by name has two hours before everyone else sees it.
     // A free visit under the guarantee stays with whoever did the job.
     { $or: [{ prefer: null }, { prefer: req.user._id }, { redoOf: null, createdAt: { $lt: new Date(Date.now() - 2 * 3_600_000) } }] },
@@ -96,7 +95,8 @@ router.put('/duty', validate({ body: z.object({ onDuty: z.boolean() }) }), async
   // Something accepted for a later day does not keep anyone on duty until then.
   const busy = { captain: req.user._id, $or: [{ bookingType: 'Ride', later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] };
   if (!onDuty && (await Booking.exists(busy))) throw new AppError(409, 'Finish your current job before going off duty.');
-  await Captain.updateOne({ user: req.user._id }, { $set: { onDuty }, ...(!onDuty && { $unset: { place: 1 } }) }, { upsert: true });
+  await Captain.updateOne({ user: req.user._id }, { $set: { onDuty }, ...(!onDuty && { $unset: { place: 1, cell: 1 } }) }, { upsert: true });
+  if (onDuty) await assignWaiting(req.captain.skills);
   res.json({ onDuty });
 });
 
@@ -104,7 +104,7 @@ const spot = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-1
 /** Where they wait. Sending nothing forgets it. */
 router.put('/place', validate({ body: z.object({ place: spot.nullable() }) }), async (req, res) => {
   const { place } = req.valid.body;
-  await Captain.updateOne({ user: req.user._id }, place ? { $set: { place: { ...place, at: new Date() } } } : { $unset: { place: 1 } }, { upsert: true });
+  await Captain.updateOne({ user: req.user._id }, place ? { $set: { place: { ...place, at: new Date() }, cell: cellOf(place) } } : { $unset: { place: 1, cell: 1 } }, { upsert: true });
   res.status(204).end();
 });
 
@@ -114,19 +114,20 @@ router.get('/jobs', async (req, res) => {
   const [mine, open] = await Promise.all([
     Booking.find({ captain: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: 1 }).populate('user', 'name phone').lean(),
     req.captain.onDuty
-      ? Booking.find(openJobs(req)).sort({ createdAt: 1 }).limit(20).lean()
+      ? Booking.find(openJobs(req)).sort({ createdAt: 1 }).limit(100).lean()
       : [],
   ]);
   const { place } = req.captain;
   const away = (b) => (place?.at && b.bookingType === 'Ride' && !b.later ? roadDistanceKm(place, b.pickupLocation) : undefined);
-  const offers = open.map((b) => ({ ...preview(b), awayKm: away(b) })).sort((a, b) => (a.awayKm ?? 1e3) - (b.awayKm ?? 1e3));
+  const offers = open.filter(reaches(req)).map((b) => ({ ...preview(b), awayKm: away(b), ...(b.bookingType === 'Ride' && b.cell && { at: { lat: b.pickupLocation.lat, lng: b.pickupLocation.lng }, cell: b.cell, hex: edgeOf(b.cell) }) })).sort((a, b) => (a.awayKm ?? 1e3) - (b.awayKm ?? 1e3));
   res.json({ mine: mine.map(accepted), open: offers });
 });
 
 router.post('/jobs/:id/accept', validate({ params: idParam }), async (req, res) => {
   if (!req.captain.onDuty) throw new AppError(409, 'Go on duty to accept jobs.');
   if (await Booking.exists({ captain: req.user._id, bookingType: 'Ride', $or: [{ later: false, status: { $in: ACTIVE } }, { status: { $in: STARTED } }] })) throw new AppError(409, 'Finish your current ride before taking another job.');
-  const nowRide = await Booking.findOne({ _id: req.valid.params.id, bookingType: 'Ride', later: false }).select('rentHours').lean();
+  const nowRide = await Booking.findOne({ _id: req.valid.params.id, bookingType: 'Ride', later: false }).select('rentHours cell createdAt').lean();
+  if (nowRide && !hasReached(nowRide, req.captain.place)) throw new AppError(409, 'This ride is offered to captains closer to it first.');
   if (nowRide && (await Booking.exists({ captain: req.user._id, status: { $in: ACTIVE }, hours: { $in: Booking.hoursOf(Date.now(), nowRide.rentHours || 1) } }))) throw new AppError(409, 'You have another job around now. Finish that one first.');
   // Whoever's update matches first gets the job. For everyone else the filter no longer matches.
   const booking = await Booking.findOneAndUpdate(
@@ -178,6 +179,7 @@ router.post('/jobs/:id/release', validate({ params: idParam }), async (req, res)
   );
   if (!job) throw new AppError(409, 'You can give a job up only before it has started.');
   await notify(job.user, `${req.user.name.split(' ')[0]} cannot come for your ${job.serviceName}. We are finding someone else.`, '/orders?tab=bookings');
+  if (job.bookingType === 'HomeService') await assignVisit(job._id);
   res.status(204).end();
 });
 

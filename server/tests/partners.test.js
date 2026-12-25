@@ -1,7 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { app, request, start, stop, person, product, orderBody, ADDRESS } = require('./helpers');
-const env = require('../config/env');
 const Business = require('../models/Business');
 const Captain = require('../models/Captain');
 const Order = require('../models/Order');
@@ -55,32 +54,18 @@ test('a home help professional shows a trade certificate instead of a licence, a
   assert.equal((await ravi.post('/api/applications', { role: 'captain', businessName: 'Ravi', skills: ['Plumbing'], papers: { pan: 'ZZZPZ9999Z' } })).status, 201);
 });
 
-test('partners see food nearby at once, while an admin hands out medicine, shopping and home help', async () => {
-  const shop = await Business.findOne({ businessType: 'Restaurant' }).lean();
-  const [dish, pill, tap] = [await product('Food', { business: shop._id }), await product('Pharmacy'), await product('HomeService')];
-  const { lat, lng } = shop.location.coordinates;
-  const [near, far, admin, buyer] = [await partner(['Food delivery', 'Medicine delivery', tap.category], { lat: lat + 0.005, lng }), await partner(['Food delivery'], { lat: lat + 0.5, lng }), await person('admin'), await person()];
-  env.assignMinutes = 30;
-  const { body: meal } = await buyer.post('/api/orders', orderBody(line(dish)));
+test('an admin can still give a job to someone', async () => {
+  const [pill, tap] = [await product('Pharmacy'), await product('HomeService')];
+  const [courier, plumber, admin, buyer] = [await partner(['Medicine delivery']), await partner([tap.category]), await person('admin'), await person()];
   const { body: pills } = await buyer.post('/api/orders', orderBody(line(pill)));
   const visitDay = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   const { body: visit } = await buyer.post('/api/bookings/home-service', { service: String(tap._id), scheduledFor: `${visitDay}T06:30:00Z`, address: '4 Carter Road, Bandra' });
-  const open = async (who) => (await who.get('/api/deliveries')).body.open;
-  assert.deepEqual((await open(near)).map((row) => row._id), [meal._id]);
-  assert.ok((await open(near))[0].awayKm < 2);
-  assert.deepEqual(await open(far), [], 'too far away');
-  assert.equal((await near.post(`/api/deliveries/${pills._id}/accept`)).status, 409);
-  assert.deepEqual((await near.get('/api/captain/jobs')).body.open, []);
-
-  assert.equal((await admin.post(`/api/admin/orders/${pills._id}/assign`, { partner: far.id })).status, 409, 'not their kind of work');
-  assert.equal((await near.post(`/api/admin/orders/${pills._id}/assign`, { partner: near.id })).status, 403);
-  assert.equal((await admin.post(`/api/admin/orders/${pills._id}/assign`, { partner: near.id })).status, 204);
-  assert.equal((await admin.post(`/api/admin/bookings/${visit._id}/assign`, { partner: near.id })).status, 204);
-  assert.equal((await near.get('/api/deliveries')).body.mine[0]._id, pills._id);
-  assert.equal((await near.get('/api/captain/jobs')).body.mine[0]._id, visit._id);
-  await Order.collection.updateOne({ _id: (await Order.findById(pills._id))._id }, { $set: { createdAt: new Date(Date.now() - 31 * 60_000) }, $unset: { courier: 1 } });
-  assert.ok((await open(near)).some((row) => row._id === pills._id), 'nobody waits for an admin who is away');
-  env.assignMinutes = 0;
+  assert.equal((await admin.post(`/api/admin/orders/${pills._id}/assign`, { partner: plumber.id })).status, 409, 'not their kind of work');
+  assert.equal((await courier.post(`/api/admin/orders/${pills._id}/assign`, { partner: courier.id })).status, 403);
+  assert.equal((await admin.post(`/api/admin/orders/${pills._id}/assign`, { partner: courier.id })).status, 204);
+  assert.equal((await admin.post(`/api/admin/bookings/${visit._id}/assign`, { partner: plumber.id })).status, 204);
+  assert.equal((await courier.get('/api/deliveries')).body.mine[0]._id, pills._id);
+  assert.equal((await plumber.get('/api/captain/jobs')).body.mine[0]._id, visit._id);
 });
 
 test('a restaurant gets its own sign-in, accepts, packs, and the customer follows it', async () => {

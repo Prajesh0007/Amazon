@@ -15,6 +15,7 @@ const User = require('../models/User');
 const Photo = require('../models/Photo');
 const { notify } = require('../services/notices');
 const { bookingOffer } = require('../services/offers');
+const { assignVisit, cellOf } = require('../services/dispatch');
 
 const atomically = require('../utils/atomically');
 const inTurn = require('../utils/inTurn');
@@ -122,14 +123,6 @@ const chosenWorker = async (id, skill) => {
   return id;
 };
 
-const HEAD_START_MS = 60_000;
-/** Captains on duty close to the pickup, from a place they shared in the last 15 minutes. */
-const captainsNear = async (pickup, me) => {
-  const box = { lat: NEAR_KM / 111, lng: NEAR_KM / 100 };
-  const waiting = await Captain.find({ onDuty: true, user: { $ne: me }, 'place.at': { $gt: new Date(Date.now() - 15 * 60_000) }, 'place.lat': { $gt: pickup.lat - box.lat, $lt: pickup.lat + box.lat }, 'place.lng': { $gt: pickup.lng - box.lng, $lt: pickup.lng + box.lng } }).select('user').limit(50).lean();
-  return waiting.map(({ user }) => user);
-};
-
 const freeNights = (product, nights, session) => StayNight.updateMany({ product, night: { $in: nights }, booked: { $gt: 0 } }, { $inc: { booked: -1 } }, { session });
 
 /** Takes one room for each night, or none at all. Run it in the turn of this place, so nobody else is counting. */
@@ -194,11 +187,10 @@ router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: o
   const { discount, offer } = await bookingOffer(req.valid.body.code, 'Ride', fare, req.user._id, 'rides');
   const totalPrice = fare - discount;
   samePrice(req.valid.body.expectedTotal, totalPrice);
-  const near = later ? [] : await captainsNear(pickup, req.user._id);
   const prefer = await sameCaptain(req.valid.body.again, req.user._id);
   const { booking } = await bookOnce(req, [], async (session) => {
     if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides', session);
-    return { ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), offer, discount, bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer, pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice };
+    return { ...baseBooking(req, product, 'Pending'), cell: cellOf(pickup), offer, discount, bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer, pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice };
   }).catch((error) => {
     // One ride at a time: the unique index lets no second one through.
     if (error.code === 11000 && !error.message.includes('one_use_of_a_code')) throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
@@ -239,9 +231,10 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
   const prefer = (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category));
   const { booking } = await bookOnce(req, [], async (session) => {
     await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits', session);
-    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, at, problem, prefer, offer, discount, totalPrice };
+    return { ...baseBooking(req, product, 'Pending'), cell: cellOf(at), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, at, problem, prefer, offer, discount, totalPrice };
   }).catch((error) => { throw usedCode(error); });
-  res.status(201).json(booking);
+  const worker = await assignVisit(booking._id);
+  res.status(201).json({ ...present((await Booking.findById(booking._id))), ...(worker && { worker: worker.name.split(' ')[0] }) });
 });
 
 /** The problem came back: the same person comes again for nothing, once, while the guarantee lasts. */
@@ -254,16 +247,17 @@ router.post('/:id/redo', writeLimiter, validate({ params: idParam, body: z.objec
   await Booking.updateMany({ redoOf: first._id, status: 'Pending', scheduledFor: { $lt: new Date() } }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
   const worker = await User.exists({ _id: first.captain, role: 'captain', status: 'active' });
   const { user, service, serviceName, image, address, at, skill } = first;
-  const booking = await Booking.create({ user, service, serviceName, image, address, at, skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
+  const booking = await Booking.create({ user, service, serviceName, image, address, at, cell: cellOf(at), skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
     throw error.code === 11000 ? new AppError(409, 'You have already booked the free visit for this job.') : error;
   });
+  await assignVisit(booking._id);
   if (worker) await notify(first.captain, `${serviceName}: the problem came back. Please go again, under the guarantee.`, '/partners/desk');
   res.status(201).json(present(booking));
 });
 
 /** What time alone has changed: a stay whose check-out has passed is finished, and a job nobody took in time was missed. */
 const present = (booking) => {
-  const { near, nearUntil, passedBy, pinMisses, ...result } = booking.toObject ? booking.toObject() : booking;
+  const { cell, passedBy, pinMisses, ...result } = booking.toObject ? booking.toObject() : booking;
   if (result.bookingType === 'Stay' && result.status === 'Confirmed' && result.dates?.checkOut < new Date()) result.status = 'Completed';
   if (result.status === 'Pending' && result.scheduledFor < new Date()) result.status = 'Missed';
   if (result.captain?.name) {
@@ -357,11 +351,12 @@ router.patch('/:id/time', writeLimiter, validate({ params: idParam, body: z.obje
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
   const before = await Booking.findOneAndUpdate(
     { _id: req.valid.params.id, user: req.user._id, bookingType: 'HomeService', status: { $in: ['Pending', 'Confirmed'] } },
-    { $set: { scheduledFor, hours: Booking.hoursOf(scheduledFor), status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } },
+    { $set: { scheduledFor, hours: Booking.hoursOf(scheduledFor), status: 'Pending' }, $unset: { captain: 1, passedBy: 1 }, $push: { statusHistory: { status: 'Pending' } } },
     { returnDocument: 'before' },
   );
   if (!before) throw new AppError(409, 'This visit can no longer be moved.');
-  if (before.captain) await notify(before.captain, `${before.serviceName} was moved to another time and is open again.`, '/partners/desk');
+  if (before.captain) await notify(before.captain, `${before.serviceName} was moved to another time.`, '/partners/desk');
+  await assignVisit(before._id);
   res.json(await Booking.findById(before._id));
 });
 

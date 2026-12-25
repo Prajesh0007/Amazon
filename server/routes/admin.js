@@ -14,6 +14,7 @@ const { SKILLS } = require('./applications');
 const Paper = require('../models/Paper');
 const { checkOneKind, shorten } = require('../services/papers');
 const { profit } = require('../services/profit');
+const { assignWaiting } = require('../services/dispatch');
 const { updateRating } = require('../services/reviews');
 const Business = require('../models/Business');
 const Payout = require('../models/Payout');
@@ -38,6 +39,7 @@ const releaseJobs = async (captain) => {
   await Booking.updateMany({ captain, status: { $in: ['Confirmed', 'Arriving'] } }, { $set: { status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } });
   await Order.updateMany({ courier: captain, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }, { $unset: { courier: 1, driverAt: 1 } }); // The shop or the town finishes these.
   await Booking.updateMany({ helper: captain, helperDone: null }, { $unset: { helper: 1 } });
+  await assignWaiting();
   await Booking.updateMany({ captain, status: 'In-Progress' }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
 };
 
@@ -66,7 +68,7 @@ router.get('/stats', async (req, res) => {
     profit(today),
     Order.aggregate([{ $match: { status: { $in: BUSY } } }, { $group: { _id: { service: { $first: '$orderItems.serviceType' }, status: '$status' }, count: { $sum: 1 } } }]),
     Booking.aggregate([{ $match: { status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } } }, { $group: { _id: { service: '$bookingType', status: '$status' }, count: { $sum: 1 } } }]),
-    Promise.all([Order.countDocuments({ status: { $in: ['Placed', 'Packed'] }, courier: null, 'orderItems.serviceType': { $in: ['Pharmacy', 'Shopping'] } }), Booking.countDocuments({ bookingType: 'HomeService', status: 'Pending', scheduledFor: { $gt: new Date() } })]).then(([a, b]) => a + b),
+    Booking.countDocuments({ bookingType: 'HomeService', status: 'Pending', scheduledFor: { $gt: new Date() } }), // Nobody was free for these.
     Captain.countDocuments({ onDuty: true }),
   ]);
 

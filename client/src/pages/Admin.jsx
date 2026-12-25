@@ -28,7 +28,7 @@ function Overview({ stats, onOrders }) {
     <div className="arrives grid gap-6">
       <Figures items={[{ name: 'Revenue', value: stats.revenue, money: true }, { name: 'Profit', value: stats.profit, money: true, note: `${inr(stats.profitToday)} today` }, { name: 'Orders and bookings', value: stats.orders + stats.bookings }, { name: 'Live now', value: live, note: `${plural(stats.onDuty, 'partner')} on duty` }]} />
       {stats.withoutCost > 0 && <Notice>{plural(stats.withoutCost, 'piece')} sold without a cost price, so the profit counts all of what they sold for. Set the cost under a service, For sale.</Notice>}
-      {stats.unassigned > 0 && <Notice><p>{plural(stats.unassigned, 'job')} waiting for you to choose a partner. After 30 minutes partners can take them themselves.</p><Button small className="mt-2" onClick={onOrders}>See orders</Button></Notice>}
+      {stats.unassigned > 0 && <Notice><p>{plural(stats.unassigned, 'home visit')} without anyone free. You can choose someone, or the next person on duty gets it.</p><Button small className="mt-2" onClick={onOrders}>See orders</Button></Notice>}
       <section className="block-card p-5" aria-labelledby="live-now">
         <h2 id="live-now" className="mb-3 flex items-center gap-3 text-2xl"><span className="live-dot" aria-hidden="true" />Live now</h2>
         <ul className="grid gap-x-8 sm:grid-cols-2">

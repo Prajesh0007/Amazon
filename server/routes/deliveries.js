@@ -12,15 +12,12 @@ const { writeLimiter } = require('../middleware/security');
 const { notify } = require('../services/notices');
 const { roadDistanceKm, DELIVERY_PAY, WELCOME_PAY } = require('../services/pricing');
 const { setStatus } = require('./orders');
-const env = require('../config/env');
+const { deliveryCost, detourKm, edgeOf, hasReached, nearby } = require('../services/dispatch');
 
 /** What someone has to be trusted with to bring each kind of thing. An admin agrees to each. */
 const CARRIES = { Food: 'Food delivery', Grocery: 'Grocery delivery', Pharmacy: 'Medicine delivery', Shopping: 'Shopping delivery' };
 const WELCOME = 'Stay welcome';
 const AT_ONCE = 3;
-/** For these an admin chooses the partner. Food and groceries go to whoever is close and quick. */
-const ASSIGNED = ['Pharmacy', 'Shopping'];
-const NEAR_KM = 8;
 const DAY = 86_400_000;
 
 const router = express.Router();
@@ -38,8 +35,7 @@ const openOrders = (req) => ({
   $and: [
     // An order for later shows up three hours before it is wanted.
     { $or: [{ slot: null }, { slot: { $lt: new Date(Date.now() + 3 * 3_600_000) } }] },
-    // An admin who is away does not keep anyone waiting.
-    { $or: [{ 'orderItems.serviceType': { $nin: ASSIGNED } }, { createdAt: { $lt: new Date(Date.now() - env.assignMinutes * 60_000) } }] },
+    nearby(req.captain.place),
   ],
 });
 
@@ -68,6 +64,7 @@ const preview = (order, shops, place) => {
     area: `${order.shippingAddress.city} ${order.shippingAddress.postalCode}`,
     distanceKm: from?.lat && order.shippingAddress.at?.lat ? roadDistanceKm(from, order.shippingAddress.at) : undefined,
     awayKm: from?.lat && place?.lat ? roadDistanceKm(place, from) : undefined,
+    ...(order.cell && { cell: order.cell, hex: edgeOf(order.cell) }),
     online: order.paymentMethod === 'Online',
     accepted: Boolean(order.acceptedAt),
     pay: DELIVERY_PAY + order.tipPrice,
@@ -102,13 +99,25 @@ router.get('/', async (req, res) => {
   const welcomes = skills.includes(WELCOME);
   const [mine, open, myStays, openStays, doneToday] = await Promise.all([
     Order.find({ courier: req.user._id, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }).sort({ createdAt: 1 }).populate('user', 'name').lean(),
-    onDuty ? Order.find(openOrders(req)).sort({ createdAt: 1 }).limit(30).lean() : [],
+    onDuty ? Order.find(openOrders(req)).sort({ createdAt: 1 }).limit(100).lean().then((rows) => rows.filter((order) => hasReached(order, req.captain.place))) : [],
     Booking.find({ helper: req.user._id, helperDone: null, status: 'Confirmed' }).sort({ 'dates.checkIn': 1 }).populate('user', 'name phone').populate({ path: 'service', select: 'place checkInHour at +directions' }).lean(),
     onDuty && welcomes ? Booking.find(openWelcomes(req)).sort({ 'dates.checkIn': 1 }).limit(20).populate('service', 'place checkInHour').lean() : [],
     Order.find({ courier: req.user._id, deliveredAt: { $gt: new Date(new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10) + 'T00:00:00+05:30') } }).select('courierPay').lean(),
   ]);
   const shops = await shopsOf([...mine, ...open]);
-  res.json({ skills, onDuty, today: { count: doneToday.length, earned: doneToday.reduce((sum, order) => sum + (order.courierPay || 0), 0) }, mine: mine.map((order) => accepted(order, shops)), open: open.map((order) => preview(order, shops, req.captain.place)).filter((order) => !(order.awayKm > NEAR_KM && order.kinds.some((kind) => !ASSIGNED.includes(kind)))).sort((a, b) => (a.awayKm ?? 99) - (b.awayKm ?? 99)), myStays: myStays.map((stay) => welcome(stay, true)), openStays: openStays.map((stay) => welcome(stay)) });
+  const { place, cell } = req.captain;
+  const placeOf = (order) => { const at = shops.get(String(order.orderItems[0].product))?.location?.coordinates; return at?.lat ? at : null; };
+  const doorOf = (order) => (order.shippingAddress.at?.lat ? order.shippingAddress.at : null);
+  // Where the trip already goes: the shops still to collect from, then the doors.
+  const trip = [...mine.filter((order) => order.status !== 'Out for delivery').map(placeOf), ...mine.map(doorOf)].filter(Boolean);
+  const offers = open.map((order) => {
+    const shown = preview(order, shops, place);
+    const shop = placeOf(order);
+    // Carrying something already, only the detour counts.
+    const extraKm = place?.lat && shop && trip.length ? detourKm(place, trip, shop, doorOf(order)) : undefined;
+    return { ...shown, extraKm, cost: deliveryCost({ km: extraKm ?? shown.awayKm, readyAt: order.status === 'Placed' && order.readyAt, createdAt: order.createdAt }) };
+  }).sort((a, b) => a.cost - b.cost).slice(0, 30);
+  res.json({ skills, onDuty, today: { count: doneToday.length, earned: doneToday.reduce((sum, order) => sum + (order.courierPay || 0), 0) }, mine: mine.map((order) => accepted(order, shops)), open: offers, here: place?.lat ? { lat: place.lat, lng: place.lng, cell, hex: cell && edgeOf(cell) } : null, myStays: myStays.map((stay) => welcome(stay, true)), openStays: openStays.map((stay) => welcome(stay)) });
 });
 
 const onDuty = (req, res, next) => next(req.captain.onDuty ? undefined : new AppError(409, 'Go on duty to accept orders.'));
@@ -118,6 +127,8 @@ router.post('/:id/accept', writeLimiter, validate({ params: idParam }), onDuty, 
   let order;
   await inTurn([`courier:${req.user._id}`], async (session) => {
     if ((await Order.countDocuments({ courier: req.user._id, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }).session(session)) >= AT_ONCE) throw new AppError(409, `You are carrying ${AT_ONCE} orders. Bring one of them first.`);
+    const found = await Order.findById(req.valid.params.id).select('cell createdAt').session(session).lean();
+    if (found && !hasReached(found, req.captain.place)) throw new AppError(409, 'This order is offered to partners closer to it first.');
     order = await Order.findOneAndUpdate({ _id: req.valid.params.id, ...openOrders(req) }, { $set: { courier: req.user._id } }, { returnDocument: 'after', session });
     if (!order) throw new AppError(409, 'Someone else took this order, or it was cancelled.');
   });

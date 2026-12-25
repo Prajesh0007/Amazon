@@ -40,8 +40,10 @@ module.exports = {
   mailFrom: process.env.MAIL_FROM || '',
   // Links in emails use this and never the address of the request, which a visitor could fake.
   siteUrl: (process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5173')).replace(/\/$/, ''),
-  // How long an admin has to choose who does a medicine, shopping or home help job, before partners may take it themselves.
-  assignMinutes: Number(process.env.ASSIGN_MINUTES ?? 30),
+  // How often the circle of partners who see a new job grows by two rings of hexagons. With 0 everyone sees it at once.
+  ringSeconds: Number(process.env.RING_SECONDS ?? 60),
+  // Home visits are given to the best professional nearby. Off only in tests about other things.
+  autoAssign: process.env.AUTO_ASSIGN !== 'off',
   // Online payment, through Razorpay. Without both, the site takes cash only.
   razorpayId: process.env.RAZORPAY_KEY_ID || '',
   razorpaySecret: process.env.RAZORPAY_KEY_SECRET || '',

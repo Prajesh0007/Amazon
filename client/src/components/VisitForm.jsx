@@ -30,9 +30,9 @@ export default function VisitForm({ service, again, onDone }) {
   const offer = useBookingOffer('HomeService', again ? 0 : service.price);
   const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price - offer.discount, code: again ? undefined : offer.code, service: service._id, scheduledFor: time.toISOString(), address, at, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
+    const { data } = await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price - offer.discount, code: again ? undefined : offer.code, service: service._id, scheduledFor: time.toISOString(), address, at, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
     request.done();
-    toast.success('Visit booked');
+    toast.success(data.worker ? `${data.worker} will come to you` : 'Visit booked. We are finding someone for you.');
     onDone?.();
     navigate('/orders?tab=bookings');
   });
@@ -48,14 +48,14 @@ export default function VisitForm({ service, again, onDone }) {
       >
         <VisitSlots onChange={setTime} />
         {workers?.length > 0 && (
-          <Field label="Who should come?" hint={worker ? 'We ask them first. After two hours others can take it.' : undefined} error={book.fields.worker}>
-            {(control) => <select {...control} className="input" value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">Choose someone for me</option>{workers.map((person) => <option key={person._id} value={person._id}>{person.name}, {person.numRatings ? `rated ${person.rating.toFixed(1)} by ${person.numRatings}` : 'no ratings yet'}</option>)}</select>}
+          <Field label="Who should come?" hint={worker ? 'If they are busy then, we send the next best person.' : undefined} error={book.fields.worker}>
+            {(control) => <select {...control} className="input" value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">The best person near me</option>{workers.map((person) => <option key={person._id} value={person._id}>{person.name}, {person.numRatings ? `rated ${person.rating.toFixed(1)} by ${person.numRatings}` : 'no ratings yet'}</option>)}</select>}
           </Field>
         )}
         <Field label="Address" error={book.fields.address} hint="Flat, building, street and area">
           {(control) => <textarea {...control} className="input" required minLength={8} maxLength={240} value={address} autoComplete="street-address" onChange={(event) => setAddress(event.target.value)} />}
         </Field>
-        <PinPicker value={at} onChange={setAt} note="Then you can watch them come closer." />
+        <PinPicker value={at} onChange={setAt} note="We send someone close by, and you can watch them come." />
         <Field label="What is wrong? (optional)" hint="Helps them bring the right parts">
           {(control) => <textarea {...control} className="input" maxLength={300} placeholder="The kitchen tap drips all night." value={problem} onChange={(event) => setProblem(event.target.value)} />}
         </Field>

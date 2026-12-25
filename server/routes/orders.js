@@ -8,6 +8,7 @@ const AppError = require('../utils/AppError');
 const atomically = require('../utils/atomically');
 const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
+const Business = require('../models/Business');
 const User = require('../models/User');
 const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, roadDistanceKm, stockOf, taxRate, withTax, MAX_TIP } = require('../services/pricing');
 const { hasHad } = require('../services/reviews');
@@ -17,6 +18,7 @@ const PointsEntry = require('../models/PointsEntry');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
 const pay = require('../services/payments');
+const { cellOf } = require('../services/dispatch');
 const { listSlots, slotIsFree } = require('../services/slots');
 const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const checkPin = require('../utils/checkPin');
@@ -167,6 +169,7 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity, paid
     throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
   }
   if (onlyCheck) return { lines, totals };
+  const shop = lines[0].business && (await Business.findById(lines[0].business).select('location').lean());
   let order;
   try {
     // All of this happens, or none of it. A crash half way cannot lose stock or points.
@@ -186,6 +189,7 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity, paid
       [order] = await Order.create([{
         user,
         orderItems: lines,
+        cell: cellOf(shop?.location?.coordinates),
         shippingAddress,
         phone: body.phone,
         pin: String(crypto.randomInt(10_000)).padStart(4, '0'),
@@ -296,7 +300,7 @@ router.post('/:id/accept', writeLimiter, validate({ params: idParam, body: z.obj
   const order = await Order.findById(req.valid.params.id).lean();
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
   const eta = order.slot ? order.eta : new Date(Date.now() + (req.valid.body.minutes + (await roadMinutes(order))) * 60_000);
-  const updated = await Order.findOneAndUpdate({ _id: order._id, status: 'Placed', acceptedAt: null }, { $set: { acceptedAt: new Date(), eta } }, { returnDocument: 'after' }).select('-idempotencyKey');
+  const updated = await Order.findOneAndUpdate({ _id: order._id, status: 'Placed', acceptedAt: null }, { $set: { acceptedAt: new Date(), readyAt: new Date(Date.now() + req.valid.body.minutes * 60_000), eta } }, { returnDocument: 'after' }).select('-idempotencyKey');
   if (!updated) throw new AppError(409, 'This order was already accepted, or it was cancelled.');
   await notify(order.user, `Your order with ${order.orderItems[0].name} was accepted and is being prepared.`, `/orders/${order._id}`);
   res.json(forEyes(updated, req.user));

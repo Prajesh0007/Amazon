@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const base = new URL(process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27099/?directConnection=true');
 const dbName = `test_${path.basename(process.argv[1] || 'x').replace(/\W/g, '_')}_${process.pid}`;
 process.env.NODE_ENV = 'test';
-process.env.ASSIGN_MINUTES = '0'; // Partners see every job at once, except in the tests about assigning.
+Object.assign(process.env, { RING_SECONDS: '0', AUTO_ASSIGN: 'off' }); // Everyone sees every job at once, except in dispatch.test.js.
 base.pathname = dbName;
 process.env.MONGODB_URI = base.href; // The name that comes first, so tests never reach a real database set in .env.
 process.env.JWT_SECRET = crypto.randomBytes(48).toString('hex');

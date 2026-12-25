@@ -5,6 +5,7 @@ import api, { messageFrom } from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import { Arrival, Delivery } from '../components/Deliveries';
 import JobTicket from '../components/JobTicket';
+import LiveOrdersMap from '../components/LiveOrdersMap';
 import RideMap from '../components/RideMap';
 import ShareWhere from '../components/ShareWhere';
 import { Button, Empty, Field, Loading, Notice, Status } from '../components/ui';
@@ -12,7 +13,7 @@ import { dayAndTime, inr, plural } from '../lib/format';
 import Statement from '../components/Statement';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import { SERVICES } from '../lib/services';
-import { CARRIES } from '../lib/skills';
+import { CARRIES, isTrade } from '../lib/skills';
 import Scene from '../three/Scene';
 
 const NEXT = { Ride: { Confirmed: 'I am on my way', Arriving: 'Passenger picked up', 'In-Progress': 'Trip finished' }, HomeService: { Confirmed: 'I am on my way', Arriving: 'Start the work', 'In-Progress': 'Work finished' } };
@@ -74,27 +75,24 @@ function CurrentJob({ job, onChange }) {
   );
 }
 
-/** Shares where they wait, so rides close by come to them first. Off until they ask, and off again when they leave the page. */
+/** Shares where they are while on duty, so that work close by comes to them first. */
 function useWaitingPlace(onDuty, onSent) {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(true); // Orders are matched by place, so it starts with the duty.
   const [problem, setProblem] = useState(null);
-  const active = on && onDuty;
+  const active = on && onDuty && Boolean(navigator.geolocation);
   useEffect(() => {
     if (!active) return undefined;
     const send = () => navigator.geolocation.getCurrentPosition(
-      ({ coords }) => api.put('/captain/place', { place: { lat: coords.latitude, lng: coords.longitude } }).then(onSent).catch(() => {}),
+      ({ coords }) => api.put('/captain/place', { place: { lat: coords.latitude, lng: coords.longitude } }).then(() => { setProblem(null); onSent(); }).catch(() => {}),
       () => setProblem('Your phone did not share its location. Check its settings.'),
       { timeout: 10_000 },
     );
     send();
-    const timer = setInterval(send, 5 * 60_000);
-    return () => {
-      clearInterval(timer);
-      api.put('/captain/place', { place: null }).catch(() => {});
-    };
+    const timer = setInterval(send, 60_000);
+    return () => clearInterval(timer); // Going off duty makes the server forget it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
-  return { on, problem: active ? problem : null, toggle: () => { setProblem(null); setOn(!on); } };
+  return { on, problem: active ? problem : null, toggle: () => { setProblem(null); setOn(!on); if (on) api.put('/captain/place', { place: null }).then(onSent).catch(() => {}); } };
 }
 
 const DRIVES = { Ride: 'Taxi', HomeService: 'Van', ...Object.fromEntries(CARRIES.map(([service, , vehicle]) => [service, vehicle])) };
@@ -102,14 +100,16 @@ const DRIVES = { Ride: 'Taxi', HomeService: 'Van', ...Object.fromEntries(CARRIES
 /** Everything live that this person may take, from every service, as one kind of ticket. */
 const ticketsFrom = (jobs, drops) => [
   ...jobs.open.map((job) => ({
+    cost: job.awayKm === undefined ? 60 : job.awayKm * 3, cell: job.cell, hex: job.hex, at: job.at,
     key: job._id, service: job.bookingType, title: job.serviceName, path: `/captain/jobs/${job._id}/accept`, pay: job.payout, note: job.askedForYou && 'They asked for you',
     from: job.bookingType === 'Ride' ? job.from : job.area, to: job.bookingType === 'Ride' && !job.rentHours && job.to,
     facts: [job.scheduledFor && dayAndTime(job.scheduledFor), job.rentHours ? `for ${plural(job.rentHours, 'hour')}` : job.distanceKm && `${job.distanceKm} km`, job.stops?.length > 0 && `stops at ${job.stops.join(' and ')}`, job.awayKm !== undefined && `${job.awayKm} km from you`],
   })),
   ...drops.open.map((order) => ({
+    cost: order.cost, cell: order.cell, hex: order.hex, at: order.from.lat && order.from,
     key: order._id, service: order.kinds[0], title: `${order.from.name}`, path: `/deliveries/${order._id}/accept`, pay: order.pay, note: order.status === 'Packed' ? 'Ready to collect' : order.accepted ? 'Being packed' : 'Not accepted by the shop yet',
     from: order.from.address || order.from.name, to: order.area,
-    facts: [plural(order.count, 'item'), order.awayKm !== undefined && `${order.awayKm} km from you`, order.distanceKm && `${order.distanceKm} km`, order.tip > 0 && `${inr(order.tip)} tip`, order.online ? 'paid online' : `collect ${inr(order.collect)}`, order.slot && `wanted ${dayAndTime(order.slot)}`],
+    facts: [plural(order.count, 'item'), order.extraKm !== undefined ? (order.extraKm < 0.5 ? 'on your way' : `${order.extraKm} km more on this trip`) : order.awayKm !== undefined && `${order.awayKm} km from you`, order.distanceKm && `${order.distanceKm} km`, order.tip > 0 && `${inr(order.tip)} tip`, order.online ? 'paid online' : `collect ${inr(order.collect)}`, order.slot && `wanted ${dayAndTime(order.slot)}`],
   })),
   ...drops.openStays.map((stay) => ({ key: stay._id, service: 'Stay', title: `Meet guests at ${stay.name}`, path: `/deliveries/stays/${stay._id}/accept`, pay: stay.pay, from: stay.place, facts: [dayAndTime(stay.checkIn).split(',')[0], plural(stay.guests, 'guest')] })),
 ];
@@ -126,8 +126,8 @@ export default function CaptainDashboard() {
   const live = () => { jobs.reload(); drops.reload(); };
   const refresh = () => { summary.reload(); live(); };
   useInterval(live, onDuty ? 5000 : null);
-  const waiting = useWaitingPlace(onDuty, jobs.reload);
-  const tickets = jobs.data && drops.data ? ticketsFrom(jobs.data, drops.data) : null;
+  const waiting = useWaitingPlace(onDuty, live);
+  const tickets = jobs.data && drops.data ? ticketsFrom(jobs.data, drops.data).sort((a, b) => (a.cost ?? 60) - (b.cost ?? 60)) : null;
 
   // Something new says so, for a phone lying on the counter.
   const known = useRef(null);
@@ -164,6 +164,7 @@ export default function CaptainDashboard() {
   const does = SERVICES.filter(({ id }) => (id === 'Ride' ? skills.includes('Ride') : id === 'HomeService' ? skills.some((skill) => !/^Ride$|delivery|Stay/.test(skill)) : skills.includes(CARRIES.find(([service]) => service === id)[1])));
   const service = only || does[0]?.id || 'Ride';
   const shown = tickets.filter((ticket) => !only || ticket.service === only);
+  const trade = skills.some(isTrade); // Home help is given its visits. Everyone else picks from what is near.
   const busyNow = jobs.data.mine.length + orders.length + myStays.length;
 
   return (
@@ -172,7 +173,7 @@ export default function CaptainDashboard() {
         <div className="wrap grid items-center gap-x-8 md:grid-cols-[1fr_1.15fr]">
           <div className="relative z-10 grid justify-items-start gap-4 pt-10 md:py-14">
             <h1 className="text-[2.7rem] leading-[1.02] sm:text-6xl">{onDuty ? 'You are on duty' : 'Ready when you are'}</h1>
-            <p className="max-w-[40ch] text-lg" role="status">{onDuty ? (tickets.length ? `${plural(tickets.length, 'live order')} to choose from. Hold one to take it.` : 'Keep this page open. New orders appear here by themselves.') : 'Go on duty to see live orders and pick the ones you want.'}</p>
+            <p className="max-w-[40ch] text-lg" role="status">{trade ? (onDuty ? 'Visits near you are given to you by themselves. Keep this page open.' : 'Go on duty and visits near you are given to you.') : onDuty ? (tickets.length ? `${plural(tickets.length, 'live order')} to choose from. Hold one to take it.` : 'Keep this page open. New orders appear here by themselves.') : 'Go on duty to see live orders and pick the ones you want.'}</p>
             <button type="button" role="switch" aria-checked={Boolean(onDuty)} disabled={duty.busy} onClick={duty.run} className="duty"><span className="duty-knob" aria-hidden="true" /><span>{onDuty ? 'On duty' : 'Off duty'}</span></button>
             {duty.error && <Notice tone="error">{duty.error}</Notice>}
           </div>
@@ -195,17 +196,18 @@ export default function CaptainDashboard() {
         )}
 
         <section aria-labelledby="live">
-          <h2 id="live" className="mb-3 flex items-center gap-3 text-3xl">{onDuty && <span className="live-dot" aria-hidden="true" />}Live orders</h2>
+          <h2 id="live" className="mb-3 flex items-center gap-3 text-3xl">{onDuty && <span className="live-dot" aria-hidden="true" />}{trade ? 'Visits nobody has yet' : 'Live orders near you'}</h2>
           {does.length > 1 && (
             <div className="scroll-row mb-5" role="group" aria-label="Kind of work">
               <button type="button" className="chip !min-h-12" aria-pressed={!only} onClick={() => setOnly('')}>All {tickets.length > 0 && <span className="tabular-nums">{tickets.length}</span>}</button>
               {does.map(({ id, name, icon: Icon }) => { const count = tickets.filter((ticket) => ticket.service === id).length; return <button key={id} type="button" data-hue={id} className="chip !min-h-12" aria-pressed={only === id} onClick={() => setOnly(only === id ? '' : id)}><Icon size={19} aria-hidden="true" />{name}{count > 0 && <span className="tabular-nums">{count}</span>}</button>; })}
             </div>
           )}
-          {onDuty && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
+          {onDuty && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> {trade ? 'Use my location to get visits close by' : 'Use my location to see orders close by first'}</label>}
           {waiting.problem && <Notice tone="error" className="mb-4">{waiting.problem}</Notice>}
           {!onDuty && <Empty title="Off duty">Press the switch above to start.</Empty>}
-          {onDuty && shown.length === 0 && <Empty title="Nothing to take right now">It looks again every 5 seconds.</Empty>}
+          {onDuty && !trade && <LiveOrdersMap here={drops.data.here} tickets={shown} />}
+          {onDuty && shown.length === 0 && <Empty title="Nothing to take right now">{trade ? 'You will get a notice when a visit is given to you.' : 'It looks again every 5 seconds.'}</Empty>}
           <ul className="tickets">{shown.map(({ key, path, ...ticket }) => <JobTicket key={key} {...ticket} busy={taking === key} disabled={Boolean(taking)} onAccept={() => accept({ key, path })} />)}</ul>
         </section>
 

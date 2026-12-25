@@ -39,6 +39,8 @@ const orderSchema = new mongoose.Schema({
   courierPay: { type: Number }, // What they earned, tip included.
   courierCash: { type: Number }, // What they took at the door for the town.
   driverAt: { lat: Number, lng: Number, at: Date }, // Where whoever brings it is, while they share it.
+  cell: { type: String }, // The H3 hexagon of the shop it is collected from.
+  readyAt: { type: Date }, // When the kitchen says it is packed.
   acceptedAt: { type: Date }, // When the restaurant or shop said yes.
 
   phone: { type: String }, // Ten digits, for whoever brings it.
@@ -80,6 +82,7 @@ orderSchema.index({ user: 1, offer: 1 }, { unique: true, partialFilterExpression
 orderSchema.index({ phone: 1, offer: 1 }, { unique: true, partialFilterExpression: { offer: { $type: 'string' }, phone: { $type: 'string' } } });
 orderSchema.index({ slot: 1 }, { sparse: true });
 orderSchema.index({ status: 1, createdAt: -1 });
+orderSchema.index({ status: 1, cell: 1 });
 orderSchema.index({ courier: 1, status: 1 }, { sparse: true });
 orderSchema.index({ 'orderItems.seller': 1, createdAt: -1 });
 

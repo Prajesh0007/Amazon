@@ -166,7 +166,8 @@ test('a host sets how late a stay can be cancelled, and keeps nights free', asyn
   assert.equal((await book(10, 11)).status, 201);
 });
 
-test('captains close by see a ride a minute before the others', async () => {
+test('captains close by see a ride before the others', async () => {
+  const env = require('../config/env');
   const [near, far, a, b] = [await person('captain'), await person('captain'), await person(), await person()];
   for (const c of [near, far]) await c.put('/api/captain/duty', { onDuty: true });
   const trip = { service: String((await product('Ride'))._id), pickup: { address: 'Bandra station', lat: 19.0544, lng: 72.8406 }, drop: { address: 'Airport, Terminal 2', lat: 19.0974, lng: 72.8745 } };
@@ -174,15 +175,16 @@ test('captains close by see a ride a minute before the others', async () => {
   const plain = (await a.post('/api/bookings/ride', trip)).body;
   assert.ok(await sees(far, plain._id), 'nobody shares a place, so everyone sees it at once');
 
+  env.ringSeconds = 60;
   await near.put('/api/captain/place', { place: { lat: 19.06, lng: 72.842 } });
   await far.put('/api/captain/place', { place: { lat: 19.2, lng: 72.97 } });
   const { body: ride } = await b.post('/api/bookings/ride', trip);
-  assert.equal('near' in ride, false, 'the passenger is not told who is around');
   assert.ok((await sees(near, ride._id)).awayKm < 2);
   assert.equal(await sees(far, ride._id), undefined);
   assert.equal((await far.post(`/api/captain/jobs/${ride._id}/accept`)).status, 409);
-  await Booking.updateOne({ _id: ride._id }, { nearUntil: new Date(Date.now() - 1000) });
+  await Booking.collection.updateOne({ _id: new Booking({ _id: ride._id })._id }, { $set: { createdAt: new Date(Date.now() - 10 * 60_000) } });
   assert.ok(await sees(far, ride._id));
+  env.ringSeconds = 0;
 });
 
 test('a customer chooses who comes, by rating', async () => {

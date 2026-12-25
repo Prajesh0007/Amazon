@@ -30,8 +30,7 @@ const bookingSchema = new mongoose.Schema({
   helperPay: { type: Number },
   cancelBy: { type: Date }, // The last moment a stay can be cancelled, as it was when booked.
   later: { type: Boolean, default: false },
-  near: { type: [mongoose.Schema.Types.ObjectId], default: undefined }, // Captains close by, who see a ride first.
-  nearUntil: { type: Date },
+  cell: { type: String }, // The H3 hexagon of the pickup, or of the door of a home visit.
   pinMisses: { type: Number, default: 0 },
   skill: { type: String }, // What a home visit needs its worker to know.
   photos: { type: [String], default: undefined }, // Of the problem.
@@ -62,6 +61,7 @@ const bookingSchema = new mongoose.Schema({
 
 bookingSchema.index({ user: 1, createdAt: -1 });
 bookingSchema.index({ status: 1, bookingType: 1, createdAt: 1 });
+bookingSchema.index({ status: 1, cell: 1 });
 bookingSchema.index({ captain: 1, status: 1, createdAt: -1 });
 // One ride at a time per passenger and per captain, even if two requests arrive together. Rides for later do not count.
 bookingSchema.index({ user: 1 }, { name: 'one_ride_now', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] } } });
