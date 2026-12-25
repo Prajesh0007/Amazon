@@ -64,8 +64,8 @@ The bell shows what changed with your orders, bookings and questions.
 
 - **Website:** React 19, Vite, Tailwind CSS 4, Zustand, Framer Motion, Leaflet, and components adapted from React Bits.
 - **3D:** three.js with React Three Fiber, in `client/src/three`. Buildings, yachts and signs are made in
-  code. The city on the home page also uses photographed surfaces, two skies and a car, 7.5 MB in `client/public/city`:
-  tower fronts from [ambientCG](https://ambientcg.com) (CC0), ground and skies from [Poly Haven](https://polyhaven.com) (CC0), and
+  code. The city on the home page also uses photographed surfaces, a daytime sky and a car, under 6 MB in `client/public/city`:
+  tower fronts from [ambientCG](https://ambientcg.com) (CC0), ground and sky from [Poly Haven](https://polyhaven.com) (CC0), and
   [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) by Eric Chadwick, © 2024 Darmstadt
   Graphics Group GmbH (CC BY 4.0), simplified, repainted and without its logos. The footer credits it. The 3D code loads separately, pauses off screen, and holds still for
   people who ask for less motion. Shop names on the buildings are invented.

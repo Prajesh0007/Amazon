@@ -14,7 +14,8 @@ import { planter } from './outlets';
 import { palmCrown } from './palms';
 import { Walker } from './people';
 import { oval, rounded, slab, wall } from './shapes';
-import { PLACES, TOWERS } from './skyline';
+import { Motorists, motorway, onRoad, roadLamps } from './highway';
+import { FILLERS, PLACES, TOWERS, filled } from './skyline';
 import { Sky } from './sky';
 import { crown, lampPost } from './street';
 
@@ -31,11 +32,11 @@ export const doorOf = (id) => {
   const [side, up, away, aim] = { Shopping: [0, 1.6, 8.1, 1.9], Stay: [8.4, 2.6, 9, 4.6], Pharmacy: [0.4, 1.4, 6.3, 1.35], Food: [0, 1.5, 8.2, 1.1] }[id] || [0.8, 1.35, 8.3, 1.15];
   return [[x + side, up, z + away], [x, aim, z]];
 };
-export const LIMITS = { x: 36, north: -40, south: 38 };
+export const LIMITS = { x: 52, north: -62, south: 40 };
 
 const solids = [
   ...Object.entries(HOMES).map(([id, [x, z]]) => [x, z, LANDMARKS[id].reach[0] / 2, LANDMARKS[id].reach[1] / 2, LANDMARKS[id].tall - 0.6]),
-  ...PLACES.map(([, x, z, , k = 1]) => [x, z, 2.6 * k, 2.6 * k, 24 * k]),
+  ...PLACES.map(([, x, z, , k = 1]) => [x, z, 2.4 * k, 2.4 * k, 18 * k]),
 ];
 /** How high the camera has to be to clear whatever stands at this spot. */
 export const heightAt = (x, z) => solids.reduce((top, [cx, cz, w, d, h]) => (Math.abs(x - cx) < w + 0.4 && Math.abs(z - cz) < d + 0.4 ? Math.max(top, h + 0.4) : top), z > QUAY ? -0.25 : 0.34);
@@ -127,7 +128,7 @@ const planted = () => once('planted', () => {
   LAWNS.forEach(([x, z, w, d]) => { for (let i = 0; i < w * d * 0.22; i += 1) tree(x + (random() - 0.5) * (w - 1.1), z + (random() - 0.5) * (d - 1.1), 1.75); });
   for (let i = 0; i < 150; i += 1) {
     const [x, z] = [(random() - 0.5) * 120, -23.5 - random() * 34];
-    if (!PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < 4.2 * k)) tree(x, z, 1.8);
+    if (!onRoad(x, z, 0.8) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))) tree(x, z, 1.6);
   }
   PLOTS.forEach(([x0, x1, z0, z1]) => {
     for (let x = x0 + 1.8; x < x1 - 1; x += 4.2) {
@@ -143,12 +144,15 @@ const LAWNS = [[-9.9, -13, 2.4, 9.6], [9.9, -13, 2.4, 9.6], [15.2, -12.6, 2.2, 1
 
 function ground(b) {
   b.box('road', [56.4, 0.06, 31.6], [0, -0.09, -5.7], '#ffffff');
-  b.box('paving', [260, 0.06, 90], [0, -0.1, -66.4], '#b9ad97');
+  b.box('paving', [460, 0.06, 240], [0, -0.1, -141.4], '#b3a78f');
   [-1, 1].forEach((side) => {
-    b.box('paving', [70, 0.06, 30], [side * 63.1, -0.1, -6.4], '#b9ad97');
-    slab(b, 'lawn', rounded(24, 20, 3), -0.07, 0.05, '#ffffff', { at: [side * 42, 0, -6] });
+    b.box('paving', [200, 0.06, 32], [side * 128.1, -0.1, -5.7], '#b3a78f');
+    slab(b, 'lawn', rounded(13, 17, 3), -0.07, 0.05, '#ffffff', { at: [side * 35.5, 0, -1.5] });
   });
-  for (let i = 0; i < 26; i += 1) slab(b, 'lawn', rounded(7 + b.random() * 9, 5 + b.random() * 6, 1.6), -0.07, 0.045 + i * 0.0002, '#ffffff', { at: [(b.random() - 0.5) * 120, 0, -26 - b.random() * 36] });
+  for (let i = 0; i < 26; i += 1) slab(b, 'lawn', rounded(7 + b.random() * 9, 5 + b.random() * 6, 1.6), -0.07, 0.045 + i * 0.0002, '#ffffff', { at: [(b.random() - 0.5) * 130, 0, -36 - b.random() * 40] });
+  // The lake round the foot of the needle.
+  slab(b, 'travertine', LAKE.map(([x, z]) => [x * 1.05, z * 1.07]), -0.07, 0.11, '#ffffff', { at: [4, 0, -56] });
+  slab(b, 'pool', LAKE, 0.035, 0.012, '#1f8aa0', { at: [4, 0, -56] });
   PLOTS.forEach(([x0, x1, z0, z1]) => {
     const plan = rounded(x1 - x0, z1 - z0, 0.9, 7);
     slab(b, 'travertine', plan, -0.07, 0.066, '#efeae0', { at: [(x0 + x1) / 2, 0, (z0 + z1) / 2] });
@@ -174,6 +178,8 @@ function ground(b) {
   [-9, 0, 9, -19.8, 19.8].forEach((x) => { for (let i = 0; i < 7; i += 1) paint(0.62, 0.13, x, 8.2 + i * 0.27); });
   carPark(b);
 }
+
+const LAKE = Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * Math.PI * 2; const r = 9 + 2.2 * Math.sin(a * 3 + 1) + 1.4 * Math.cos(a * 2); return [Math.cos(a) * r * 1.45, Math.sin(a) * r * 0.62]; });
 
 /** Bays in front of the supermarket and the workshop's yard. */
 function carPark(b) {
@@ -257,6 +263,8 @@ function shadeTree(b) {
 const glow = (color, strength) => once(`glow:${color}${strength}`, () => new MeshBasicMaterial({ color, map: softSpot(), transparent: true, opacity: strength, blending: AdditiveBlending, depthWrite: false }));
 const lying = (w, d) => once(`lying:${w},${d}`, () => new PlaneGeometry(w, d).rotateX(-Math.PI / 2));
 const pools = () => once('pools', () => planted().lamps.map(([x, z, turn]) => [x, z + (turn ? -0.36 : 0.36), 0, 1, 0.02]));
+/** Seen from afar, the lamps of the old town are only warm smudges between the houses. */
+const smudges = () => once('smudges', () => ['h1', 'h2', 'h3'].flatMap((kind) => filled()[kind].filter((_, i) => i % 2 === 0).map(([x, z]) => [x + 1.4, z + 1.3, 0, 1, 0.03])));
 
 /* ---------- Who and what is moving ---------- */
 
@@ -300,10 +308,15 @@ export function Town({ onOpen, large, night }) {
       <Many id="pier" make={pier} spots={[[-9, QUAY], [6, QUAY], [19, QUAY]]} />
       <Yachts />
       {Object.keys(TOWERS).map((kind) => <Many key={kind} id={`tower-${kind}`} make={TOWERS[kind]} spots={PLACES.filter(([name]) => name === kind).map(([, ...place]) => place)} shadow={false} />)}
+      {Object.keys(FILLERS).map((kind) => <Many key={kind} id={`filler-${kind}`} make={FILLERS[kind]} spots={filled()[kind]} shadow={false} />)}
+      <Model id="motorway" make={motorway} />
+      <Motorists night={night} />
+      <Many id="lamp-post" make={lampPost} spots={roadLamps()} shadow={false} />
       <Many id="date-palm" make={datePalm} spots={palms} />
       <Many id="shade-tree" make={shadeTree} spots={trees} />
       <Many id="lamp-post" make={lampPost} spots={lamps} />
       {night && <Copies geometry={lying(3.6, 3.2)} material={glow('#ffb870', 0.42)} spots={pools()} receive={false} />}
+      {night && <Copies geometry={lying(6.5, 6.5)} material={glow('#ff9440', 0.3)} spots={smudges()} receive={false} />}
       {SERVICES.map((service) => <Home key={service.id} service={service} onOpen={onOpen} large={large} night={night} />)}
       <Cars parts={car} moving={MOVING} parked={PARKED} night={night} />
       {PEOPLE.slice(0, large ? 5 : undefined).map(([look, x, z, reach, start]) => <Near within={24} key={`${x},${z}`} position={[x, 0, z]}><Walker look={look} z={0} reach={reach} start={start} /></Near>)}

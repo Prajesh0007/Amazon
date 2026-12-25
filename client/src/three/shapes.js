@@ -7,11 +7,15 @@ export const rounded = (w, d, r, n = 7) => [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], 
   const a = ((q + i / (n - 1)) * Math.PI) / 2;
   return [sx * (w / 2 - r) + Math.cos(a) * r, sz * (d / 2 - r) + Math.sin(a) * r];
 }));
-/** Three wings round a core, like the tallest tower in the world. */
-export const wings = (size, n = 90) => Array.from({ length: n }, (_, i) => {
+/** Three wings round a core, like the tallest tower in the world. Each wing has a reach of its own. */
+export const wings = (reach, core, half, n = 108) => Array.from({ length: n }, (_, i) => {
   const a = (i / n) * Math.PI * 2;
-  const reach = size * (0.36 + 0.64 * Math.max(0, Math.cos(a * 3)) ** 0.55 * 0.62);
-  return [Math.cos(a) * reach, Math.sin(a) * reach];
+  const far = reach.reduce((most, long, w) => {
+    const off = a - (w * Math.PI * 2) / 3;
+    const [ahead, aside] = [Math.cos(off), Math.abs(Math.sin(off))];
+    return ahead > 0 ? Math.max(most, Math.min(long, half / Math.max(aside, 1e-3))) : most;
+  }, core);
+  return [Math.cos(a) * far, Math.sin(a) * far];
 });
 /** A slab bent like a sail: the front swells towards the sea. */
 export const sail = (w, d, swell, n = 22) => [

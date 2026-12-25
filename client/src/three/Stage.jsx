@@ -43,8 +43,8 @@ function Rig({ from, look, span, sway, drift = 0, orbit = 0 }) {
   return null;
 }
 
-const START = { target: [0, 5.2, -6], eye: [11, 9, 43] };
-const PHONE = { target: [0, 6, -6], eye: [5, 13, 55] };
+const START = { target: [1, 10.5, -14], eye: [9, 16.5, 47] };
+const PHONE = { target: [2, 11, -14], eye: [5, 19, 62] };
 const KEYS = { ArrowUp: 'north', w: 'north', ArrowDown: 'south', s: 'south', ArrowLeft: 'west', a: 'west', ArrowRight: 'east', d: 'east', q: 'left', e: 'right', '+': 'in', '=': 'in', '-': 'out' };
 
 /**
@@ -62,7 +62,7 @@ function CityRig({ going, small }) {
     camera.layers.enable(1);
     const map = new MapControls(camera, gl.domElement);
     map.target.set(...target);
-    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 58, minPolarAngle: 0.12, maxPolarAngle: 1.52, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
+    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 85, minPolarAngle: 0.12, maxPolarAngle: 1.52, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
     controls.current = map;
     set({ controls: map });
     const stopIntro = () => { state.current.intro = 1; };
@@ -127,7 +127,7 @@ function CityRig({ going, small }) {
     if (zoom) eye.sub(map.target).multiplyScalar(MathUtils.clamp((away * (1 + zoom * dt * 1.3)), map.minDistance, map.maxDistance) / away).add(map.target);
     // Inside the city, and never through a wall or a roof.
     const kept = map.target.clone();
-    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 9), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
+    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 14), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
     eye.add(kept.clone().sub(map.target));
     map.target.copy(kept);
     map.update();
@@ -165,7 +165,7 @@ function Sun({ night, size, detail, follow }) {
     <directionalLight
       ref={light}
       position={[dx, dy, dz]}
-      intensity={night ? (follow ? 0.7 : 1.1) : follow ? 4.6 : 3.1}
+      intensity={night ? (follow ? 0.45 : 1.1) : follow ? 4.6 : 3.1}
       color={night ? '#8fb0ea' : follow ? '#ffe9cc' : '#ffeed6'}
       castShadow
       shadow-mapSize={[detail, detail]}
@@ -194,7 +194,7 @@ function Weather({ night, size, detail, close }) {
         if (gone) return;
         sky.mapping = EquirectangularReflectionMapping;
         scene.environment = sky;
-        scene.environmentIntensity = night ? 0.75 : 0.17;
+        scene.environmentIntensity = night ? 0.48 : 0.17;
       }, () => {});
       return () => { gone = true; };
     }
@@ -211,7 +211,7 @@ function Weather({ night, size, detail, close }) {
   return (
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
-      {!close && <hemisphereLight args={night ? ['#3a5078', '#4a3826', 0.9] : ['#cfe3f5', '#c9b391', 0.75]} />}
+      {!close && <hemisphereLight args={night ? ['#4a6aa8', '#94603c', 1.35] : ['#cfe3f5', '#c9b391', 0.75]} />}
       <Sun night={night} size={size} detail={detail} follow={!close} />
     </>
   );
@@ -288,7 +288,7 @@ const onScroll = (changed) => {
 };
 const useCovered = (pinned) => useSyncExternalStore(onScroll, () => pinned && window.scrollY > window.innerHeight * 0.95);
 
-const HAZE = { day: '#c9d6dd', night: '#1c2740' };
+const HAZE = { day: '#d3dce0', night: '#6a6488' };
 
 export default function Stage({ scene, id, night }) {
   const box = useRef(null);
@@ -320,7 +320,7 @@ export default function Stage({ scene, id, night }) {
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', toneMappingExposure: 0.95 }}
         style={{ touchAction: town ? 'none' : 'pan-y' }}
       >
-        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 42, 190]} />}
+        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 60, 250]} />}
         <Night.Provider value={night}>
           <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
           <Suspense fallback={null}>

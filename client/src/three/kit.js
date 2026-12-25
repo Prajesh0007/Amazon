@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, MeshPhysicalMaterial, MeshStand
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { addMaterials, once, ripples } from './materials';
 import { frondMaterial } from './palms';
+import { dusk } from './sky';
 
 /*
  * What the city is made of: photographed surfaces, skies and one car. Everything is on this site's own
@@ -48,7 +49,7 @@ async function carParts() {
 }
 
 /** The sky that lights everything and shows in every window. Only the one in use is fetched. */
-export const skyFor = (night) => once(`hdr:${night}`, () => new HDRLoader().loadAsync(`/city/${night ? 'night' : 'day'}.hdr`));
+export const skyFor = (night) => once(`hdr:${night}`, async () => (night ? dusk() : new HDRLoader().loadAsync('/city/day.hdr')));
 
 export const cityKit = () => once('kit', async () => {
   const sets = [...TOWERS, ...Object.keys(GROUNDS)];
@@ -58,8 +59,8 @@ export const cityKit = () => once('kit', async () => {
   const tower = (name, options) => () => new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], metalnessMap: get[`${name}-r`], metalness: 1, emissive: new Color('#ffffff'), emissiveMap: get[`${name}-e`], emissiveIntensity: 0, ...options });
   const ground = (name, options) => () => uneven(new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], ...options }), name === 'lawn' ? 0.35 : 1);
   addMaterials({
-    'tower-blue': tower('tower-blue', { roughness: 0.32, envMapIntensity: 3.4 }),
-    'tower-band': tower('tower-band', { roughness: 0.5, envMapIntensity: 3 }),
+    'tower-blue': tower('tower-blue', { roughness: 0.3, envMapIntensity: 6.5 }),
+    'tower-band': tower('tower-band', { roughness: 0.45, envMapIntensity: 5 }),
     'tower-warm': tower('tower-warm', { metalness: 0, roughness: 0.7 }),
     'tower-pale': tower('tower-pale', { metalness: 0, roughness: 0.7 }),
     road: ground('road'),
@@ -72,6 +73,6 @@ export const cityKit = () => once('kit', async () => {
     pearl: () => new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.08, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
     clear: () => new MeshStandardMaterial({ vertexColors: true, color: '#e4f3f6', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.24, depthWrite: false, envMapIntensity: 3 }),
     pool: () => new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0, normalMap: ripples(), normalScale: { x: 0.16, y: 0.16 }, clearcoat: 1, envMapIntensity: 2, emissive: new Color('#1fb6c4'), emissiveIntensity: 0 }),
-  }, { ...GROUNDS, pool: [1.6, 1.6] }, { 'tower-blue': [0, 1.5], 'tower-band': [0, 1.5], 'tower-warm': [0, 2.4], 'tower-pale': [0, 2.2], pool: [0.04, 0.55] });
+  }, { ...GROUNDS, pool: [1.6, 1.6] }, { 'tower-blue': [0, 4.2], 'tower-band': [0, 3.4], 'tower-warm': [0, 2.1], 'tower-pale': [0, 1.9], pool: [0.04, 0.55] });
   return { car };
 });
