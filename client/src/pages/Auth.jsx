@@ -64,10 +64,10 @@ export default function Auth({ register = false }) {
             </Field>
             {submit.error && Object.keys(submit.fields).length === 0 && <Notice tone="error">{submit.error}</Notice>}
             <Button type="submit" variant="primary" busy={submit.busy}>{register ? 'Create account' : 'Sign in'}</Button>
-            {site?.id !== 'admin' && <p>
+            <p>
               {register ? 'Already have an account?' : 'New here?'}{' '}
               <Link className="link" to={`${home}/${register ? 'login' : 'register'}`} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
-            </p>}
+            </p>
             {!register && canMail && <p><Link className="link" to="/forgot">Forgot your password?</Link></p>}
           </form>
         )}

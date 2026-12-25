@@ -3,6 +3,7 @@ import { Link } from './Link';
 import { SERVICES } from '../lib/services';
 import { siteAt } from '../lib/sites';
 import useAppStore, { isDemo } from '../store/useAppStore';
+import useAuthStore from '../store/useAuthStore';
 import Navbar, { SkyBar } from './Navbar';
 import SiteBar from './SiteBar';
 import OldVersion from './OldVersion';
@@ -25,7 +26,7 @@ const hueOf = (path) => SERVICES.find((service) => service.path === path)?.id ||
 export default function Layout() {
   const demo = useAppStore(isDemo);
   const { pathname, state } = useLocation();
-  const site = siteAt(pathname);
+  const site = siteAt(pathname, useAuthStore((store) => store.user?.role));
   return (
     <div data-hue={site?.hue || hueOf(pathname) || state?.product?.serviceType} className="tinted flex min-h-dvh flex-col">
       {/* Going back returns to where you were. A page opened afresh has no key of its own, so it goes by its address. */}

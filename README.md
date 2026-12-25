@@ -54,7 +54,7 @@ no password is stored in this repository.
 | Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
 | Admin, one service | `/admin/Food` and so on | Sales, live orders or bookings, price and stock of each item, and the partners who bring them |
 | Partner desk | `/captain-dashboard` | Live orders of every kind you are trusted with: food, groceries, medicines, shopping, hotel arrivals. Accept rides and visits, start jobs with the PIN, ask before adding an extra cost, give a job up, share your place, see ratings and a week of earnings |
-| Admin desk | `/admin` | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
+| Admin desk | `/admin` (sign in at `/login`; anyone else sees "page not found") | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
 
 The site speaks English, Hindi, Marathi and Tamil. Names and descriptions of things for sale stay as they were written.
 

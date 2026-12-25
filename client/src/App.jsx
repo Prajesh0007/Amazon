@@ -8,10 +8,11 @@ import { siteAt } from './lib/sites';
 import { turnBetween } from './lib/turn';
 import useAuthStore from './store/useAuthStore';
 import Home from './pages/Home';
+import NotFound from './pages/NotFound';
 
 // The addresses the desks had while they were part of the customers' site.
 const MOVED = { seller: '/business/desk', 'pharmacy-desk': '/business/desk', partner: '/business/join', 'captain-dashboard': '/partners/desk' };
-const ROLE_NAMES = { admin: 'admins', seller: 'approved sellers', captain: 'approved captains', pharmacist: 'pharmacists' };
+const ROLE_NAMES = { seller: 'approved sellers', captain: 'approved captains', pharmacist: 'pharmacists' };
 
 /**
  * Decides what to show, not what is allowed: the server checks the role again on every request.
@@ -19,7 +20,9 @@ const ROLE_NAMES = { admin: 'admins', seller: 'approved sellers', captain: 'appr
 function Guard({ role, children }) {
   const { user, ready } = useAuthStore();
   const location = useLocation();
-  if (!ready) return <Loading label="Checking your sign-in" />;
+  if (!ready) return <Loading label={role === 'admin' ? undefined : 'Checking your sign-in'} />;
+  // Everyone else sees what any mistyped address shows. Admins sign in on the ordinary page, which brings them here.
+  if (role === 'admin' && user?.role !== 'admin') return <NotFound />;
   const site = siteAt(location.pathname);
   if (!user) return <Navigate to={`${site?.home || ''}/login`} replace state={{ from: location.pathname + location.search }} />;
   if (role && ![role].flat().includes(user.role)) {
@@ -82,9 +85,9 @@ const router = createBrowserRouter([{
       page('partners', () => import('./pages/SiteHome'), { id: 'partners' }),
       guarded('partners/join', () => import('./pages/PartnerJoin')),
       guarded('partners/desk', () => import('./pages/CaptainDashboard'), 'captain'),
-      ...['business', 'partners', 'admin'].flatMap((site) => [page(`${site}/login`, () => import('./pages/Auth')), ...(site === 'admin' ? [] : [page(`${site}/register`, () => import('./pages/Auth'), { register: true })])]),
+      ...['business', 'partners'].flatMap((site) => [page(`${site}/login`, () => import('./pages/Auth')), page(`${site}/register`, () => import('./pages/Auth'), { register: true })]),
       ...Object.entries(MOVED).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
-      page('*', () => import('./pages/NotFound')),
+      { path: '*', element: <NotFound /> },
     ],
   }],
 }]);

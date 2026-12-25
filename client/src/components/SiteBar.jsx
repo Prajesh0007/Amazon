@@ -13,7 +13,7 @@ export default function SiteBar({ site }) {
   const dark = useAppStore((state) => state.theme === 'dark');
   const navigate = useGo();
   const moving = useNavigation().state !== 'idle';
-  const signOut = async () => { await useAuthStore.getState().signOut(); navigate(site.home); };
+  const signOut = async () => { await useAuthStore.getState().signOut(); navigate(site.join ? site.home : '/'); };
   return (
     <header className="keep-header sticky top-0 z-30 border-b bg-paper">
       {moving && <span className="page-loading" aria-hidden="true" />}

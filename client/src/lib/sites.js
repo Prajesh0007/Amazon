@@ -14,5 +14,6 @@ export const SITES = [
   },
   { id: 'admin', name: 'Town Admin', home: '/admin', desk: '/admin', roles: ['admin'], hue: 'Pharmacy' },
 ];
-export const siteAt = (path) => SITES.find(({ home }) => path === home || path.startsWith(`${home}/`));
+/** Which site an address belongs to. The admin one is not mentioned to anyone who is not an admin. */
+export const siteAt = (path, role) => SITES.find(({ id, home }) => (id !== 'admin' || role === 'admin') && (path === home || path.startsWith(`${home}/`)));
 export const siteOfRole = (role) => SITES.find(({ roles }) => roles.includes(role));
