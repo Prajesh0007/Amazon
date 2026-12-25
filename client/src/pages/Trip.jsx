@@ -1,4 +1,5 @@
 import { useParams } from 'react-router-dom';
+import { awayText } from '../lib/distance';
 import RideMap from '../components/RideMap';
 import { Empty, Loading, PageHead, Status } from '../components/ui';
 import { dayAndTime, plural } from '../lib/format';
@@ -9,7 +10,7 @@ export default function Trip() {
   useTitle('Follow a trip');
   const { code } = useParams();
   const { data, error, reload } = useApi(`/bookings/trip/${code}`);
-  useInterval(reload, error ? null : 10_000);
+  useInterval(reload, error ? null : 5000);
   if (error) return <div className="wrap py-10"><Empty title="Nothing to follow">{error}</Empty></div>;
   if (!data) return <Loading />;
   return (
@@ -18,7 +19,7 @@ export default function Trip() {
       <div className="block-card mb-5 p-5">
         <Status value={data.status} />
         <p className="mt-2">{data.vehicle} with {data.captain}.</p>
-        <p className="text-soft">{data.captainAt ? `The dot is the captain, seen ${dayAndTime(data.captainAt.at)}.` : 'The captain is not sharing where they are.'}</p>
+        <p className="text-soft">{data.captainAt ? `The dot is the captain, seen ${dayAndTime(data.captainAt.at)}. ${awayText(data.captainAt, data.status === 'Arriving' ? data.pickup : data.rentHours ? null : data.drop) || ''}` : 'The captain is not sharing where they are.'}</p>
       </div>
       <div className="block-card h-96 overflow-hidden"><RideMap pickup={data.pickup} drop={data.rentHours ? null : data.drop} stops={data.stops} car={data.captainAt} /></div>
     </div>

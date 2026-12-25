@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
 import RideMap from '../components/RideMap';
+import ShareWhere from '../components/ShareWhere';
 import { Button, Empty, Field, Loading, Notice, PageHead, Status } from '../components/ui';
 import { dayAndTime, inr, plural } from '../lib/format';
 import Statement from '../components/Statement';
@@ -13,30 +14,12 @@ import Scene from '../three/Scene';
 const NEXT = { Ride: { Confirmed: 'I am on my way', Arriving: 'Passenger picked up', 'In-Progress': 'Trip finished' }, HomeService: { Confirmed: 'I am on my way', Arriving: 'Start the work', 'In-Progress': 'Work finished' } };
 const directions = (place) => `https://www.openstreetmap.org/?mlat=${place.lat}&mlon=${place.lng}#map=16/${place.lat}/${place.lng}`;
 
-/** Sends the captain's place every ten seconds or so, while the job is under way and they agreed to share it. */
-function useSharing(job, on) {
-  const [problem, setProblem] = useState(null);
-  useEffect(() => {
-    if (!on) return undefined;
-    let last = 0;
-    const watch = navigator.geolocation.watchPosition(({ coords }) => {
-      if (Date.now() - last < 10_000) return;
-      last = Date.now();
-      api.put(`/captain/jobs/${job}/location`, { lat: coords.latitude, lng: coords.longitude }).catch(() => {});
-    }, () => setProblem('Your phone did not share its location. Check its settings.'), { enableHighAccuracy: true });
-    return () => navigator.geolocation.clearWatch(watch);
-  }, [job, on]);
-  return problem;
-}
-
 const way = (job) => (job.rentHours ? `${job.from}, for ${plural(job.rentHours, 'hour')}` : `${job.from} to ${job.to}, ${job.distanceKm} km${job.stops?.length ? `. Stops at ${job.stops.join(' and ')}` : ''}`);
 
 function CurrentJob({ job, onChange }) {
   const parts = useApi(job.bookingType === 'HomeService' && job.status === 'In-Progress' ? '/bookings/parts' : null, { skill: job.skill }).data || [];
   const [pin, setPin] = useState('');
-  const [sharing, setSharing] = useState(false);
   const started = ['Arriving', 'In-Progress'].includes(job.status);
-  const problem = useSharing(job._id, sharing && started);
   const asksPin = job.needsPin && job.status === 'Arriving';
   const advance = useAction(async () => {
     const { data } = await api.post(`/captain/jobs/${job._id}/advance`, asksPin ? { pin } : {});
@@ -69,10 +52,10 @@ function CurrentJob({ job, onChange }) {
         {ride ? <p className="text-soft">{way(job)}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}, {job.address}</p>}
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
           {job.phone && <a className="link inline-flex items-center gap-1.5" href={`tel:${job.phone}`}><Phone size={17} aria-hidden="true" /> {job.phone}</a>}
+          {!ride && job.at && <a className="link inline-flex items-center gap-1.5" target="_blank" rel="noreferrer" href={directions(job.at)}><MapPin size={17} aria-hidden="true" /> Open their door on the map</a>}
           {ride && <a className="link inline-flex items-center gap-1.5" target="_blank" rel="noreferrer" href={directions(job.status === 'In-Progress' ? job.dropLocation : job.pickupLocation)}><MapPin size={17} aria-hidden="true" /> Open {job.status === 'In-Progress' ? 'drop-off' : 'pickup'} map</a>}
         </div>
-        {started && navigator.geolocation && <label className="mt-3 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={sharing} onChange={(event) => setSharing(event.target.checked)} /> Show {job.customer} where I am</label>}
-        {problem && sharing && <Notice tone="error" className="mt-3">{problem}</Notice>}
+        {started && <ShareWhere path={`/captain/jobs/${job._id}/location`} who={job.customer} />}
         {asksPin && <Field className="mt-3 max-w-40" label="Customer's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
         {job.extras?.length > 0 && <ul className="mt-3">{job.extras.map((row) => <li key={row._id}>{row.what}, {inr(row.price)}: <strong>{{ asked: 'waiting for an answer', agreed: 'added', refused: 'they said no' }[row.state]}</strong></li>)}</ul>}
         {(!ride || job.rentHours) && job.status === 'In-Progress' && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); ask.run(); }}><Field className="min-w-40 flex-1" list={`parts-${job._id}`} label="Extra part or work" required minLength={3} maxLength={80} value={extra.what} onChange={(event) => { const part = parts.find(({ name }) => name === event.target.value); setExtra({ what: event.target.value, price: part ? String(part.price) : extra.price }); }} /><datalist id={`parts-${job._id}`}>{parts.map(({ name, price }) => <option key={name} value={name}>{inr(price)}</option>)}</datalist><Field className="w-28" label="Rupees" type="number" required min="1" max="20000" value={extra.price} onChange={(event) => setExtra({ ...extra, price: event.target.value })} /><Button type="submit" busy={ask.busy}>Ask</Button></form>}

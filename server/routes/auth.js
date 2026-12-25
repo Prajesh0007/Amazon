@@ -15,7 +15,7 @@ const env = require('../config/env');
 const { priced } = require('../services/pricing');
 const { balance } = require('../services/payouts');
 const AppError = require('../utils/AppError');
-const { validate, z, objectId, text, idParam } = require('../middleware/validate');
+const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { signInLimiter, accountLimiter, mailLimiter, writeLimiter } = require('../middleware/security');
 const tokens = require('../utils/tokens');
@@ -36,6 +36,7 @@ const addressSchema = z.object({
   city: text(2, 80, 'The city'),
   postalCode: z.string().trim().regex(/^[1-9]\d{5}$/, 'Enter a 6-digit PIN code.'),
   country: z.string().trim().max(60).default('India'),
+  at: spot.optional(), // The door on the map.
 });
 
 // Compared against when an email is unknown, so both failures take the same time.
@@ -165,7 +166,7 @@ router.patch(
   async (req, res) => {
     const { address, ...rest } = req.valid.body;
     Object.assign(req.user, rest);
-    if (address && req.user.usualAddress) Object.assign(req.user.usualAddress, address);
+    if (address && req.user.usualAddress) Object.assign(req.user.usualAddress, { at: undefined, ...address }); // A new address does not keep the old door.
     else if (address) req.user.addresses.push({ ...address, label: 'Usual', isDefault: true });
     await req.user.save();
     res.json({ user: req.user.toPublic() });
@@ -260,10 +261,14 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
+  // Guests keep their tables, so an owner stays until they have eaten.
+  const restaurant = await mongoose.model('Business').findOne({ owner: user._id }).select('_id').lean();
+  if (restaurant && (await mongoose.model('Table').exists({ kitchen: restaurant._id, status: 'Booked', at: { $gt: new Date() } }))) throw new AppError(409, 'Guests have booked tables at your restaurant. Wait until they have come, then delete your account.');
+  if (restaurant) await mongoose.model('Business').updateOne({ _id: restaurant._id }, { $set: { paused: true }, $unset: { owner: 1 } });
   await require('./tables').leaveTables(user._id); // Loaded here because that file needs this one's neighbours.
   await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder', 'StayMessage', 'Table'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1, phone: 1 } });
-  await Booking.updateMany({ user: user._id }, { $unset: { address: 1, problem: 1, photos: 1, shareCode: 1, pickupLocation: 1, dropLocation: 1 } });
+  await Booking.updateMany({ user: user._id }, { $unset: { address: 1, at: 1, problem: 1, photos: 1, shareCode: 1, pickupLocation: 1, dropLocation: 1 } });
   await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });
   await Photo.deleteMany({ owner: user._id });
   Object.assign(user, { name: 'Deleted account', email: `deleted-${user._id}@deleted.invalid`, password: crypto.randomBytes(32).toString('hex'), status: 'suspended', phone: undefined, family: [], places: [], addresses: [], points: 0 });

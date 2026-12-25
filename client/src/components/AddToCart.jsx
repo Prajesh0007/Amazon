@@ -1,5 +1,6 @@
 import useCartStore, { MAX_QTY } from '../store/useCartStore';
 import { stockOf, usualChoice } from '../lib/price';
+import { Plus } from 'lucide-react';
 import { Button, Stepper } from './ui';
 
 /** The button turns into a counter once the item is in the cart, so the result is visible where you tapped. */
@@ -14,7 +15,7 @@ export default function AddToCart({ product, choice: picked, small, className = 
   const soldOut = left === 0;
   return (
     <Button variant="primary" small={small} disabled={soldOut} className={className} onClick={() => setQty(product, 1, choice)} aria-label={soldOut ? undefined : `Add ${product.name} to cart`}>
-      {soldOut ? 'Sold out' : small ? 'Add' : 'Add to cart'}
+      {small && !soldOut && <Plus size={18} strokeWidth={2.6} aria-hidden="true" />}{soldOut ? 'Sold out' : small ? 'Add' : 'Add to cart'}
     </Button>
   );
 }

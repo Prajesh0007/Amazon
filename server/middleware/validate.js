@@ -12,6 +12,8 @@ const validate = (schemas) => (req, res, next) => {
   next();
 };
 
+/** Somewhere in India. */
+const spot = z.object({ lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) });
 const objectId = z.string().regex(/^[0-9a-f]{24}$/i, 'That id is not valid.');
 const text = (min, max, label) =>
   z
@@ -21,4 +23,4 @@ const text = (min, max, label) =>
     .max(max, `${label} can be at most ${max} characters.`);
 const idParam = z.object({ id: objectId });
 
-module.exports = { validate, z, objectId, text, idParam };
+module.exports = { spot, validate, z, objectId, text, idParam };

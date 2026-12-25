@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import RestaurantDesk from '../components/RestaurantDesk';
+import ShareWhere from '../components/ShareWhere';
 import StayChat from '../components/StayChat';
 import StayMap from '../components/StayMap';
 import { Link } from '../components/Link';
@@ -33,8 +35,8 @@ const readChoices = (text) => text.split('\n').filter((row) => row.trim()).map((
 });
 const BUTTONS = { Packed: 'Mark as packed', 'Out for delivery': 'Send out', Delivered: 'Mark as delivered' };
 
-function ListingForm({ product, onClose, onSaved }) {
-  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : NEW);
+function ListingForm({ product, start, onClose, onSaved }) {
+  const [form, setForm] = useState(product ? { ...NEW, ...product, price: String(product.price), stock: String(product.stock), choices: writeChoices(product.choices), amenities: (product.amenities || []).join(', ') } : { ...NEW, ...start });
   const isStay = form.serviceType === 'Stay';
   // Stock of each combination, by its name, or null when they share one count.
   const [apart, setApart] = useState(product?.variants ? Object.fromEntries(product.variants.map((v) => [v.choice, String(v.stock)])) : null);
@@ -166,6 +168,7 @@ function OrderCard({ order, onChange }) {
       {decide.error && <Notice tone="error" className="mt-3">{decide.error}</Notice>}
       {!order.canUpdate && <p className="mt-1 text-soft">This order also has items from other sellers, so the town office sends it out.</p>}
       {move.error && <Notice tone="error" className="mt-3">{move.error}</Notice>}
+      {order.status === 'Out for delivery' && order.canUpdate && <ShareWhere path={`/orders/${order._id}/location`} who="the customer" />}
       {order.next.includes('Delivered') && <Field className="mt-3 max-w-40" label="Customer's PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} />}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold text-xl tabular-nums">{inr(order.itemsTotal)}</p>
@@ -219,7 +222,7 @@ export default function SellerDashboard() {
       <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
       <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
       <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
-      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : []), ['payouts', 'Payouts']]} /></div>
+      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['restaurant', 'Restaurant'], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : []), ['payouts', 'Payouts']]} /></div>
 
       <div key={tab} className="turn-over">
         {tab === 'listings' && (products.data.length === 0
@@ -238,12 +241,13 @@ export default function SellerDashboard() {
             </ul>
           ))}
         {tab === 'questions' && (questions.data?.length ? <ul className="roll grid gap-4 md:grid-cols-2">{questions.data.map((question) => <QuestionCard key={question._id} question={question} onChange={questions.reload} />)}</ul> : <Empty title="No open questions">When someone asks about your items, you can answer here.</Empty>)}
+        {tab === 'restaurant' && <RestaurantDesk onAddDish={() => setEditing({ serviceType: 'Food', category: 'Indian' })} />}
         {tab === 'payouts' && (payouts.data ? <Statement weeks={payouts.data} /> : <Loading />)}
         {tab === 'guests' && <ul className="roll grid gap-4 md:grid-cols-2">{guests.data.map((stay) => <li key={stay._id} className="block-card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">{stay.guest}</h3><Status value={stay.status} /></div><p>{stay.serviceName}</p><p className="text-soft">{day(stay.dates.checkIn)} to {day(stay.dates.checkOut)}, {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}{stay.phone && `, ${stay.phone}`}</p><Button small className="mt-3" onClick={() => setChatting(stay)}>Messages</Button><p className="mt-2 text-xl font-semibold tabular-nums">{inr(stay.totalPrice)}</p></li>)}</ul>}
         {tab === 'orders' && orders.data.length > 0 && <Button small className="mb-4" onClick={saveOrders}>Download as a spreadsheet</Button>}
         {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
       </div>
-      {editing && <ListingForm product={editing._id ? editing : null} onClose={() => setEditing(null)} onSaved={refresh} />}
+      {editing && <ListingForm product={editing._id ? editing : null} start={editing._id ? null : editing} onClose={() => setEditing(null)} onSaved={refresh} />}
       {chatting && <StayChat booking={chatting} onClose={() => setChatting(null)} />}
       {removing && <RemoveListing product={removing} onClose={() => setRemoving(null)} onDone={refresh} />}
     </div>

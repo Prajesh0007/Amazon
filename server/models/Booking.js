@@ -45,6 +45,7 @@ const bookingSchema = new mongoose.Schema({
   hours: { type: [Number], default: undefined }, // The hours, counted since 1970, that a planned job keeps its captain busy.
   problem: { type: String, maxlength: 300 },
   address: { type: String },
+  at: { lat: Number, lng: Number }, // The door of a home visit, if the customer marked it.
   requestKey: { type: String }, // Made by the form, so the same request sent twice is one booking.
   guaranteeDays: { type: Number }, // As it was when booked.
   redoOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking' }, // A free visit, because the problem of that one came back.

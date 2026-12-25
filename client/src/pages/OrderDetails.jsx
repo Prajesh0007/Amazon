@@ -6,7 +6,8 @@ import toast from 'react-hot-toast';
 import api from '../api/apiClient';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Total } from '../components/ui';
 import { arrival, day, dayAndTime, inr, photoAt, shortId, slotText } from '../lib/format';
-import { useAction, useApi, useTitle } from '../lib/hooks';
+import LiveMap from '../components/LiveMap';
+import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import useCartStore from '../store/useCartStore';
 import Scene from '../three/Scene';
 
@@ -68,7 +69,9 @@ export default function OrderDetails() {
   const { id } = useParams();
   const { state } = useLocation();
   const navigate = useGo();
-  const { data: order, error, setData } = useApi(`/orders/${id}`);
+  const { data: order, error, setData, reload } = useApi(`/orders/${id}`);
+  const moving = order?.status === 'Out for delivery';
+  useInterval(reload, moving ? 5000 : ['Placed', 'Packed'].includes(order?.status) ? 10_000 : null);
   const [asking, setAsking] = useState(false);
   const [returning, setReturning] = useState(false);
   useTitle(`Order ${shortId(id)}`);
@@ -86,7 +89,7 @@ export default function OrderDetails() {
     await api.post('/repeats', { order: id });
     toast.success('Set. It is ordered again a week from today, at that day\'s prices. Stop it on the grocery page.');
   });
-  if (error) return <div className="wrap py-10"><Empty title="We cannot show this order" action={<Button variant="primary" to="/orders">See your orders</Button>}>{error}</Empty></div>;
+  if (error && !order) return <div className="wrap py-10"><Empty title="We cannot show this order" action={<Button variant="primary" to="/orders">See your orders</Button>}>{error}</Empty></div>;
   if (!order) return <Loading />;
 
   const again = () => {
@@ -111,6 +114,7 @@ export default function OrderDetails() {
       )}
       <div className="grid items-start gap-6 md:grid-cols-[1fr_20rem]">
         <div className="arrives grid gap-6">
+          {moving && (order.driverAt || order.shippingAddress.at) && <LiveMap from={order.from} to={order.shippingAddress.at && { ...order.shippingAddress.at, address: order.shippingAddress.address }} car={order.driverAt} who="Your driver" waiting="Your order has left. The driver appears here once they share where they are." />}
           <section className="block-card p-5">
             <h2 className="mb-4 text-2xl">Progress</h2>
             {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">Nothing will be delivered or charged.</p></div> : <Progress order={order} />}

@@ -33,7 +33,10 @@ const orderSchema = new mongoose.Schema({
     city: { type: String, required: true },
     postalCode: { type: String, required: true },
     country: { type: String, required: true },
+    at: { lat: Number, lng: Number }, // The door on the map, if the customer marked it.
   },
+  driverAt: { lat: Number, lng: Number, at: Date }, // Only while the order is on the road.
+
   phone: { type: String }, // Ten digits, for whoever brings it.
   pin: { type: String }, // The customer reads it out at the door, so nothing is marked delivered that did not arrive.
   pinMisses: { type: Number, default: 0 },

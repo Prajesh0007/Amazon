@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import LiveMap from '../components/LiveMap';
 import StayChat from '../components/StayChat';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
@@ -8,7 +9,7 @@ import { Field, Button, Dialog, Empty, Loading, Notice, PageHead, Photo, StarPic
 import VisitForm from '../components/VisitForm';
 import VisitSlots from '../components/VisitSlots';
 import { clock, day, dayAndTime, inr, photoAt, plural } from '../lib/format';
-import { useAction, useApi, useTitle } from '../lib/hooks';
+import { useInterval, useAction, useApi, useTitle } from '../lib/hooks';
 
 const OrderRow = ({ order }) => (
   <li className="block-card block-lift relative h-full p-4 sm:p-5">
@@ -70,6 +71,8 @@ function BookingRow({ booking, onAct, onChange }) {
         {booking.bookingType === 'HomeService' && booking.pin && ['Confirmed', 'Arriving'].includes(booking.status) && <p className="mt-1">Tell them this PIN when they are at your door: <strong className="tracking-[0.18em] tabular-nums">{booking.pin}</strong></p>}
         {booking.redoOf && <p className="mt-1 font-semibold text-leaf">Free visit under the guarantee</p>}
         {canRedo(booking) && <p className="mt-1 text-soft">Guaranteed until {day(guaranteeEnds(booking))}</p>}
+        {booking.bookingType === 'HomeService' && booking.status === 'Arriving' && <div className="mt-3"><LiveMap to={booking.at && { ...booking.at, address: booking.address }} car={booking.captainAt} who={booking.captain?.name.split(' ')[0] || 'Your captain'} waiting="They are on the way, and appear here once they share where they are." /></div>}
+        {booking.bookingType === 'Ride' && ['Arriving', 'In-Progress'].includes(booking.status) && <Button small className="mt-3" to="/ride-hub">Follow on the map</Button>}
         {booking.extras?.map((extra) => <Extra key={extra._id} booking={booking} extra={extra} onDone={onChange} />)}
         {booking.arrival && <details className="mt-2"><summary className="font-semibold">Before you arrive</summary><p className="mt-1">Check in from {clock(booking.arrival.checkInHour ?? 14)}.</p>{booking.arrival.directions && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.directions}</p>}{booking.arrival.rules && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{booking.arrival.rules}</p>}</details>}
       </div>
@@ -181,6 +184,7 @@ export default function Orders() {
   const bookings = useApi('/bookings');
   const [acting, setActing] = useState(null); // { booking, Act }, where Act is the dialog to show
   const { data, error, reload } = tab === 'orders' ? orders : bookings;
+  useInterval(bookings.reload, tab === 'bookings' && bookings.data?.some((b) => ['Arriving', 'In-Progress'].includes(b.status)) ? 5000 : null);
 
   return (
     <div className="wrap max-w-5xl py-8">

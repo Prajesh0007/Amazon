@@ -7,6 +7,7 @@ import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
 import PhotoPicker from './PhotoPicker';
 import { useRequestKey } from '../lib/requestKey';
+import PinPicker from './PinPicker';
 import SignInGate from './SignInGate';
 import { Button, Field, Notice } from './ui';
 import VisitSlots from './VisitSlots';
@@ -23,9 +24,10 @@ export default function VisitForm({ service, again, onDone }) {
   const [photos, setPhotos] = useState([]);
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
+  const [at, setAt] = useState(user?.address?.at);
   const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price, service: service._id, scheduledFor: time.toISOString(), address, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
+    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price, service: service._id, scheduledFor: time.toISOString(), address, at, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
     request.done();
     toast.success('Visit booked');
     onDone?.();
@@ -50,6 +52,7 @@ export default function VisitForm({ service, again, onDone }) {
         <Field label="Address" error={book.fields.address} hint="Flat, building, street and area">
           {(control) => <textarea {...control} className="input" required minLength={8} maxLength={240} value={address} autoComplete="street-address" onChange={(event) => setAddress(event.target.value)} />}
         </Field>
+        <PinPicker value={at} onChange={setAt} note="Then you can watch them come closer." />
         <Field label="What is wrong? (optional)" hint="Helps them bring the right parts">
           {(control) => <textarea {...control} className="input" maxLength={300} placeholder="The kitchen tap drips all night." value={problem} onChange={(event) => setProblem(event.target.value)} />}
         </Field>

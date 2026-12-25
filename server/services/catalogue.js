@@ -115,8 +115,11 @@ async function findProduct(id) {
   }
   const found = await Product.findOne({ _id: id, isActive: true }).lean();
   if (!found) return null;
-  const from = found.seller ? await User.findById(found.seller).select('name').lean() : await Business.findById(found.business).select('name').lean();
-  return { ...priced(found), seller: { id: found.seller, name: from?.name } };
+  const shop = found.business && (await Business.findOne({ _id: found.business, ...SHOWN }).select('name businessType').lean());
+  const kitchen = shop?.businessType === 'Restaurant';
+  // A seller goes by their own name, except behind the counter of a restaurant.
+  const from = found.seller && !kitchen ? await User.findById(found.seller).select('name').lean() : shop;
+  return { ...priced(found), seller: { id: found.seller, name: from?.name, ...(kitchen && { restaurant: shop._id }) } };
 }
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
@@ -133,10 +136,22 @@ async function facets(serviceType) {
   return { categories: tally('category'), brands: tally('brand'), maxPrice: rows.reduce((max, row) => Math.max(max, row.price), 0) };
 }
 
+/** What visitors may see: not one that is waiting for an admin, or whose owner is suspended. */
+const SHOWN = { review: null, paused: { $ne: true } };
 const listBusinesses = (businessType) =>
   isConnected()
-    ? Business.find(businessType ? { businessType } : {}).select('-owner').sort({ rating: -1 }).limit(50).lean()
+    ? Business.find({ ...SHOWN, ...(businessType && { businessType }) }).select('-owner -reviewNote').sort({ rating: -1 }).limit(50).lean()
     : BUSINESSES.filter((b) => !businessType || b.businessType === businessType);
+
+/** One restaurant and everything on its menu. */
+async function findRestaurant(id) {
+  if (!isConnected()) {
+    const found = BUSINESSES.find((b) => b._id === id && b.businessType === 'Restaurant');
+    return found ? { ...found, dishes: PRODUCTS.filter((p) => p.business === id).map(priced) } : null;
+  }
+  const found = await Business.findOne({ _id: id, businessType: 'Restaurant', ...SHOWN }).select('-owner -reviewNote').lean();
+  return found && { ...found, dishes: (await Product.find({ business: id, serviceType: 'Food', isActive: true }).sort({ category: 1, price: 1 }).limit(200).lean()).map(priced) };
+}
 
 /** Up to three things of the same kind that are in stock, closest in price first. */
 async function swapsFor(id) {
@@ -156,4 +171,4 @@ async function cheaperThan(id) {
   return others.filter((other) => each(other) < each(priced(wanted))).sort((a, b) => each(a) - each(b)).slice(0, 3).map((other) => ({ ...other, saves: Math.round((1 - each(other) / each(priced(wanted))) * 100) }));
 }
 
-module.exports = { cheaperThan, swapsFor, listProducts, findProduct, facets, listBusinesses };
+module.exports = { findRestaurant, cheaperThan, swapsFor, listProducts, findProduct, facets, listBusinesses };
