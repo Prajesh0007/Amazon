@@ -43,6 +43,15 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    },
+    {
+      "source": "/city/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -53,6 +62,10 @@
     {
       "source": "/assets/(.*)",
       "destination": "/client/assets/$1"
+    },
+    {
+      "source": "/city/(.*)",
+      "destination": "/client/city/$1"
     },
     {
       "source": "/favicon.svg",

@@ -61,17 +61,23 @@ const LAY = {
     }`,
 };
 
+/** What the scene is drawn into before the effects. Materials are made ready for exactly that. */
+const picture = { current: null };
+
 /** Gets every material ready on the graphics card side by side, so the page never freezes. Nothing is drawn until then. */
-export function Prepare({ onReady }) {
+export function Prepare({ wait, onReady }) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
     let gone = false;
-    const before = gl.getRenderTarget();
-    gl.setRenderTarget(scene.userData.picture || null);
-    const work = gl.compileAsync(scene, camera);
-    gl.setRenderTarget(before);
     const done = () => { if (!gone) onReady(); };
-    work.then(done, done);
+    // With the light it will be seen in, or every material would have to be made ready twice.
+    wait.catch(() => {}).then(() => {
+      const before = gl.getRenderTarget();
+      gl.setRenderTarget(picture.current);
+      const work = gl.compileAsync(scene, camera);
+      gl.setRenderTarget(before);
+      return work;
+    }).then(done, done);
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -103,10 +109,10 @@ export default function Effects({ night, onSlow }) {
     if (night) chain.addPass(new UnrealBloomPass(area.clone(), 0.3, 0.45, 1.15));
     chain.addPass(new OutputPass());
     composer.current = chain;
-    scene.userData.picture = chain.readBuffer; // Prepare below needs to know what is drawn into.
+    picture.current = chain.readBuffer;
     return () => {
       composer.current = null;
-      delete scene.userData.picture;
+      picture.current = null;
       chain.passes.forEach((pass) => pass.dispose?.());
       chain.dispose();
     };

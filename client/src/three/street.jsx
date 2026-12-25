@@ -1,11 +1,11 @@
 import { useContext, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { Model, Night, flat } from './Model';
-import { TILE, materialFor, once, ripples, softSpot } from './materials';
+import { TILE, materialFor, once, softSpot } from './materials';
 
 /** Clumps of leaves facing every way. They are lit as one round crown, which is how a tree reads from afar. */
-function crown(b, [cx, cy, cz], [rx, ry, rz], count, size) {
+export function crown(b, [cx, cy, cz], [rx, ry, rz], count, size) {
   const tones = [['#44662e', []], ['#557a36', []], ['#6a9143', []]];
   for (let i = 0; i < count; i += 1) {
     const [u, v] = [b.random() * 2 - 1, b.random() * Math.PI * 2];
@@ -37,7 +37,7 @@ function crown(b, [cx, cy, cz], [rx, ry, rz], count, size) {
   });
 }
 
-export function tree(b) {
+function tree(b) {
   b.tube('bark', [[0, 0, 0], [0.012, 0.2, 0.005], [-0.006, 0.42, 0]], 0.024, '#6f5d49', { n: 10, sides: 9 });
   [[0.13, 0.62, 0.05], [-0.13, 0.6, 0.06], [0.02, 0.66, -0.13]].forEach((tip) => b.tube('bark', [[0, 0.36, 0], [tip[0] * 0.5, 0.48, tip[2] * 0.5], tip], 0.012, '#6f5d49', { n: 6, sides: 6 }));
   crown(b, [0, 0.7, 0], [0.3, 0.24, 0.29], 210, 0.17);
@@ -79,22 +79,6 @@ export const LampPost = ({ at, turn = 0 }) => (
     <LightPool at={[0, 0.012, 0.24]} size={[1.7, 1.7]} strength={0.42} />
   </group>
 );
-
-export function Sea({ at, size }) {
-  const night = useContext(Night);
-  const surface = useRef();
-  const material = useMemo(() => {
-    const waves = ripples().clone();
-    waves.repeat.set(size[0] / 3.2, size[1] / 3.2);
-    return new MeshPhysicalMaterial({ color: night ? '#0c2436' : '#2c6f86', roughness: 0.14, metalness: 0.1, normalMap: waves, normalScale: { x: 0.35, y: 0.35 }, envMapIntensity: 1.1 });
-  }, [night, size]);
-  useFrame((_, dt) => {
-    const { offset } = surface.current.material.normalMap;
-    offset.x += dt * 0.006;
-    offset.y += dt * 0.011;
-  });
-  return <mesh ref={surface} geometry={flat(...size)} material={material} position={at} rotation={[-Math.PI / 2, 0, 0]} receiveShadow />;
-}
 
 /**
  * Ground for a close-up: pavement up to a kerb, then road. It fades out towards the edge, so

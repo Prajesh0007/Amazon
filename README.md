@@ -52,7 +52,8 @@ no password is stored in this repository.
 | Help | `/help` | Quick answers, and a conversation with the help desk about any order |
 | Profile | `/profile` | Addresses, signed-in devices, a copy of your data, delete your account |
 | Seller desk | `/seller` | Listings with priced choices, stays to rent and their guests, orders, returns, questions, a week of sales, a spreadsheet |
-| Captain desk | `/captain-dashboard` | Accept rides and visits, start jobs with the PIN, ask before adding an extra cost, give a job up, share your place, see ratings and a week of earnings |
+| Admin, one service | `/admin/Food` and so on | Sales, live orders or bookings, price and stock of each item, and the partners who bring them |
+| Partner desk | `/captain-dashboard` | Live orders of every kind you are trusted with: food, groceries, medicines, shopping, hotel arrivals. Accept rides and visits, start jobs with the PIN, ask before adding an extra cost, give a job up, share your place, see ratings and a week of earnings |
 | Admin desk | `/admin` | Sales, orders, returns, prescriptions, help desk, offers, applications, people, history of admin actions |
 
 The site speaks English, Hindi, Marathi and Tamil. Names and descriptions of things for sale stay as they were written.
@@ -62,8 +63,11 @@ The bell shows what changed with your orders, bookings and questions.
 ## How it is built
 
 - **Website:** React 19, Vite, Tailwind CSS 4, Zustand, Framer Motion, Leaflet, and components adapted from React Bits.
-- **3D:** three.js with React Three Fiber, in `client/src/three`. Buildings, vehicles, surfaces and signs are made in
-  code, so there are no model files to download. The 3D code loads separately, pauses off screen, and holds still for
+- **3D:** three.js with React Three Fiber, in `client/src/three`. Buildings, yachts and signs are made in
+  code. The city on the home page also uses photographed surfaces, two skies and a car, 7.5 MB in `client/public/city`:
+  tower fronts from [ambientCG](https://ambientcg.com) (CC0), ground and skies from [Poly Haven](https://polyhaven.com) (CC0), and
+  [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) by Eric Chadwick, © 2024 Darmstadt
+  Graphics Group GmbH (CC BY 4.0), simplified, repainted and without its logos. The footer credits it. The 3D code loads separately, pauses off screen, and holds still for
   people who ask for less motion. Shop names on the buildings are invented.
 - **Motion:** `client/src/motion.css` turns pages like the faces of a drum, rolls cards up as you scroll and carries a
   photo from a card to its page. It uses the browser's own page and scroll animations, so browsers without them, and

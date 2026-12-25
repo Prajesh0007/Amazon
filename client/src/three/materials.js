@@ -2,7 +2,6 @@ import {
   BackSide, BoxGeometry, CanvasTexture, Color, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PMREMGenerator, RepeatWrapping, RGBAFormat, Scene, SphereGeometry, SRGBColorSpace,
 } from 'three';
-import { FACADES, facadeMaterial } from './facades';
 
 /**
  * Every surface in the 3D scenes. The textures are drawn in code the first time they are
@@ -242,44 +241,6 @@ const SURFACES = {
   },
 };
 
-/** A block of flats, one window per cell. The second picture is which of them are lit at night. */
-const flats = () => once('flats', () => {
-  const random = seeded(4711);
-  const size = 512;
-  const cell = size / 8;
-  const lights = [];
-  const map = page(size, size, (pen) => {
-    fill(pen, '#efece6', size);
-    for (let i = 0; i < 64; i += 1) {
-      const [x, y] = [(i % 8) * cell, Math.floor(i / 8) * cell];
-      pen.fillStyle = 'rgb(60 56 50 / 0.2)';
-      pen.fillRect(x, y + cell - 5, cell, 3);
-      pen.fillStyle = ['#50626d', '#5d717c', '#46565f', '#6b7f88'][Math.floor(random() * 4)];
-      pen.fillRect(x + 13, y + 13, cell - 26, cell - 30);
-      pen.fillStyle = 'rgb(240 240 235 / 0.9)';
-      pen.fillRect(x + cell / 2 - 1.5, y + 13, 3, cell - 30);
-      if (random() > 0.5) {
-        pen.fillStyle = 'rgb(225 215 195 / 0.75)';
-        pen.fillRect(x + 13, y + 13, 9, cell - 30);
-      }
-      if (random() > 0.78) {
-        pen.fillStyle = '#c9cbc9';
-        pen.fillRect(x + 20, y + cell - 17, 22, 11);
-      }
-      if (random() > 0.56) lights.push([x + 13, y + 13, random()]);
-    }
-  });
-  const lit = page(size, size, (pen) => {
-    fill(pen, '#000', size);
-    lights.forEach(([x, y, tone]) => {
-      pen.fillStyle = tone > 0.7 ? '#bcd4ff' : '#ffcf8a';
-      pen.globalAlpha = 0.45 + tone * 0.55;
-      pen.fillRect(x, y, cell - 26, cell - 30);
-    });
-  });
-  return { map: asTexture(map), emissiveMap: asTexture(lit) };
-});
-
 const leafCluster = () => once('leaf-cluster', () => {
   const random = seeded(99);
   return asTexture(page(256, 256, (pen) => {
@@ -403,7 +364,6 @@ const MAKERS = {
   ribs: () => textured('ribs', { roughness: 0.5, metalness: 0.2, bumpScale: 1.6 }),
   tiles: () => grounded(textured('tiles', { roughness: 0.16 })),
   card: () => textured('card', { roughness: 0.88 }),
-  flats: () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffffff', ...flats() }),
   // Thin shop glass: mostly see-through, but it picks up the sky.
   glass: () => new MeshStandardMaterial({ vertexColors: true, color: '#dff0f2', roughness: 0.04, metalness: 0.95, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 1.5 }),
   // A window seen from outside by day: dark, with a strong reflection.
@@ -421,12 +381,20 @@ const MAKERS = {
 /** How much wall one repeat of the pattern covers. One unit is about four metres. */
 export const TILE = {
   plaster: [1.1, 1.1], concrete: [0.9, 0.9], stone: [0.9, 0.72], brick: [0.52, 0.4], wood: [0.8, 0.34], pavers: [0.95, 0.95], asphalt: [0.9, 0.9],
-  grass: [0.8, 0.8], hedge: [0.42, 0.42], ribs: [0.5, 0.42], tiles: [0.5, 0.5], card: [0.7, 0.7], flats: [1.7, 1.9], bark: [0.3, 0.6], water: [3, 3],
+  grass: [0.8, 0.8], hedge: [0.42, 0.42], ribs: [0.5, 0.42], tiles: [0.5, 0.5], card: [0.7, 0.7], bark: [0.3, 0.6], water: [3, 3],
 };
 export const KEEPS_UV = new Set(['leaves', 'palm']);
 export const NO_SHADOW = new Set(['glass', 'water', 'inside', 'lamp']);
 
-export const materialFor = (name) => (name.startsWith('front-') ? facadeMaterial(name) : once(`material:${name}`, MAKERS[name]));
+export const materialFor = (name) => once(`material:${name}`, MAKERS[name]);
+
+/** Materials that have to be downloaded first. `lights` says how brightly each one shines by day and by night. */
+const LIGHTS = {};
+export const addMaterials = (makers, tiles, lights) => {
+  Object.assign(MAKERS, makers);
+  Object.assign(TILE, tiles);
+  Object.assign(LIGHTS, lights);
+};
 
 const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: '"Marcellus", Georgia, serif' };
 
@@ -471,8 +439,7 @@ export function setNight(night) {
   level('inside', 0.42, 1.25);
   level('lamp', 0.75, 3.4);
   level('window', 0, 1.5);
-  level('flats', 0, 0.85);
-  FACADES.forEach((name) => level(name, 0, 1.15));
+  Object.entries(LIGHTS).forEach(([name, [day, dark]]) => level(name, day, dark));
   SIGNS.forEach((material) => {
     material.emissiveIntensity = night ? (material.userData.glow ? 0.95 : 0.12) : 0.1;
   });

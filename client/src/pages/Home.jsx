@@ -59,7 +59,7 @@ export default function Home() {
       {!ready && <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center font-display text-3xl text-white">Opening the city</p>}
       {ready && (
         <>
-          <p className={`pointer-events-none absolute inset-x-4 bottom-20 z-10 mx-auto w-fit max-w-md rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:bottom-6 ${moved ? 'opacity-0' : ''}`}>Drag to travel, pinch or scroll to go nearer. Press a building to go in.</p>
+          <p className={`pointer-events-none absolute bottom-5 left-3 right-[4.6rem] z-10 mx-auto w-fit max-w-md sm:inset-x-4 rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:bottom-6 ${moved ? 'opacity-0' : ''}`}>Drag to travel, pinch or scroll to go nearer. Press a building to go in.</p>
           <div role="group" aria-label="Move around the city" className="absolute bottom-5 right-3 z-20 flex items-end gap-2 sm:right-5">
             <div className="grid grid-cols-3 gap-1.5 max-sm:hidden">
               <Move move="left" label="Turn left" icon={RotateCcw} /><Move move="north" label="Forward" icon={ChevronUp} /><Move move="right" label="Turn right" icon={RotateCw} />

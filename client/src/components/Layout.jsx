@@ -43,6 +43,7 @@ export default function Layout() {
           <div>
             <p className="font-display text-2xl">Amazon Clone</p>
             <p className="mt-2 max-w-sm text-soft">A student demo project. It is not connected to Amazon, nothing here is really for sale, and no payment is ever taken.</p>
+            <p className="mt-2 max-w-sm text-soft">3D car: “<a className="link" href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" rel="noreferrer" target="_blank">Car Concept</a>” by Eric Chadwick, <a className="link" href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer" target="_blank">CC BY 4.0</a>, simplified and repainted.</p>
           </div>
           <FooterList title="Visit" links={SERVICES.map(({ name, path }) => [name, path])} />
           <FooterList title="You" links={[['Orders and bookings', '/orders'], ['Saved items', '/wishlist'], ['Your activity', '/consumer-hub'], ['Profile', '/profile'], ['Help', '/help']]} />

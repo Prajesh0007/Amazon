@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGo } from '../components/Link';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useInView, useReducedMotion } from 'framer-motion';
-import { MathUtils, Vector3 } from 'three';
+import { EquirectangularReflectionMapping, MathUtils, Vector3 } from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import Effects, { Prepare } from './Effects';
 import { Night } from './Model';
+import { skyFor } from './kit';
 import { makeSky, setNight } from './materials';
 import { Outlet } from './outlets';
 import { Walker } from './people';
@@ -42,8 +43,8 @@ function Rig({ from, look, span, sway, drift = 0, orbit = 0 }) {
   return null;
 }
 
-const START = { target: [0, 0, 0.5], eye: [1.5, 15.5, 27] };
-const PHONE = { target: [0, 0, 1], eye: [1, 25, 38] };
+const START = { target: [0, 5.2, -6], eye: [11, 9, 43] };
+const PHONE = { target: [0, 6, -6], eye: [5, 13, 55] };
 const KEYS = { ArrowUp: 'north', w: 'north', ArrowDown: 'south', s: 'south', ArrowLeft: 'west', a: 'west', ArrowRight: 'east', d: 'east', q: 'left', e: 'right', '+': 'in', '=': 'in', '-': 'out' };
 
 /**
@@ -58,9 +59,10 @@ function CityRig({ going, small }) {
   useEffect(() => {
     const { target, eye } = small ? PHONE : START;
     camera.position.set(...eye);
+    camera.layers.enable(1);
     const map = new MapControls(camera, gl.domElement);
     map.target.set(...target);
-    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 62, minPolarAngle: 0.12, maxPolarAngle: 1.5, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
+    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 58, minPolarAngle: 0.12, maxPolarAngle: 1.52, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
     controls.current = map;
     set({ controls: map });
     const stopIntro = () => { state.current.intro = 1; };
@@ -101,9 +103,9 @@ function CityRig({ going, small }) {
       map.enabled = false;
       now.near = Math.min(1, now.near + dt / 0.95);
       const eased = now.near * now.near * (3 - 2 * now.near);
-      const [x, z] = doorOf(going);
-      camera.position.lerpVectors(now.from.eye, new Vector3(x, 0.95, z + 4.4), eased);
-      map.target.lerpVectors(now.from.target, new Vector3(x, 0.8, z), eased);
+      const [eye, aim] = doorOf(going);
+      camera.position.lerpVectors(now.from.eye, new Vector3(...eye), eased);
+      map.target.lerpVectors(now.from.target, new Vector3(...aim), eased);
       camera.lookAt(map.target);
       return;
     }
@@ -125,7 +127,7 @@ function CityRig({ going, small }) {
     if (zoom) eye.sub(map.target).multiplyScalar(MathUtils.clamp((away * (1 + zoom * dt * 1.3)), map.minDistance, map.maxDistance) / away).add(map.target);
     // Inside the city, and never through a wall or a roof.
     const kept = map.target.clone();
-    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 3), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
+    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 9), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
     eye.add(kept.clone().sub(map.target));
     map.target.copy(kept);
     map.update();
@@ -141,7 +143,7 @@ function Sun({ night, size, detail, follow }) {
   const frames = useRef(0);
   const { controls, scene } = useThree();
   const drawn = useRef('');
-  const [dx, dy, dz] = follow ? [-15, 17, 13] : [-7, 12, 9.5];
+  const [dx, dy, dz] = follow ? [-26, 30, 23] : [-7, 12, 9.5];
   useEffect(() => {
     const { target } = light.current;
     scene.add(target);
@@ -150,7 +152,7 @@ function Sun({ night, size, detail, follow }) {
   useFrame(({ gl }) => {
     if (!follow || !controls) return;
     // Nothing that throws a shadow moves, so they are only drawn again after travelling a few steps.
-    const [x, z] = [Math.round(controls.target.x / 5) * 5, Math.round(controls.target.z / 5) * 5];
+    const [x, z] = [Math.round(controls.target.x / 6) * 6, Math.round(controls.target.z / 6) * 6];
     if (drawn.current === `${x},${z},${scene.children.length}` && frames.current > 90) return;
     frames.current += 1;
     drawn.current = `${x},${z},${scene.children.length}`;
@@ -163,8 +165,8 @@ function Sun({ night, size, detail, follow }) {
     <directionalLight
       ref={light}
       position={[dx, dy, dz]}
-      intensity={night ? (follow ? 0.55 : 1.1) : follow ? 3.5 : 3.1}
-      color={night ? '#8fb0ea' : follow ? '#ffe6c4' : '#ffeed6'}
+      intensity={night ? (follow ? 0.7 : 1.1) : follow ? 4.6 : 3.1}
+      color={night ? '#8fb0ea' : follow ? '#ffe9cc' : '#ffeed6'}
       castShadow
       shadow-mapSize={[detail, detail]}
       shadow-bias={-0.0003}
@@ -174,7 +176,7 @@ function Sun({ night, size, detail, follow }) {
       shadow-camera-right={size}
       shadow-camera-top={size}
       shadow-camera-bottom={-size}
-      shadow-camera-far={follow ? 70 : 40}
+      shadow-camera-far={follow ? 110 : 40}
     />
   );
 }
@@ -184,9 +186,21 @@ function Weather({ night, size, detail, close }) {
   const get = useThree((state) => state.get);
   useEffect(() => {
     const { gl, scene, invalidate } = get();
+    if (!close) {
+      // Over the city a photographed sky does this, as soon as it has arrived.
+      let gone = false;
+      setNight(night);
+      skyFor(night).then((sky) => {
+        if (gone) return;
+        sky.mapping = EquirectangularReflectionMapping;
+        scene.environment = sky;
+        scene.environmentIntensity = night ? 0.75 : 0.17;
+      }, () => {});
+      return () => { gone = true; };
+    }
     const sky = makeSky(gl, night);
     scene.environment = sky.texture;
-    scene.environmentIntensity = night ? (close ? 3 : 0.95) : close ? 0.72 : 0.62;
+    scene.environmentIntensity = night ? 3 : 0.72;
     setNight(night);
     invalidate();
     return () => {
@@ -197,6 +211,7 @@ function Weather({ night, size, detail, close }) {
   return (
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
+      {!close && <hemisphereLight args={night ? ['#3a5078', '#4a3826', 0.9] : ['#cfe3f5', '#c9b391', 0.75]} />}
       <Sun night={night} size={size} detail={detail} follow={!close} />
     </>
   );
@@ -226,7 +241,7 @@ function SetDown({ children, still }) {
 }
 
 const SCENES = {
-  town: { from: START.eye, light: 23, fov: 34 },
+  town: { from: START.eye, light: 31, fov: 36 },
   hub: { from: [2.7, 1.75, 6.6], look: [0, 0.8, 0.1], span: [3.25, 2.5], sway: 0.26, drift: 0.08, orbit: 0.85, light: 3.4, fov: 26 },
   vehicle: { from: [2.6, 1.25, 4.4], look: [0, 0.17, 0], span: [1.35, 0.72], sway: 0.4, drift: 0.12, orbit: 1.1, light: 1.5, fov: 18 },
   parcel: { from: [2.2, 1.7, 4.4], look: [0, 0.32, 0], span: [2.1, 1.5], sway: 0.35, drift: 0.12, orbit: 0.9, light: 2.8, fov: 26 },
@@ -273,7 +288,7 @@ const onScroll = (changed) => {
 };
 const useCovered = (pinned) => useSyncExternalStore(onScroll, () => pinned && window.scrollY > window.innerHeight * 0.95);
 
-const HAZE = { day: '#c6d9e6', night: '#1c2740' };
+const HAZE = { day: '#c9d6dd', night: '#1c2740' };
 
 export default function Stage({ scene, id, night }) {
   const box = useRef(null);
@@ -301,17 +316,19 @@ export default function Stage({ scene, id, night }) {
         dpr={[1, town ? (plain && !small ? 1 : 1.4) : small ? 1.5 : 1.75]}
         // Nothing is drawn while the scene is off screen, and only single frames for people who prefer less motion.
         frameloop={!ready || !visible || covered ? 'never' : still && !town ? 'demand' : 'always'}
-        camera={{ fov: setup.fov, near: scene === 'town' ? 0.15 : 0.3, far: 240, position: setup.from }}
+        camera={{ fov: setup.fov, near: scene === 'town' ? 0.15 : 0.3, far: 420, position: setup.from }}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', toneMappingExposure: 0.95 }}
         style={{ touchAction: town ? 'none' : 'pan-y' }}
       >
-        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 34, 118]} />}
+        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 42, 190]} />}
         <Night.Provider value={night}>
           <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
-          {town && !plain && !still && <Effects night={night} onSlow={() => setPlain(true)} />}
-          {town && <Prepare onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
-          {town ? <CityRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
-          <Subject scene={scene} id={id} still={still} large={small} night={night} onOpen={town ? open : undefined} />
+          <Suspense fallback={null}>
+            {town && !plain && !still && <Effects night={night} onSlow={() => setPlain(true)} />}
+            {town && <Prepare wait={skyFor(night)} onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
+            {town ? <CityRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
+            <Subject scene={scene} id={id} still={still} large={small} night={night} onOpen={town ? open : undefined} />
+          </Suspense>
         </Night.Provider>
       </Canvas>
     </div>

@@ -3,8 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import { BackSide, Color, ShaderMaterial, SphereGeometry } from 'three';
 import { once } from './materials';
 
-const DAY = { high: '#2f74b8', mid: '#8fbfe2', low: '#e9eef0', cloud: '#ffffff', shade: '#a9bccb', glow: '#fff1cf' };
-const DARK = { high: '#050b18', mid: '#101d36', low: '#3a3f56', cloud: '#2a3550', shade: '#121b30', glow: '#a9c0ee' };
+const DAY = { high: '#2b6cab', mid: '#7fb0d6', low: '#d3dee4', cloud: '#ffffff', shade: '#b4c3cf', glow: '#fff1cf' };
+const DARK = { high: '#040812', mid: '#0b1428', low: '#2c2f45', cloud: '#232b42', shade: '#0f1626', glow: '#a9c0ee' };
 
 /** A sky with drifting clouds, a sun or moon, and stars. All of it is worked out on the graphics card. */
 export function Sky({ night }) {
@@ -32,11 +32,11 @@ export function Sky({ night }) {
           float toSun = max(dot(w, normalize(vec3(-0.55, 0.42, -0.72))), 0.0);
           color += glow * (pow(toSun, 900.0) * 2.0 + pow(toSun, 24.0) * 0.16 * (1.0 - night * 0.5));
           vec2 at = w.xz / (up + 0.16) * 1.15 + time * vec2(0.006, 0.002);
-          float thick = smoothstep(0.47, 0.78, puffs(at));
+          float thick = smoothstep(0.52, 0.86, puffs(at));
           float under = smoothstep(0.4, 0.9, puffs(at + vec2(0.09, 0.12)));
           color = mix(color, mix(cloud, shade, under * 0.75), thick * smoothstep(0.02, 0.2, up) * 0.92);
-          vec2 cell = floor(w.xy / max(0.2, abs(w.z)) * 190.0);
-          color += night * step(0.9975, hash(cell)) * (1.0 - thick) * smoothstep(0.08, 0.3, up) * 0.8;
+          vec2 cell = floor(w.xy / max(0.2, abs(w.z)) * 420.0);
+          color += night * step(0.9988, hash(cell)) * (1.0 - thick) * smoothstep(0.08, 0.3, up) * 0.8;
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -44,5 +44,5 @@ export function Sky({ night }) {
     });
   }, [night]);
   useFrame(({ camera }, dt) => { dome.current.position.copy(camera.position); dome.current.material.uniforms.time.value += Math.min(dt, 0.1); });
-  return <mesh ref={dome} geometry={once('sky-dome', () => new SphereGeometry(100, 40, 24))} material={material} renderOrder={-10} />;
+  return <mesh ref={dome} geometry={once('sky-dome', () => new SphereGeometry(300, 40, 24))} material={material} renderOrder={-10} />;
 }

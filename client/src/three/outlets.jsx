@@ -72,7 +72,7 @@ export function chiller(b, at, turn = 0) {
 }
 
 /** The black water tank on almost every roof in the city. */
-function tank(b, [x, y, z]) {
+export function tank(b, [x, y, z]) {
   b.box('concrete', [0.3, 0.05, 0.3], [x, y + 0.025, z], '#9d9b95');
   b.cyl('satin', 0.12, 0.22, [x, y + 0.16, z], '#1d2023', { n: 26 });
   [0.09, 0.14, 0.19, 0.24].forEach((up) => b.ring('satin', 0.12, 0.005, [x, y + up, z], '#2a2e32', { turn: [Math.PI / 2, 0, 0], n: 26 }));
@@ -81,12 +81,12 @@ function tank(b, [x, y, z]) {
   b.tube('frame', [[x + 0.12, y + 0.08, z], [x + 0.18, y + 0.08, z], [x + 0.18, y + 0.01, z + 0.1]], 0.008, '#b9bdbd', { n: 10 });
 }
 
-const drain = (b, x, z, height) => {
+export const drain = (b, x, z, height) => {
   b.cyl('satin', 0.014, height, [x, height / 2, z], '#c9cbc7', { n: 10 });
   for (let y = 0.15; y < height; y += 0.35) b.box('frame', [0.036, 0.01, 0.036], [x, y, z], '#84888a');
 };
 
-function shelves(b, { w, h, d = 0.1, levels = 4, goods, size = [0.035, 0.075], frame = '#e7e5df', full = 0.94, back = true }) {
+export function shelves(b, { w, h, d = 0.1, levels = 4, goods, size = [0.035, 0.075], frame = '#e7e5df', full = 0.94, back = true }) {
   const gap = h / levels;
   if (back) b.box('inside', [w, h, 0.008], [0, h / 2, -d / 2], frame);
   for (let level = 0; level < levels; level += 1) {
@@ -110,7 +110,7 @@ export const planter = (b, at, [w, h, d], { pot = '#5c5f61', plant = 0.13, turn 
   b.box('hedge', [w * 0.94, plant, d * 0.92], [0, h + plant / 2 - 0.01, 0], '#ffffff', { r: 0.035 });
 });
 
-const bollard = (b, x, z) => {
+export const bollard = (b, x, z) => {
   b.cyl('metal', 0.016, 0.2, [x, 0.1, z], '#c9ced1', { n: 14 });
   b.cyl('frame', 0.017, 0.02, [x, 0.165, z], '#d9a514', { n: 14 });
 };
@@ -189,7 +189,7 @@ export function parasol(b, x, z, color) {
   }
 }
 
-function terraceTable(b, x, z, turn = 0) {
+export function terraceTable(b, x, z, turn = 0) {
   b.group([x, 0, z], turn, () => {
     b.cyl('wood', 0.115, 0.014, [0, 0.185, 0], '#b57b45', { n: 26 });
     b.cyl('frame', 0.009, 0.18, [0, 0.09, 0], STEEL, { n: 10 });
@@ -275,7 +275,7 @@ function restaurant(b) {
 
 /* ---------- Grocery: a neighbourhood supermarket ---------- */
 
-function fruitStand(b, x, z, kinds) {
+export function fruitStand(b, x, z, kinds) {
   kinds.forEach(([color, radius], i) => {
     const [row, column] = [Math.floor(i / 4), i % 4];
     const at = [x + (column - 1.5) * 0.205, 0.2 - row * 0.1, z + row * 0.17];
@@ -297,7 +297,7 @@ function fruitStand(b, x, z, kinds) {
   });
 }
 
-function trolley(b, x, z) {
+export function trolley(b, x, z) {
   b.group([x, 0, z], Math.PI / 2, () => {
     const wire = '#cfd4d6';
     for (let i = 0; i <= 5; i += 1) {
@@ -356,7 +356,7 @@ function supermarket(b) {
 
 /* ---------- Health: a pharmacy with a clinic above ---------- */
 
-function cross(b, at, size, turn = 0) {
+export function cross(b, at, size, turn = 0) {
   b.group(at, turn, () => {
     [[size, size * 0.34], [size * 0.34, size]].forEach(([w, h]) => {
       b.box('frame', [w + 0.018, h + 0.018, 0.05], [0, 0, 0], '#e9eeec');
