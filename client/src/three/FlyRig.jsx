@@ -16,8 +16,8 @@ const yawOf = ([ex, , ez], [ax, , az]) => Math.atan2(ex - ax, ez - az);
 const pitchOf = ([ex, ey, ez], [ax, ay, az]) => Math.atan2(ay - ey, Math.hypot(ax - ex, az - ez));
 
 /**
- * A camera that can go anywhere and look at anything, like a drone. Dragging takes hold of the ground and pulls it
- * along, or turns the camera when "look around" is on. The right button and two fingers always turn it. The wheel
+ * A camera that can go anywhere and look at anything, like a drone. It goes the way you drag, by as much ground as the
+ * pointer crossed, or looks that way when "look around" is on. The right button and two fingers always turn it. The wheel
  * and a pinch fly towards whatever is under them. `goal` is where it should be, and the camera glides after it.
  */
 export default function FlyRig({ going, small }) {
@@ -64,8 +64,8 @@ export default function FlyRig({ going, small }) {
     };
     const look = (dx, dy) => {
       const step = MathUtils.degToRad(camera.fov) / box.clientHeight;
-      goal.current.yaw += dx * step * 1.25;
-      goal.current.pitch = MathUtils.clamp(goal.current.pitch + dy * step * 1.25, -1.5, 1.4);
+      goal.current.yaw -= dx * step * 1.25;
+      goal.current.pitch = MathUtils.clamp(goal.current.pitch - dy * step * 1.25, -1.5, 1.4);
     };
     const fly = (x, y, share) => {
       const way = ray(x, y);
@@ -97,8 +97,8 @@ export default function FlyRig({ going, small }) {
       }
       fingers.set(event.pointerId, [x, y]);
       const [held, there] = turning || mode === 'look' ? [] : [ground(...last), ground(x, y)];
-      if (held && there) go(goal.current, held.sub(there).clampLength(0, Math.max(1.5, goal.current.at.y * 0.4)));
-      else look(x - last[0], y - last[1]); // There is no ground to hold in the sky, so it turns instead.
+      if (held && there) go(goal.current, there.sub(held).clampLength(0, Math.max(1.5, goal.current.at.y * 0.4)));
+      else look(x - last[0], y - last[1]); // There is no ground to cross in the sky, so it turns instead.
     };
     const up = (event) => { fingers.delete(event.pointerId); gap = 0; };
     const wheel = (event) => {
