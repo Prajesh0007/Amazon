@@ -15,7 +15,7 @@ async function ask(path) {
   if (!response.ok) throw new Error(`Photon answered ${response.status}`);
   const places = ((await response.json()).features || [])
     .filter(({ properties, geometry }) => properties.countrycode === 'IN' && geometry?.type === 'Point')
-    .map(({ properties, geometry: { coordinates: [lng, lat] } }) => ({ address: nameOf(properties), lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }))
+    .map(({ properties, geometry: { coordinates: [lng, lat] } }) => ({ address: nameOf(properties), city: properties.city || properties.county || properties.state || '', postalCode: /^[1-9]\d{5}$/.test(properties.postcode) ? properties.postcode : '', lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }))
     .filter(({ address, lat, lng }) => address.length > 1 && lat >= 6 && lat <= 38 && lng >= 68 && lng <= 98);
   if (seen.size >= KEEP) seen.delete(seen.keys().next().value);
   seen.set(path, places);
@@ -25,9 +25,9 @@ async function ask(path) {
 /** Up to six places, the ones close to where the person already is first. */
 const search = async (words, near) => {
   const found = await ask(`/api/?${new URLSearchParams({ q: words.toLowerCase(), lat: near.lat.toFixed(1), lon: near.lng.toFixed(1), limit: 8, lang: 'en' })}`);
-  return found.filter((place, i) => found.findIndex((other) => other.address === place.address) === i).slice(0, 6);
+  return found.map(({ address, lat, lng }) => ({ address, lat, lng })).filter((place, i, all) => all.findIndex((other) => other.address === place.address) === i).slice(0, 6);
 };
 /** What a spot on the map is called. */
-const nameAt = async ({ lat, lng }) => (await ask(`/reverse?${new URLSearchParams({ lat: lat.toFixed(4), lon: lng.toFixed(4), limit: 1, lang: 'en' })}`))[0]?.address || null;
+const nameAt = async ({ lat, lng }) => (await ask(`/reverse?${new URLSearchParams({ lat: lat.toFixed(4), lon: lng.toFixed(4), limit: 1, lang: 'en' })}`))[0] || null;
 
 module.exports = { search, nameAt };

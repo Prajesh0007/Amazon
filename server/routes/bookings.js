@@ -4,7 +4,7 @@ const Product = require('../models/Product');
 const StayNight = require('../models/StayNight');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
-const { roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax } = require('../services/pricing');
+const { roadDistanceKm, priced, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax } = require('../services/pricing');
 const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { requireDb, writeLimiter, placeLimiter } = require('../middleware/security');
@@ -14,6 +14,7 @@ const Captain = require('../models/Captain');
 const User = require('../models/User');
 const Photo = require('../models/Photo');
 const { notify } = require('../services/notices');
+const { bookingOffer } = require('../services/offers');
 
 const atomically = require('../utils/atomically');
 const inTurn = require('../utils/inTurn');
@@ -58,7 +59,7 @@ const fareOf = (product, km, hours) => (hours ? rentFare(product, hours) : rideF
 const near = { lat: z.coerce.number().min(6).max(38).default(19.05), lng: z.coerce.number().min(68).max(98).default(72.86) };
 const offline = () => { throw new AppError(503, 'Address search is not answering. Choose a place from the list or press the map.'); };
 router.get('/places', placeLimiter, validate({ query: z.object({ q: text(3, 100, 'The place'), ...near }) }), async (req, res) => res.json(await places.search(req.valid.query.q, req.valid.query).catch(offline)));
-router.get('/place-name', placeLimiter, validate({ query: z.object(near) }), async (req, res) => res.json({ address: await places.nameAt(req.valid.query).catch(() => null) }));
+router.get('/place-name', placeLimiter, validate({ query: z.object(near) }), async (req, res) => res.json({ address: null, ...(await places.nameAt(req.valid.query).catch(() => null)) }));
 
 /** Fares for every vehicle. Open to everyone, so people can see a price before signing in. */
 router.post('/ride-quote', validate({ body: rideTrip }), async (req, res) => {
@@ -145,7 +146,7 @@ const takeNights = async (place, nights, session) => {
 const findService = async (id, serviceType) => {
   const product = await Product.findOne({ _id: id, serviceType, isActive: true }).lean();
   if (!product) throw new AppError(404, 'That service is no longer available.');
-  return product;
+  return priced(product);
 };
 
 /** Nothing is paid in advance, so a person can only hold a few at a time. */
@@ -154,7 +155,8 @@ const checkHeld = async (user, bookingType, more, words, session) => {
   if ((await Booking.countDocuments({ user, bookingType, status: { $in: ['Pending', 'Confirmed'] }, ...more }).session(session)) >= MAX_HELD) throw new AppError(409, `You already have ${MAX_HELD} ${words} booked. Finish or cancel one first.`);
 };
 /** What every booking form sends along: its own key, and the total it showed. */
-const asked = { requestKey: z.uuid().optional(), expectedTotal: z.number().min(0).optional() };
+const asked = { requestKey: z.uuid().optional(), expectedTotal: z.number().min(0).optional(), code: z.string().trim().max(20).optional() };
+const usedCode = (error) => (error.code === 11000 && error.message.includes('one_use_of_a_code') ? new AppError(409, 'You have already used that code.') : error);
 const samePrice = (expected, total) => {
   if (expected !== undefined && Math.abs(expected - total) >= 1) throw new AppError(409, `The price changed while you were here. It is now ₹${total.toLocaleString('en-IN')}. Refresh the page to see it, then book again.`);
 };
@@ -188,16 +190,19 @@ router.post('/ride', writeLimiter, validate({ body: rideTrip.extend({ service: o
   const later = Boolean(scheduledFor);
   const product = await findService(service, 'Ride');
   const distanceKm = rideDistance(req.valid.body);
-  const totalPrice = fareOf(product, distanceKm, rentHours);
+  const fare = fareOf(product, distanceKm, rentHours);
+  const { discount, offer } = await bookingOffer(req.valid.body.code, 'Ride', fare, req.user._id, 'rides');
+  const totalPrice = fare - discount;
   samePrice(req.valid.body.expectedTotal, totalPrice);
   const near = later ? [] : await captainsNear(pickup, req.user._id);
   const prefer = await sameCaptain(req.valid.body.again, req.user._id);
   const { booking } = await bookOnce(req, [], async (session) => {
     if (later) await checkHeld(req.user._id, 'Ride', { later: true, scheduledFor: { $gt: new Date() } }, 'rides', session);
-    return { ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer, pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice };
+    return { ...baseBooking(req, product, 'Pending'), ...(near.length && { near, nearUntil: new Date(Date.now() + HEAD_START_MS) }), offer, discount, bookingType: 'Ride', later, scheduledFor, hours: later ? Booking.hoursOf(scheduledFor, Math.max(2, rentHours || 0)) : undefined, stops: stops.length && !rentHours ? stops : undefined, rentHours, pin: newPin(), prefer, pickupLocation: pickup, dropLocation: drop, distanceKm, totalPrice };
   }).catch((error) => {
     // One ride at a time: the unique index lets no second one through.
-    throw error.code === 11000 ? new AppError(409, 'You already have a ride in progress. Finish or cancel it first.') : error;
+    if (error.code === 11000 && !error.message.includes('one_use_of_a_code')) throw new AppError(409, 'You already have a ride in progress. Finish or cancel it first.');
+    throw usedCode(error);
   });
   res.status(201).json(present(booking));
 });
@@ -210,14 +215,15 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   if (String(product.seller) === String(req.user._id)) throw new AppError(409, 'You cannot book your own place.');
   const list = nightList(start, nights);
   const taxPrice = stayTax(product, nights);
-  const totalPrice = Math.round(product.price * nights) + taxPrice;
+  const { discount, offer } = await bookingOffer(req.valid.body.code, 'Stay', Math.round(product.price * nights), req.user._id, 'stays');
+  const totalPrice = Math.round(product.price * nights) + taxPrice - discount;
   samePrice(req.valid.body.expectedTotal, totalPrice);
   const { booking, isNew } = await bookOnce(req, [`stay:${product._id}`], async (session) => {
     await checkHeld(req.user._id, 'Stay', { 'dates.checkOut': { $gt: new Date() } }, 'stays', session);
     await takeNights(product._id, list, session);
-    return { ...baseBooking(req, product, 'Confirmed'), pin: newPin(), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice, totalPrice };
-  });
-  if (isNew && product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
+    return { ...baseBooking(req, product, 'Confirmed'), pin: newPin(), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice, offer, discount, totalPrice };
+  }).catch((error) => { throw usedCode(error); });
+  if (isNew && product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/business/desk');
   res.status(201).json(booking);
 });
 
@@ -225,14 +231,16 @@ router.post('/home-service', writeLimiter, validate({ body: z.object({ service: 
   const { service, address, at, problem } = req.valid.body;
   const product = await findService(service, 'HomeService');
   const scheduledFor = visitTime(req.valid.body.scheduledFor);
-  samePrice(req.valid.body.expectedTotal, product.price);
+  const { discount, offer } = await bookingOffer(req.valid.body.code, 'HomeService', product.price, req.user._id, 'home help');
+  const totalPrice = product.price - discount;
+  samePrice(req.valid.body.expectedTotal, totalPrice);
   const { photos } = req.valid.body;
   if (photos.length && (await Photo.countDocuments({ _id: { $in: photos.map((url) => url.slice(-24)) }, owner: req.user._id })) !== new Set(photos).size) throw new AppError(400, 'Add your own photos.');
   const prefer = (await sameCaptain(req.valid.body.again, req.user._id)) || (await chosenWorker(req.valid.body.worker, product.category));
   const { booking } = await bookOnce(req, [], async (session) => {
     await checkHeld(req.user._id, 'HomeService', { scheduledFor: { $gt: new Date() } }, 'visits', session);
-    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, at, problem, prefer, totalPrice: product.price };
-  });
+    return { ...baseBooking(req, product, 'Pending'), pin: newPin(), skill: product.category, guaranteeDays: product.guaranteeDays, photos: photos.length ? photos : undefined, bookingType: 'HomeService', scheduledFor, hours: Booking.hoursOf(scheduledFor), address, at, problem, prefer, offer, discount, totalPrice };
+  }).catch((error) => { throw usedCode(error); });
   res.status(201).json(booking);
 });
 
@@ -249,7 +257,7 @@ router.post('/:id/redo', writeLimiter, validate({ params: idParam, body: z.objec
   const booking = await Booking.create({ user, service, serviceName, image, address, at, skill, bookingType: 'HomeService', status: 'Pending', statusHistory: [{ status: 'Pending' }], scheduledFor, hours: Booking.hoursOf(scheduledFor), pin: newPin(), problem: req.valid.body.problem, prefer: worker ? first.captain : undefined, redoOf: first._id, totalPrice: 0 }).catch((error) => {
     throw error.code === 11000 ? new AppError(409, 'You have already booked the free visit for this job.') : error;
   });
-  if (worker) await notify(first.captain, `${serviceName}: the problem came back. Please go again, under the guarantee.`, '/captain-dashboard');
+  if (worker) await notify(first.captain, `${serviceName}: the problem came back. Please go again, under the guarantee.`, '/partners/desk');
   res.status(201).json(present(booking));
 });
 
@@ -308,7 +316,7 @@ router.post('/:id/messages', writeLimiter, validate({ params: idParam, body: z.o
   if (stay.status !== 'Confirmed' || +stay.dates.checkOut + 7 * 86_400_000 < Date.now()) throw new AppError(409, 'This booking is over, so messages are closed.');
   if ((await StayMessage.countDocuments({ booking: stay._id })) >= 200) throw new AppError(409, 'This conversation is full. Write to the help desk instead.');
   const { _id, at } = await StayMessage.create({ booking: stay._id, user: req.user._id, from, text: req.valid.body.text });
-  await notify(from === 'guest' ? host : stay.user, `${req.user.name.split(' ')[0]} wrote about ${stay.serviceName}.`, from === 'guest' ? '/seller' : '/orders?tab=bookings');
+  await notify(from === 'guest' ? host : stay.user, `${req.user.name.split(' ')[0]} wrote about ${stay.serviceName}.`, from === 'guest' ? '/business/desk' : '/orders?tab=bookings');
   res.status(201).json({ _id, from, text: req.valid.body.text, at });
 });
 
@@ -325,7 +333,7 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
       // A stay can be cancelled until the time its host set, or until it starts if it was booked before there was one.
       $or: [{ bookingType: { $ne: 'Stay' } }, { cancelBy: { $gt: new Date() } }, { cancelBy: null, 'dates.checkIn': { $gt: new Date() } }],
     },
-    { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } },
+    { $set: { status: 'Cancelled' }, $unset: { offer: 1 }, $push: { statusHistory: { status: 'Cancelled' } } },
     { returnDocument: 'after', session },
     );
     if (booking?.bookingType === 'Stay') await freeNights(booking.service, nightList(booking.dates.checkIn, booking.nights), session);
@@ -336,10 +344,10 @@ router.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
     if (await Booking.exists({ _id: req.valid.params.id, user: req.user._id })) throw new AppError(409, 'Your captain is on the way or has started. If they do not turn up, you can cancel ten minutes after they set off.');
     throw new AppError(404, 'We could not find that booking.');
   }
-  if (booking.captain) await notify(booking.captain, `${booking.serviceName}${booking.scheduledFor ? ` on ${booking.scheduledFor.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric' })}` : ''} was cancelled by the customer.`, '/captain-dashboard');
+  if (booking.captain) await notify(booking.captain, `${booking.serviceName}${booking.scheduledFor ? ` on ${booking.scheduledFor.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric' })}` : ''} was cancelled by the customer.`, '/partners/desk');
   if (booking.bookingType === 'Stay') {
     const host = (await Product.findById(booking.service).select('seller').lean())?.seller;
-    if (host) await notify(host, `${req.user.name} cancelled ${booking.serviceName} from ${booking.dates.checkIn.toISOString().slice(0, 10)}.`, '/seller');
+    if (host) await notify(host, `${req.user.name} cancelled ${booking.serviceName} from ${booking.dates.checkIn.toISOString().slice(0, 10)}.`, '/business/desk');
   }
   res.json(booking);
 });
@@ -353,7 +361,7 @@ router.patch('/:id/time', writeLimiter, validate({ params: idParam, body: z.obje
     { returnDocument: 'before' },
   );
   if (!before) throw new AppError(409, 'This visit can no longer be moved.');
-  if (before.captain) await notify(before.captain, `${before.serviceName} was moved to another time and is open again.`, '/captain-dashboard');
+  if (before.captain) await notify(before.captain, `${before.serviceName} was moved to another time and is open again.`, '/partners/desk');
   res.json(await Booking.findById(before._id));
 });
 
@@ -373,7 +381,7 @@ router.post('/:id/extras/:extra', validate({ params: idParam.extend({ extra: obj
   const price = (await Booking.findOne(asked).select('extras').lean())?.extras.find((row) => String(row._id) === extra).price;
   const booking = price && (await Booking.findOneAndUpdate(asked, { $set: { 'extras.$.state': agree ? 'agreed' : 'refused' }, ...(agree && { $inc: { totalPrice: price, extrasPrice: price } }) }, { returnDocument: 'after' }).populate(withCaptain));
   if (!booking) throw new AppError(409, 'You have already answered that, or the visit is over.');
-  await notify(booking.captain._id, `${req.user.name.split(' ')[0]} said ${agree ? 'yes' : 'no'} to ₹${price} extra.`, '/captain-dashboard');
+  await notify(booking.captain._id, `${req.user.name.split(' ')[0]} said ${agree ? 'yes' : 'no'} to ₹${price} extra.`, '/partners/desk');
   res.json(present(booking));
 });
 

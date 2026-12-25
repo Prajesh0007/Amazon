@@ -9,8 +9,8 @@ import { HAZE } from './sky';
 import { Night } from './Model';
 import { skyFor } from './kit';
 import { makeSky, setNight } from './materials';
+import CityShop, { citySize } from './CityShop';
 import { Outlet } from './outlets';
-import { Walker } from './people';
 import { FrontDoor, Parcel } from './props';
 import { Route } from './route';
 import { Forecourt, LightPool, MovingRoad } from './street';
@@ -157,15 +157,10 @@ const SCENES = {
   door: { from: [1.6, 1.2, 6.4], look: [0, 1.38, 0], span: [3, 3.15], sway: 0.24, drift: 0.07, orbit: 0.4, light: 3.2, fov: 26 },
 };
 
-/** How tall each outlet is, so that it stands in the middle of the picture. */
-const HEIGHTS = { Shopping: 2.02, Food: 1.5, Grocery: 1.32, Pharmacy: 1.98, Stay: 3.15, Ride: 1.45, HomeService: 1.9, Villa: 1.5, Cabin: 1.62, Houseboat: 1.05 };
+/** How tall each of the other stays is, so that it stands in the middle of the picture. */
+const HEIGHTS = { Villa: 1.5, Cabin: 1.62, Houseboat: 1.05 };
 /** What each place stands on, when that is not a pavement. */
 const GROUND = { Cabin: 'grass', Houseboat: 'water' };
-/** Passers-by keep clear of what stands on the pavement: [look, distance from the front, pace, start]. */
-const PASSERS = {
-  Shopping: [[1, 1.02, 0.17, 0.4], [3, 1.1, 0.15, 4.4]], Food: [[1, 1.1, 0.16, 5]], Grocery: [[0, 1.08, 0.17, 4.6]],
-  Pharmacy: [[2, 1.06, 0.15, 1], [3, 1.12, 0.18, 5]], Stay: [[1, 1.1, 0.15, 5.4]], Ride: [[4, 1.1, 0.16, 5]],
-};
 /** Every vehicle fills the same space, so a motorcycle is not a speck next to an SUV. */
 const scaleOf = (kind) => 1 / Math.max(0.72, sizeOf(kind)[0]);
 const framing = (scene, id) => {
@@ -174,6 +169,8 @@ const framing = (scene, id) => {
     const height = sizeOf(id)[1] * scaleOf(id);
     return { ...setup, look: [0.02, height / 2 - 0.07, 0], span: [setup.span[0], height + 0.36] };
   }
+  const size = scene === 'hub' && citySize(id);
+  if (size) return { ...setup, look: [0, size[1] / 2 - 0.1, 0.1], span: [size[0] * 1.22, size[1] + 0.5] };
   const height = scene === 'hub' && HEIGHTS[id];
   return height ? { ...setup, look: [0, height / 2 - 0.06, 0.1], span: [setup.span[0], height + 0.62] } : setup;
 };
@@ -183,10 +180,11 @@ function Subject({ scene, id, onOpen, still, large, sky }) {
   if (scene === 'vehicle') {
     return <><MovingRoad speed={still ? 0 : 1.7} /><group key={id} dispose={null}><DriveIn still={still}><Vehicle kind={id} speed={still ? 0 : 16} scale={scaleOf(id)} /></DriveIn></group></>;
   }
-  if (scene === 'route') return <Route status={id} still={still} />;
+  if (scene === 'route') return <Route id={id} still={still} />;
   if (scene === 'door') return <group dispose={null}><Forecourt kerb={1.9} reach={2.7} /><FrontDoor /></group>;
   if (scene === 'parcel') return <group dispose={null}><Forecourt kerb={9} reach={1.7} /><SetDown still={still}><Parcel open={id === 'open'} rotation={[0, 0.25, 0]} /></SetDown></group>;
-  return <group key={id} dispose={null}><Forecourt ground={GROUND[id]} /><Outlet id={id} people />{PASSERS[id]?.map(([look, z, pace, start]) => <Walker key={look} look={look} z={z} pace={pace} start={start} />)}<LightPool at={[0, 0.012, 0.95]} size={[2.8, 1.5]} strength={0.5} /></group>;
+  if (citySize(id)) return <group key={id} dispose={null}><CityShop id={id} /></group>;
+  return <group key={id} dispose={null}><Forecourt ground={GROUND[id]} /><Outlet id={id} people /><LightPool at={[0, 0.012, 0.9]} size={2.6} /></group>;
 }
 
 /** A shop's opening picture stays in place while the page slides over it. Once it is covered, drawing stops. */

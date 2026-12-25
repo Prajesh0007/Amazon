@@ -1,3 +1,4 @@
+import Rush from '../components/Rush';
 import { useEffect, useState } from 'react';
 import Choices from '../components/Choices';
 import PartPrices from '../components/PartPrices';
@@ -195,7 +196,7 @@ export default function ProductDetails() {
               <Stars rating={product.rating} count={product.numReviews} />
               {product.seller?.name && <span className="text-soft">From {product.seller.restaurant ? <Link to={`/restaurant/${product.seller.restaurant}`} className="link">{product.seller.name}</Link> : product.seller.name}</span>}
             </p>
-            <p className="font-semibold text-4xl tabular-nums"><Price product={product} /> {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p>
+            <p className="font-semibold text-4xl tabular-nums"><Price product={product} /> {unit && <span className="font-sans text-lg font-normal text-soft">{unit}</span>}</p><Rush rush={product.rush} />
             <p className="prose-width text-lg">{product.description}</p>
             {product.amenities?.length > 0 && <ul className="flex flex-wrap gap-2">{product.amenities.map((name) => <li key={name} className="rounded-[8px] border bg-paper px-3 py-1">{name}</li>)}</ul>}
             {product.serviceType === 'Food' && <p>{product.allergens ? product.allergens.length ? <><strong>Contains {product.allergens.join(', ').toLowerCase()}.</strong> Tell the kitchen about a serious allergy, because dishes are cooked side by side.</> : 'None of the common allergens are in the recipe. Dishes are cooked side by side, so tell the kitchen about a serious allergy.' : 'The kitchen has not said what can set off an allergy. Ask before you order if you have one.'}</p>}

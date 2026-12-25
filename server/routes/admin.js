@@ -11,6 +11,9 @@ const Offer = require('../models/Offer');
 const Question = require('../models/Question');
 const Review = require('../models/Review');
 const { SKILLS } = require('./applications');
+const Paper = require('../models/Paper');
+const { checkOneKind, shorten } = require('../services/papers');
+const { profit } = require('../services/profit');
 const { updateRating } = require('../services/reviews');
 const Business = require('../models/Business');
 const Payout = require('../models/Payout');
@@ -26,6 +29,8 @@ const inTurn = require('../utils/inTurn');
 const router = express.Router();
 router.use(protect, admin);
 
+const BUSY = ['Placed', 'Packed', 'Out for delivery'];
+
 const audit = (req, action, target, detail) => AuditLog.create({ actor: req.user._id, actorName: req.user.name, action, target: String(target), detail });
 
 /** A captain who loses access cannot finish their jobs: unstarted ones are offered again, started ones end without charge. */
@@ -40,7 +45,8 @@ router.get('/stats', async (req, res) => {
   const since = weekAgo();
   const live = { status: { $nin: ['Cancelled', 'Returned'] } };
   const taken = { status: { $nin: ['Pending', 'Cancelled'] } }; // A job counts once someone has agreed to do it.
-  const [orders, bookings, users, pendingApplications, pendingListings, lowStock, dailyOrders, dailyBookings, byService] = await Promise.all([
+  const today = { $gte: new Date(`${new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`) };
+  const [orders, bookings, users, pendingApplications, pendingListings, lowStock, dailyOrders, dailyBookings, byService, kept, keptToday, liveOrders, liveBookings, unassigned, onDuty] = await Promise.all([
     Order.aggregate([{ $match: live }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     Booking.aggregate([{ $match: taken }, { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$totalPrice' } } }]),
     User.countDocuments({ status: 'active' }),
@@ -56,12 +62,24 @@ router.get('/stats', async (req, res) => {
       { $group: { _id: '$orderItems.serviceType', revenue: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } } } },
       { $sort: { revenue: -1 } },
     ]),
+    profit(),
+    profit(today),
+    Order.aggregate([{ $match: { status: { $in: BUSY } } }, { $group: { _id: { service: { $first: '$orderItems.serviceType' }, status: '$status' }, count: { $sum: 1 } } }]),
+    Booking.aggregate([{ $match: { status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } } }, { $group: { _id: { service: '$bookingType', status: '$status' }, count: { $sum: 1 } } }]),
+    Promise.all([Order.countDocuments({ status: { $in: ['Placed', 'Packed'] }, courier: null, 'orderItems.serviceType': { $in: ['Pharmacy', 'Shopping'] } }), Booking.countDocuments({ bookingType: 'HomeService', status: 'Pending', scheduledFor: { $gt: new Date() } })]).then(([a, b]) => a + b),
+    Captain.countDocuments({ onDuty: true }),
   ]);
 
   res.json({
     revenue: (orders[0]?.revenue || 0) + (bookings[0]?.revenue || 0),
     orders: orders[0]?.count || 0,
     bookings: bookings[0]?.count || 0,
+    profit: kept.profit,
+    profitToday: keptToday.profit,
+    withoutCost: kept.withoutCost,
+    live: [...liveOrders, ...liveBookings].map((row) => ({ ...row._id, count: row.count })),
+    unassigned,
+    onDuty,
     users,
     pendingApplications,
     pendingListings,
@@ -80,15 +98,15 @@ router.get('/service/:type', validate({ params: z.object({ type: z.enum(Product.
   const lines = (match) => [{ $match: { 'orderItems.serviceType': type, status: { $nin: ['Cancelled', 'Returned'] }, ...match } }, { $unwind: '$orderItems' }, { $match: { 'orderItems.serviceType': type, 'orderItems.gone': null } }];
   const money = { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } };
   const jobs = { bookingType: type, status: { $nin: ['Pending', 'Cancelled'] } };
-  const busy = ['Placed', 'Packed', 'Out for delivery'];
+  const busy = BUSY;
   const [totals, week, live, items, partners] = await Promise.all([
     booked ? Booking.aggregate([{ $match: jobs }, { $group: { _id: null, revenue: { $sum: '$totalPrice' }, count: { $sum: 1 } } }])
       : Order.aggregate([...lines(), { $group: { _id: '$_id', revenue: money } }, { $group: { _id: null, revenue: { $sum: '$revenue' }, count: { $sum: 1 } } }]),
     booked ? Booking.aggregate([{ $match: { ...jobs, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }])
       : Order.aggregate([...lines({ createdAt: { $gte: since } }), { $group: { _id: byDay('$createdAt'), revenue: money } }]),
-    booked ? Booking.find({ bookingType: type, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } }).sort({ createdAt: -1 }).limit(30).select('serviceName status createdAt scheduledFor dates totalPrice pickupLocation.address dropLocation.address address user captain helper').populate('user captain helper', 'name').lean()
+    booked ? Booking.find({ bookingType: type, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } }).sort({ createdAt: -1 }).limit(30).select('skill serviceName status createdAt scheduledFor dates totalPrice pickupLocation.address dropLocation.address address user captain helper').populate('user captain helper', 'name').lean()
       : Order.countDocuments({ 'orderItems.serviceType': type, status: { $in: busy } }),
-    Product.find({ serviceType: type, review: null, paused: null }).select('name price stock images isActive category variants seller').sort({ isActive: -1, stock: 1, name: 1 }).limit(200).lean(),
+    Product.find({ serviceType: type, review: null, paused: null }).select('name price +cost stock images isActive category variants seller').sort({ isActive: -1, stock: 1, name: 1 }).limit(200).lean(),
     Captain.find({ skills: { $in: WORK[type] } }).select('user onDuty rating numRatings skills').populate('user', 'name phone status role').limit(100).lean(),
   ]);
   const hands = partners.filter((row) => row.user?.role === 'captain' && row.user.status === 'active');
@@ -101,18 +119,18 @@ router.get('/service/:type', validate({ params: z.object({ type: z.enum(Product.
     bookings: booked ? live : [],
     daily: lastDays({ sales: week }),
     items,
-    partners: hands.map((row) => ({ _id: row._id, name: row.user.name, phone: row.user.phone || '', onDuty: row.onDuty, rating: row.rating, numRatings: row.numRatings, carrying: loads.get(String(row.user._id)) || 0 })),
+    partners: hands.map((row) => ({ _id: row._id, userId: row.user._id, name: row.user.name, phone: row.user.phone || '', onDuty: row.onDuty, rating: row.rating, numRatings: row.numRatings, carrying: loads.get(String(row.user._id)) || 0 })),
   });
 });
 
 /** Price, stock and whether it is on sale, without opening the whole listing. */
-router.patch('/items/:id', validate({ params: idParam, body: z.object({ price: z.number().min(1).max(10_000_000).optional(), stock: z.number().int().min(0).max(100_000).optional(), stockWas: z.number().int().min(0).optional(), isActive: z.boolean().optional() }).refine((v) => v.stock === undefined || v.stockWas !== undefined, 'Say how many there were.') }), async (req, res) => {
-  const { price, stock, stockWas, isActive } = req.valid.body;
+router.patch('/items/:id', validate({ params: idParam, body: z.object({ price: z.number().min(1).max(10_000_000).optional(), cost: z.number().min(0).max(10_000_000).optional(), stock: z.number().int().min(0).max(100_000).optional(), stockWas: z.number().int().min(0).optional(), isActive: z.boolean().optional() }).refine((v) => v.stock === undefined || v.stockWas !== undefined, 'Say how many there were.') }), async (req, res) => {
+  const { price, cost, stock, stockWas, isActive } = req.valid.body;
   const old = await Product.findOne({ _id: req.valid.params.id, review: null, paused: null }).lean();
   if (!old) throw new AppError(404, 'We could not find that item.');
-  if ((price !== undefined || stock !== undefined) && (old.seller || old.variants)) throw new AppError(409, 'Its seller sets the price and the stock.');
+  if ((price !== undefined || cost !== undefined || stock !== undefined) && (old.seller || old.variants)) throw new AppError(409, 'Its seller sets the price and the stock.');
   // Someone may have bought one while the page was open, so the count has to be the one the admin saw.
-  const item = await Product.findOneAndUpdate({ _id: old._id, ...(stock !== undefined && { stock: stockWas }) }, { $set: { ...(price !== undefined && { price }), ...(stock !== undefined && { stock }), ...(isActive !== undefined && { isActive }) } }, { returnDocument: 'after' }).lean();
+  const item = await Product.findOneAndUpdate({ _id: old._id, ...(stock !== undefined && { stock: stockWas }) }, { $set: { ...(price !== undefined && { price }), ...(cost !== undefined && { cost }), ...(stock !== undefined && { stock }), ...(isActive !== undefined && { isActive }) } }, { returnDocument: 'after' }).lean();
   if (!item) throw new AppError(409, 'The stock just changed. Look at the new number and try again.');
   const before = `₹${old.price}, ${old.stock} in stock`;
   if (!old.stock && item.stock > 0 && item.isActive) await tellWaiting(item._id);
@@ -169,6 +187,7 @@ router.patch(
 
 router.put('/captains/:id/skills', validate({ params: idParam, body: z.object({ skills: z.array(z.enum(SKILLS)).min(1, 'Choose at least one.').max(SKILLS.length) }) }), async (req, res) => {
   const { id } = req.valid.params;
+  checkOneKind(req.valid.body.skills);
   if (!(await User.exists({ _id: id, role: 'captain' }))) throw new AppError(404, 'We could not find that captain.');
   await Captain.updateOne({ user: id }, { $set: { skills: req.valid.body.skills } }, { upsert: true });
   await audit(req, 'captain.skills', id, req.valid.body.skills.join(', '));
@@ -191,26 +210,100 @@ router.delete('/questions/:id', validate({ params: idParam }), async (req, res) 
   res.status(204).end();
 });
 
-router.get('/applications', async (req, res) => {
-  res.json(await RoleApplication.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(50).populate('user', 'name email').lean());
+const DELIVERS = { Food: 'Food delivery', Grocery: 'Grocery delivery', Pharmacy: 'Medicine delivery', Shopping: 'Shopping delivery' };
+/** Someone who may do this kind of work and is not suspended. */
+const workerFor = async (id, skills) => {
+  const [person, desk] = await Promise.all([User.findOne({ _id: id, role: 'captain', status: 'active' }).select('name').lean(), Captain.findOne({ user: id }).select('skills').lean()]);
+  if (!person || !skills.every((skill) => desk?.skills.includes(skill))) throw new AppError(409, `Choose a partner who may do this: ${skills.join(', ')}.`);
+  return person;
+};
+const toPartner = z.object({ partner: objectId });
+
+/** Gives an order to a partner. Until they have collected it, it can be given to someone else. */
+router.post('/orders/:id/assign', validate({ params: idParam, body: toPartner }), async (req, res) => {
+  const { partner } = req.valid.body;
+  const before = await Order.findOne({ _id: req.valid.params.id, status: { $in: ['Placed', 'Packed'] } }).select('orderItems user courier').lean();
+  if (!before) throw new AppError(409, 'This order has already left, or it was cancelled.');
+  if (String(before.user) === partner) throw new AppError(409, 'They ordered this themselves.');
+  const person = await workerFor(partner, [...new Set(before.orderItems.map((line) => DELIVERS[line.serviceType]))]);
+  const saved = await Order.updateOne({ _id: before._id, status: { $in: ['Placed', 'Packed'] }, courier: before.courier ?? null }, { $set: { courier: partner }, $unset: { driverAt: 1 } });
+  if (!saved.modifiedCount && String(before.courier) !== partner) throw new AppError(409, 'This order just changed. Look again.');
+  const what = before.orderItems[0].name;
+  await notify(partner, `You are asked to bring an order with ${what}.`, '/partners/desk');
+  if (before.courier && String(before.courier) !== partner) await notify(before.courier, `Someone else will bring the order with ${what}.`, '/partners/desk');
+  await notify(before.user, `${person.name.split(' ')[0]} will bring your order with ${what}.`, `/orders/${before._id}`);
+  await audit(req, 'order.assign', before._id, person.name);
+  res.status(204).end();
 });
 
-router.post('/applications/:id/decision', validate({ params: idParam, body: z.object({ approve: z.boolean() }) }), async (req, res) => {
-  const { approve } = req.valid.body;
+/** Gives a home visit to a worker. */
+router.post('/bookings/:id/assign', validate({ params: idParam, body: toPartner }), async (req, res) => {
+  const { partner } = req.valid.body;
+  const open = { _id: req.valid.params.id, bookingType: 'HomeService', status: 'Pending', scheduledFor: { $gt: new Date() }, user: { $ne: partner } };
+  const visit = await Booking.findOne(open).select('skill serviceName user').lean();
+  if (!visit) throw new AppError(409, 'This visit is taken, cancelled or already over.');
+  const person = await workerFor(partner, [visit.skill]);
+  const saved = await Booking.updateOne(open, { $set: { captain: partner, status: 'Confirmed' }, $push: { statusHistory: { status: 'Confirmed' } } }).catch((error) => {
+    throw error.code === 11000 ? new AppError(409, `${person.name} already has a job around that time.`) : error;
+  });
+  if (!saved.modifiedCount) throw new AppError(409, 'This visit was just taken. Look again.');
+  await Promise.all([notify(partner, `You are asked to do ${visit.serviceName}.`, '/partners/desk'), notify(visit.user, `${person.name} will come for your ${visit.serviceName}.`, '/orders?tab=bookings')]);
+  await audit(req, 'booking.assign', visit._id, person.name);
+  res.status(204).end();
+});
+
+/** Gives one of the town's own restaurants to the person who runs it, so they can sign in and take its orders. */
+router.put('/kitchens/:id/owner', validate({ params: idParam, body: z.object({ email: z.string().trim().toLowerCase().max(160) }) }), async (req, res) => {
+  const [place, person] = await Promise.all([Business.findOne({ _id: req.valid.params.id, businessType: 'Restaurant' }), User.findOne({ email: req.valid.body.email, status: 'active' })]);
+  if (!place) throw new AppError(404, 'We could not find that restaurant.');
+  if (!person) throw new AppError(404, 'Nobody has signed up with that email. Ask them to create an account first.');
+  if (!['user', 'seller'].includes(person.role)) throw new AppError(409, `${person.name} already has another kind of account.`);
+  if (await Business.exists({ owner: person._id, _id: { $ne: place._id } })) throw new AppError(409, `${person.name} already runs another restaurant.`);
+  // Someone who already runs it does not lose it by a slip of the hand.
+  const given = await Business.updateOne({ _id: place._id, owner: null }, { $set: { owner: person._id } });
+  if (!given.modifiedCount) throw new AppError(409, `${place.name} already has someone who runs it.`);
+  await Product.updateMany({ business: place._id, serviceType: 'Food' }, { $set: { seller: person._id } });
+  if (person.role === 'user') { person.role = 'seller'; person.tokenVersion += 1; await person.save(); await endAllSessions(person._id); }
+  await notify(person._id, `You now run ${place.name}. Sign in on the restaurant site to take its orders.`, '/business/desk');
+  await audit(req, 'kitchen.owner', place._id, `${place.name} to ${person.email}`);
+  res.status(204).end();
+});
+
+/** A paper, for as long as its application is waiting. */
+router.get('/papers/:id', validate({ params: idParam }), async (req, res) => {
+  const paper = await Paper.findById(req.valid.params.id).select('+image');
+  if (!paper) throw new AppError(404, 'That photo is gone.');
+  await audit(req, 'paper.open', paper.user, paper.kind);
+  res.set('Cache-Control', 'no-store').type(paper.type).send(paper.image);
+});
+
+router.get('/applications', async (req, res) => {
+  const waiting = await RoleApplication.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(50).populate('user', 'name email').lean();
+  const photos = await Paper.find({ user: { $in: waiting.filter((row) => row.role === 'captain').map((row) => row.user?._id) } }).select('user kind').lean();
+  res.json(waiting.map((row) => ({ ...row, photos: photos.filter((photo) => String(photo.user) === String(row.user?._id)).map(({ _id, kind }) => ({ _id, kind })) })));
+});
+
+router.post('/applications/:id/decision', validate({ params: idParam, body: z.object({ approve: z.boolean(), reason: z.string().trim().max(200).optional() }) }), async (req, res) => {
+  const { approve, reason } = req.valid.body;
   const application = await RoleApplication.findOneAndUpdate(
     { _id: req.valid.params.id, status: 'pending' },
-    { $set: { status: approve ? 'approved' : 'rejected', decidedBy: req.user._id, decidedAt: new Date() } },
+    { $set: { status: approve ? 'approved' : 'rejected', ...(!approve && reason && { reason }), decidedBy: req.user._id, decidedAt: new Date() } },
     { returnDocument: 'after' },
   );
   if (!application) throw new AppError(409, 'This application has already been decided.');
+  // The photos have done their job. Of the numbers, the last four characters are enough from now on.
+  if (application.role === 'captain') {
+    await Paper.deleteMany({ user: application.user });
+    if (application.papers) await RoleApplication.updateOne({ _id: application._id }, { $set: { papers: shorten(application.toObject().papers) }, ...(!approve && { $unset: { panPrint: 1 } }) });
+  }
   // Only an ordinary account is promoted, so an approval can never lower an admin's access.
   if (approve) await User.updateOne({ _id: application.user, role: 'user' }, { $set: { role: application.role } });
   if (approve && application.role === 'seller') await Business.updateOne({ owner: application.user }, { $unset: { paused: 1 } });
   if (approve && application.role === 'seller') await Product.updateMany({ seller: application.user, paused: true }, { $set: { isActive: true }, $unset: { paused: 1 } });
   if (approve && application.role === 'captain') await Captain.updateOne({ user: application.user }, { $set: { skills: application.skills || ['Ride'] } }, { upsert: true });
   await audit(req, `application.${application.status}`, application.user, `${application.role}: ${application.businessName}`);
-  await notify(application.user, approve ? `You are approved as a ${application.role}. Sign out and in again to open your desk.` : 'Your application was not accepted this time.', '/partner');
-  res.json(application);
+  await notify(application.user, approve ? 'You are approved. Sign out and in again to open your desk.' : `Your application was not accepted this time.${reason ? ` ${reason}` : ''}`, application.role === 'captain' ? '/partners/join' : '/business/join');
+  res.json({ _id: application._id, status: application.status });
 });
 
 router.get('/listings', async (req, res) => res.json(await Product.find({ review: 'waiting' }).sort({ updatedAt: 1 }).limit(50).populate('seller', 'name email').lean()));
@@ -223,7 +316,7 @@ router.patch('/listings/:id', validate({ params: idParam, body: z.object({ appro
   const listing = await Product.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting', ...(seen && { updatedAt: new Date(seen) }) }, approve ? { $set: { isActive: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
   if (!listing) throw new AppError(409, 'This listing was changed or already decided. Refresh and look again.');
   await audit(req, approve ? 'listing.approve' : 'listing.decline', listing._id, listing.name);
-  await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
+  await notify(listing.seller, approve ? `${listing.name} is approved and on sale.` : `${listing.name} was not approved.${note ? ` ${note}` : ''}`, '/business/desk');
   if (approve) await tellWaiting(listing._id);
   res.json(listing);
 });
@@ -236,7 +329,7 @@ router.patch('/restaurants/:id', validate({ params: idParam, body: z.object({ ap
   const found = await Business.findOneAndUpdate({ _id: req.valid.params.id, review: 'waiting', updatedAt: new Date(seen) }, approve ? { $set: { isVerified: true }, $unset: { review: 1, reviewNote: 1 } } : { $set: { review: 'declined', reviewNote: note || '' } }, { returnDocument: 'after' });
   if (!found) throw new AppError(409, 'This restaurant was changed or already decided. Refresh and look again.');
   await audit(req, approve ? 'restaurant.approve' : 'restaurant.decline', found._id, found.name);
-  await notify(found.owner, approve ? `${found.name} is approved and open to customers.` : `${found.name} was not approved.${note ? ` ${note}` : ''}`, '/seller');
+  await notify(found.owner, approve ? `${found.name} is approved and open to customers.` : `${found.name} was not approved.${note ? ` ${note}` : ''}`, '/business/desk');
   res.json(found);
 });
 
@@ -268,7 +361,7 @@ router.post('/payouts', validate({ body: payoutKey.extend({ person: objectId }) 
   if (!row) throw new AppError(404, 'There is nothing to settle for that week.');
   await Payout.create({ person, kind, week, amount: row.amount, settledBy: req.user._id }).catch((error) => { throw error.code === 11000 ? new AppError(409, 'That week is already settled.') : error; });
   await audit(req, 'payout.settle', person, `${kind}, week of ${week}: ${row.amount}`);
-  await notify(person, `Your week of ${week} is settled.`, kind === 'seller' ? '/seller' : '/captain-dashboard');
+  await notify(person, `Your week of ${week} is settled.`, kind === 'seller' ? '/business/desk' : '/partners/desk');
   res.status(201).json({ amount: row.amount });
 });
 

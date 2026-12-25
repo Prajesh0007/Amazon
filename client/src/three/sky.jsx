@@ -50,13 +50,17 @@ export function Sky({ time }) {
       side: BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { time: { value: 0 }, night: { value: time === 'day' ? 0 : 1 }, stars: { value: time === 'night' ? 1 : 0.4 }, haze: { value: new Color(HAZE[time]) }, ...Object.fromEntries(Object.entries(paint).map(([name, color]) => [name, { value: new Color(color) }])) },
+      uniforms: { time: { value: 0 }, night: { value: time === 'day' ? 0 : 1 }, stars: { value: time === 'night' ? 1 : 0.3 }, moonlight: { value: { day: 0, evening: 0.75, night: 1 }[time] }, haze: { value: new Color(HAZE[time]) }, ...Object.fromEntries(Object.entries(paint).map(([name, color]) => [name, { value: new Color(color) }])) },
       vertexShader: 'varying vec3 way; void main() { way = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
         varying vec3 way;
-        uniform float time, night, stars;
+        uniform float time, night, stars, moonlight;
+        // Where each sea lies, how wide it is and how dark: Imbrium, Serenitatis, Tranquillitatis, Crisium, Fecunditatis, Nectaris, Nubium, Humorum, Procellarum.
+        const vec4 SEAS[9] = vec4[9](vec4(-0.26, 0.44, 0.33, 1.0), vec4(0.22, 0.42, 0.21, 0.95), vec4(0.38, 0.12, 0.25, 1.0), vec4(0.72, 0.28, 0.115, 1.0), vec4(0.62, -0.12, 0.17, 0.85), vec4(0.45, -0.24, 0.1, 0.8), vec4(-0.2, -0.32, 0.24, 0.85), vec4(-0.5, -0.38, 0.13, 0.95), vec4(-0.6, 0.12, 0.33, 0.9));
+        const vec3 moon = vec3(0.1086, 0.1392, -0.9843);
         uniform vec3 high, mid, low, ember, cloud, shade, glow, haze;
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        vec3 hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         float puffs(vec2 p) { float sum = 0.0, part = 0.5; for (int i = 0; i < 5; i++) { sum += part * noise(p); p = p * 2.03 + 17.0; part *= 0.5; } return sum; }
         void main() {
@@ -71,8 +75,57 @@ export function Sky({ time }) {
           float thick = smoothstep(0.52, 0.86, puffs(at)) * mix(1.0, 0.45, night);
           float under = smoothstep(0.4, 0.9, puffs(at + vec2(0.09, 0.12)));
           color = mix(color, mix(cloud, shade, under * 0.75), thick * smoothstep(0.02, 0.2, up) * 0.92);
-          vec2 cell = floor(w.xy / max(0.2, abs(w.z)) * 420.0);
-          color += night * stars * step(0.9992, hash(cell)) * (1.0 - thick) * smoothstep(0.3, 0.6, up);
+          float clear = (1.0 - thick) * smoothstep(0.04, 0.32, up) * night * stars;
+          // Three layers of stars: many faint ones, fewer bright ones. Each sits anywhere in its own cell, never in a row.
+          for (int layer = 0; layer < 3; layer++) {
+            float size = layer == 0 ? 95.0 : layer == 1 ? 58.0 : 30.0;
+            vec3 cell = floor(w * size);
+            vec3 pick = hash3(cell + float(layer) * 71.0);
+            if (pick.z > (layer == 0 ? 0.36 : layer == 1 ? 0.2 : 0.1)) continue;
+            vec3 star = normalize(cell + 0.2 + 0.6 * hash3(cell + 19.7));
+            float bright = pow(pick.x, 3.0) * 0.9 + 0.12;
+            float wide = (layer == 2 ? 0.0021 : layer == 1 ? 0.0014 : 0.00095) * (0.7 + 0.5 * pick.y);
+            float glint = 1.0 - smoothstep(wide * 0.25, wide, length(w - star));
+            float twinkle = 0.78 + 0.22 * sin(time * (1.5 + pick.y * 3.0) + pick.x * 40.0);
+            color += mix(vec3(1.0, 0.86, 0.7), vec3(0.75, 0.86, 1.0), pick.y) * glint * bright * twinkle * clear * (layer == 2 ? 2.6 : 1.5);
+          }
+          // The band of the Milky Way.
+          float band = exp(-pow(dot(w, normalize(vec3(0.52, 0.42, -0.74))) * 5.2, 2.0));
+          color += vec3(0.055, 0.062, 0.1) * band * (0.35 + 0.9 * puffs(w.xy * 5.0 + w.z * 3.0)) * clear;
+          // The moon as it looks from India: its dark seas where they really are, craters, rays from Tycho, and an edge in shadow.
+          vec3 side = normalize(cross(moon, vec3(0.0, 1.0, 0.0)));
+          vec2 disc = vec2(dot(w, side), dot(w, cross(side, moon))) / 0.034;
+          float far = length(disc);
+          float facing = step(0.0, dot(w, moon)) * moonlight;
+          if (far < 1.0 && facing > 0.0) {
+            vec3 ball = vec3(disc, sqrt(1.0 - far * far));
+            vec2 flat_ = disc * (1.0 + 0.28 * far * far); // The ground turns away near the edge.
+            vec2 rough = flat_ + (vec2(puffs(flat_ * 4.0 + 3.1), puffs(flat_ * 4.0 + 11.7)) - 0.48) * 0.34;
+            float seas = 0.0;
+            for (int i = 0; i < 9; i++) seas = max(seas, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.62, SEAS[i].z * 1.12, distance(rough, SEAS[i].xy))));
+            seas *= 0.78 + 0.44 * puffs(flat_ * 9.0);
+            float ground = 0.80 + 0.3 * (puffs(flat_ * 6.5 + 20.0) - 0.5) + 0.2 * (puffs(flat_ * 19.0) - 0.5);
+            // Craters of three sizes: a dark floor, a bright wall on the side away from the sun.
+            for (int k = 0; k < 3; k++) {
+              float grid = k == 0 ? 5.0 : k == 1 ? 10.0 : 19.0;
+              vec2 cell = floor(flat_ * grid);
+              vec3 pick = hash3(vec3(cell, float(k) * 7.0 + 2.0));
+              if (pick.z > 0.55) continue;
+              vec2 off = (flat_ * grid - cell - 0.3 - 0.4 * pick.xy) / (0.13 + 0.15 * pick.x);
+              float d = length(off);
+              ground += (exp(-pow((d - 1.0) * 4.0, 2.0)) * dot(off / max(d, 0.01), vec2(0.8, -0.3)) * 0.17 - 0.09 * (1.0 - smoothstep(0.5, 0.95, d))) * (1.0 - seas * 0.6);
+            }
+            vec2 tycho = flat_ - vec2(-0.14, -0.72);
+            float reach = length(tycho);
+            float ray = pow(max(0.0, noise(vec2(atan(tycho.y, tycho.x) * 5.0, 3.0))), 3.0);
+            ground += 0.26 * exp(-reach * 9.0) + 0.2 * ray * exp(-reach * 1.5) * (1.0 - seas * 0.5);
+            float lit = smoothstep(-0.04, 0.5, dot(ball, normalize(vec3(-0.66, 0.16, 0.74))));
+            vec3 surface = vec3(0.93, 0.89, 0.81) * ground * mix(1.0, 0.44, seas) * mix(vec3(1.0), vec3(0.93, 0.97, 1.05), seas);
+            surface *= (0.018 + 0.8 * lit) * (0.82 + 0.18 * ball.z);
+            color = mix(color, surface, smoothstep(1.0, 0.97, far) * facing * (1.0 - thick * 0.6));
+          }
+          // A soft ring in the damp air, outside the disc only, so that it does not wash the moon out.
+          color += vec3(0.3, 0.34, 0.42) * facing * smoothstep(0.97, 1.01, far) * (exp(-(far - 1.0) * 1.5) * 0.13 + exp(-far * 0.2) * 0.05);
           gl_FragColor = vec4(mix(haze, color, smoothstep(-0.01, 0.1, w.y)), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

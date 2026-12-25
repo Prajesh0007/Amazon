@@ -8,10 +8,10 @@ import Offers from '../components/Offers';
 import RestaurantCard from '../components/RestaurantCard';
 import StartGroup from '../components/StartGroup';
 import { MyTables } from '../components/Tables';
+import useAuthStore from '../store/useAuthStore';
 import { Button, Empty, Loading, Notice } from '../components/ui';
 import { inr, plural } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
-import useAuthStore from '../store/useAuthStore';
 
 const FILTERS = [['veg', 'Vegetarian'], ['quick', 'Cooks in 15 minutes'], ['filling', 'High in protein'], ['light', 'Under 500 kcal']];
 const SORTS = [['', 'Suggested'], ['rating', 'Best rated'], ['fast', 'Fastest delivery'], ['cheap', 'Lowest cost']];
@@ -64,7 +64,7 @@ export default function FoodHub() {
           {!data && !error && <Loading />}
           {data?.length === 0 && <Empty title="No restaurant cooks that yet" action={<Button variant="primary" onClick={clear}>See every restaurant</Button>}>Try another word, like dosa or pizza.</Empty>}
           {data?.length > 0 && <ul className="roll grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{data.map((place) => <RestaurantCard key={place._id} place={place} searched={searched} />)}</ul>}
-          <p className="mt-5">Do you cook? <Link to={user?.role === 'seller' ? '/seller' : '/partner'} className="link">Open your own restaurant here</Link></p>
+          <p className="mt-5">Do you cook? <Link to="/business" className="link">Open your own restaurant here</Link></p>
         </section>
         <MyTables list={tables} />
         <StartGroup />

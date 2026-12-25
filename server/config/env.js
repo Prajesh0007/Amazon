@@ -40,6 +40,13 @@ module.exports = {
   mailFrom: process.env.MAIL_FROM || '',
   // Links in emails use this and never the address of the request, which a visitor could fake.
   siteUrl: (process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5173')).replace(/\/$/, ''),
+  // How long an admin has to choose who does a medicine, shopping or home help job, before partners may take it themselves.
+  assignMinutes: Number(process.env.ASSIGN_MINUTES ?? 30),
+  // Online payment, through Razorpay. Without both, the site takes cash only.
+  razorpayId: process.env.RAZORPAY_KEY_ID || '',
+  razorpaySecret: process.env.RAZORPAY_KEY_SECRET || '',
+  razorpayHook: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+  razorpayUrl: 'https://api.razorpay.com/v1',
   cronSecret: process.env.CRON_SECRET || '', // Vercel sends it with the daily job.
   ollamaUrl: process.env.OLLAMA_BASE_URL || '',
   ollamaModel: process.env.OLLAMA_MODEL || 'qwen2.5',

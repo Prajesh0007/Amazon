@@ -4,10 +4,13 @@ import { tr } from './i18n';
 import Layout from './components/Layout';
 import PageProblem from './components/PageProblem';
 import { Button, Empty, Loading } from './components/ui';
+import { siteAt } from './lib/sites';
 import { turnBetween } from './lib/turn';
 import useAuthStore from './store/useAuthStore';
 import Home from './pages/Home';
 
+// The addresses the desks had while they were part of the customers' site.
+const MOVED = { seller: '/business/desk', 'pharmacy-desk': '/business/desk', partner: '/business/join', 'captain-dashboard': '/partners/desk' };
 const ROLE_NAMES = { admin: 'admins', seller: 'approved sellers', captain: 'approved captains', pharmacist: 'pharmacists' };
 
 /**
@@ -17,11 +20,12 @@ function Guard({ role, children }) {
   const { user, ready } = useAuthStore();
   const location = useLocation();
   if (!ready) return <Loading label="Checking your sign-in" />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  if (role && user.role !== role) {
+  const site = siteAt(location.pathname);
+  if (!user) return <Navigate to={`${site?.home || ''}/login`} replace state={{ from: location.pathname + location.search }} />;
+  if (role && ![role].flat().includes(user.role)) {
     return (
       <div className="wrap py-10">
-        <Empty title={`This page is for ${ROLE_NAMES[role]}`} action={role === 'admin' ? <Button to="/">Go to the town</Button> : <Button to="/partner" variant="primary">Apply to join</Button>}>
+        <Empty title={`This page is for ${ROLE_NAMES[[role].flat()[0]]}`} action={site?.join ? <Button to={site.join} variant="primary">{site.joinButton}</Button> : <Button to="/">Go to the town</Button>}>
           You are signed in as {user.email}, which does not have access.
         </Empty>
       </div>
@@ -69,12 +73,17 @@ const router = createBrowserRouter([{
       guarded('profile', () => import('./pages/Profile')),
       guarded('group/:code', () => import('./pages/GroupOrder')),
       guarded('help', () => import('./pages/Help')),
-      guarded('partner', () => import('./pages/Partner')),
-      guarded('pharmacy-desk', () => import('./pages/PharmacyDesk'), 'pharmacist'),
+      page('offers', () => import('./pages/Offers')),
       guarded('admin', () => import('./pages/Admin'), 'admin'),
       guarded('admin/:id', () => import('./pages/AdminService'), 'admin'),
-      guarded('seller', () => import('./pages/SellerDashboard'), 'seller'),
-      guarded('captain-dashboard', () => import('./pages/CaptainDashboard'), 'captain'),
+      page('business', () => import('./pages/SiteHome'), { id: 'business' }),
+      guarded('business/join', () => import('./pages/BusinessJoin')),
+      guarded('business/desk', () => import('./pages/BusinessDesk'), ['seller', 'pharmacist']),
+      page('partners', () => import('./pages/SiteHome'), { id: 'partners' }),
+      guarded('partners/join', () => import('./pages/PartnerJoin')),
+      guarded('partners/desk', () => import('./pages/CaptainDashboard'), 'captain'),
+      ...['business', 'partners', 'admin'].flatMap((site) => [page(`${site}/login`, () => import('./pages/Auth')), ...(site === 'admin' ? [] : [page(`${site}/register`, () => import('./pages/Auth'), { register: true })])]),
+      ...Object.entries(MOVED).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
       page('*', () => import('./pages/NotFound')),
     ],
   }],

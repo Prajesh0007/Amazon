@@ -9,13 +9,14 @@ const atomically = require('../utils/atomically');
 const Refill = require('../models/Refill');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
-const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, stockOf, taxRate, withTax, MAX_TIP } = require('../services/pricing');
+const { orderTotals, priced, choiceExtra, minutesIn, pointsEarned, roadDistanceKm, stockOf, taxRate, withTax, MAX_TIP } = require('../services/pricing');
 const { hasHad } = require('../services/reviews');
 const { closedKitchen } = require('../services/kitchens');
 const { changePoints } = require('../services/points');
 const PointsEntry = require('../models/PointsEntry');
 const { notify, tellWaiting } = require('../services/notices');
 const { applyOffer } = require('../services/offers');
+const pay = require('../services/payments');
 const { listSlots, slotIsFree } = require('../services/slots');
 const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const checkPin = require('../utils/checkPin');
@@ -50,7 +51,8 @@ const choiceIsReal = ({ choices = [] }, choice) => {
 };
 
 /** Looks up every item. The browser sends only ids and quantities; names and prices come from here. */
-const priceLines = async (requested) => {
+const lineKey = ({ product, choice }) => `${idOf(product)}|${choice || ''}`.replace(/\./g, '\uff0e'); // A map in MongoDB cannot have dots in its names.
+const priceLines = async (requested, held) => {
   const wanted = new Map(); // One line per item and choice.
   const quantities = new Map(); // Sizes and colours share the item's stock.
   requested.forEach(({ product, qty, choice }) => {
@@ -72,7 +74,7 @@ const priceLines = async (requested) => {
     if (left < (product.variants ? qty : quantities.get(id))) {
       throw new AppError(409, left ? `Only ${left} of ${product.name}${product.variants ? `, ${choice}` : ''} left. Lower the quantity to continue.` : `${product.name}${product.variants ? `, ${choice},` : ''} is sold out. Remove it to continue.`, { product: id, choice });
     }
-    return { rate: taxRate(product), product: product._id, name: product.name, image: product.images?.[0], price: product.price + choiceExtra(product, choice), qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller, minutes: minutesIn(product.timeToDeliver), business: product.business, counted: Boolean(product.variants), needsPrescription: product.needsPrescription };
+    return { rate: taxRate(product), product: product._id, name: product.name, image: product.images?.[0], price: held?.get(lineKey({ product: id, choice })) ?? product.price + choiceExtra(product, choice), usual: product.usual && product.usual + choiceExtra(product, choice), rush: product.rush, qty, choice: product.choices?.length ? choice : '', serviceType: product.serviceType, seller: product.seller, minutes: minutesIn(product.timeToDeliver), business: product.business, counted: Boolean(product.variants), needsPrescription: product.needsPrescription };
   });
 };
 
@@ -134,14 +136,14 @@ router.post('/quote', validate({ body: z.object({ items, tip, code, gift: z.bool
 });
 
 /** Checks, prices and saves an order. Asking twice with the same key gives back the first one. */
-async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {}) {
+async function placeOrder(person, body, { fromCart = true, upTo = Infinity, paid, onlyCheck = false } = {}) {
   const user = person._id;
   const { idempotencyKey, shippingAddress, paymentMethod } = body;
   const findMade = () => Order.findOne({ user, idempotencyKey });
   const already = await findMade();
   if (already) return { order: sameOrder(already, body) };
 
-  const found = await priceLines(body.items);
+  const found = await priceLines(body.items, paid?.prices);
   if (found.some((line) => String(line.seller) === String(user))) throw new AppError(409, 'You cannot buy your own listing.');
   const { discount, offer, problem } = await applyOffer(body.code, found, user, body.phone);
   const lines = withTax(found, discount);
@@ -152,6 +154,7 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
     throw new AppError(409, problem);
   }
   const slot = body.slot && new Date(body.slot);
+  if (slot && lines.some((line) => line.serviceType === 'Food')) throw new AppError(409, 'Food is cooked when you order it and comes straight away, so it has no delivery time to choose.');
   const closed = await closedKitchen(lines, slot || new Date());
   if (closed) throw new AppError(409, closed);
   const missing = await prescriptionMissing(lines, user);
@@ -163,6 +166,7 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
   if (expectedTotal !== undefined && Math.abs(expectedTotal - totals.totalPrice) >= 0.01) {
     throw new AppError(409, `A price changed while you were here. The total is now ₹${totals.totalPrice.toLocaleString('en-IN')}. Check it and place the order again.`);
   }
+  if (onlyCheck) return { lines, totals };
   let order;
   try {
     // All of this happens, or none of it. A crash half way cannot lose stock or points.
@@ -186,6 +190,7 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
         phone: body.phone,
         pin: String(crypto.randomInt(10_000)).padStart(4, '0'),
         paymentMethod,
+        ...(paid && { payment: { id: paid.id, method: paid.method }, isPaid: true, paidAt: new Date() }),
         ...totals,
         offer,
         slot,
@@ -207,15 +212,12 @@ async function placeOrder(person, body, { fromCart = true, upTo = Infinity } = {
     throw error;
   }
   const sellers = new Set(lines.filter((line) => line.seller).map((line) => String(line.seller)));
-  await Promise.all([...sellers].map((seller) => notify(seller, 'You have a new order to pack.', '/seller')));
+  const desk = lines[0].serviceType === 'Food' ? ['You have a new order. Accept it so cooking can start.', '/business/desk'] : ['You have a new order to pack.', '/business/desk'];
+  await Promise.all([...sellers].map((seller) => notify(seller, ...desk)));
   return { order, isNew: true };
 }
 
-router.post(
-  '/',
-  writeLimiter,
-  validate({
-    body: z.object({
+const checkout = z.object({
       items,
       tip,
       code,
@@ -228,13 +230,13 @@ router.post(
       paymentMethod: z.enum(['Cash on delivery'], { error: 'Choose how you want to pay.' }),
       expectedTotal: z.number().min(0).optional(),
       idempotencyKey: z.uuid(),
-    }),
-  }),
-  async (req, res) => {
-    const { order, isNew } = await placeOrder(req.user, req.valid.body);
-    res.status(isNew ? 201 : 200).json(order);
-  },
-);
+});
+
+// An order paid online comes through pay.js, once the money is there.
+router.post('/', writeLimiter, validate({ body: checkout }), async (req, res) => {
+  const { order, isNew } = await placeOrder(req.user, req.valid.body);
+  res.status(isNew ? 201 : 200).json(order);
+});
 
 /** Whether this person may review something. */
 router.get('/received', validate({ query: z.object({ product: objectId }) }), async (req, res) => res.json({ received: await hasHad(req.user._id, req.valid.query.product) }));
@@ -289,20 +291,40 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
   res.json(shown);
 });
 
-/** Where the driver is, sent by whoever brings the order. Kept only while it is on the road. */
+/** The restaurant or shop says yes, and how long it needs. */
+router.post('/:id/accept', writeLimiter, validate({ params: idParam, body: z.object({ minutes: z.number().int().min(5, 'Give at least 5 minutes.').max(120, 'Give at most 2 hours.') }) }), async (req, res) => {
+  const order = await Order.findById(req.valid.params.id).lean();
+  if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
+  const eta = order.slot ? order.eta : new Date(Date.now() + (req.valid.body.minutes + (await roadMinutes(order))) * 60_000);
+  const updated = await Order.findOneAndUpdate({ _id: order._id, status: 'Placed', acceptedAt: null }, { $set: { acceptedAt: new Date(), eta } }, { returnDocument: 'after' }).select('-idempotencyKey');
+  if (!updated) throw new AppError(409, 'This order was already accepted, or it was cancelled.');
+  await notify(order.user, `Your order with ${order.orderItems[0].name} was accepted and is being prepared.`, `/orders/${order._id}`);
+  res.json(forEyes(updated, req.user));
+});
+
+/** Where the driver is, sent by whoever brings the order. Kept only until it arrives. */
 router.put('/:id/location', validate({ params: idParam, body: spot }), async (req, res) => {
-  const order = await Order.findOne({ _id: req.valid.params.id, status: 'Out for delivery' }).select('orderItems.seller courier').lean();
+  const order = await Order.findOne({ _id: req.valid.params.id, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }).select('orderItems.seller courier status').lean();
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user) || (req.user.role === 'captain' && String(order.courier) === String(req.user._id)))) throw new AppError(404, 'We could not find an order on its way.');
-  await Order.updateOne({ _id: order._id, status: 'Out for delivery' }, { $set: { driverAt: { ...req.valid.body, at: new Date() } } });
+  await Order.updateOne({ _id: order._id, status: order.status }, { $set: { driverAt: { ...req.valid.body, at: new Date() } } });
   res.status(204).end();
 });
+
+/** Minutes on the road from the shop to the door, at the pace of a city. */
+const roadMinutes = async (order) => {
+  const shop = (await Product.findById(order.orderItems[0].product).select('business').populate('business', 'location').lean())?.business;
+  const [from, to] = [shop?.location?.coordinates, order.shippingAddress.at];
+  return from?.lat && to?.lat ? Math.max(5, Math.round((roadDistanceKm(from, to) / 20) * 60)) : 15;
+};
 
 const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Delivered: 'has arrived', Cancelled: 'was cancelled', Returned: 'has been returned' };
 
 /** Moves an order on. Its stock, packs and points move with it, or nothing does. */
 const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
   const changes = { status, ...set };
-  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), ...(['seller', 'captain'].includes(by.role) && { cashWith: by._id }), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
+  if (status === 'Packed') changes.acceptedAt = order.acceptedAt || new Date();
+  if (status === 'Out for delivery' && !order.slot && order.orderItems[0].serviceType === 'Food') changes.eta = new Date(Date.now() + (await roadMinutes(order)) * 60_000);
+  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), ...(!order.isPaid && { isPaid: true, paidAt: new Date() }), ...(['seller', 'captain'].includes(by.role) && { cashWith: by._id }), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
   const back = status === 'Cancelled' || status === 'Returned';
   let updated;
   await atomically(async (session) => {
@@ -310,12 +332,17 @@ const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
     updated = await Order.findOneAndUpdate({ _id: order._id, status: order.status, ...match }, { $set: changes, $push: { statusHistory: { status } }, $unset: { driverAt: 1, ...(status === 'Cancelled' && { offer: 1 }) } }, { returnDocument: 'after', session }).select('-idempotencyKey');
     if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
     if (back) await putBack(updated.orderItems, session);
+    if (back && updated.payment?.id) {
+      await pay.owe(`order:${order._id}`, updated.payment.id, updated.totalPrice, session);
+      await Order.updateOne({ _id: order._id }, { $inc: { refunded: updated.totalPrice } }, { session });
+    }
     // Points come with a delivery. A cancelled or returned order gives back what was spent and takes back what it earned.
     const points = status === 'Delivered' ? updated.pointsEarned : back ? updated.pointsUsed - updated.pointsEarned : 0;
     await changePoints(order.user, points, status === 'Delivered' ? 'earned' : 'returned', { order: order._id }, session);
   });
   if (back) await Promise.all(updated.orderItems.map((line) => tellWaiting(line.product)));
-  if (updated.courier && String(updated.courier) !== String(by._id) && ['Packed', 'Cancelled'].includes(status)) await notify(updated.courier, status === 'Packed' ? `An order with ${order.orderItems[0].name} is ready to collect.` : `The order with ${order.orderItems[0].name} was cancelled. You do not have to bring it.`, '/captain-dashboard');
+  if (back && updated.payment?.id) await pay.sendRefunds(updated.payment.id);
+  if (updated.courier && String(updated.courier) !== String(by._id) && ['Packed', 'Cancelled'].includes(status)) await notify(updated.courier, status === 'Packed' ? `An order with ${order.orderItems[0].name} is ready to collect.` : `The order with ${order.orderItems[0].name} was cancelled. You do not have to bring it.`, '/partners/desk');
   if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };
@@ -374,9 +401,11 @@ const removeLine = async (order, index, gone, by) => {
     ).select('-idempotencyKey');
     if (!updated) throw new AppError(409, 'This order just changed. Refresh and try again.');
     await putBack([line], session);
+    if (order.payment?.id) await pay.owe(`order:${order._id}:${index}`, order.payment.id, order.totalPrice - Math.max(0, due), session);
     await changePoints(order.user, pointsBack - (order.pointsEarned - earned), 'returned', { order: order._id }, session);
   });
   await tellWaiting(line.product);
+  if (order.payment?.id) await pay.sendRefunds(order.payment.id);
   if (String(order.user) !== String(by._id)) await notify(order.user, `${line.name} was ${gone}.`, `/orders/${order._id}`);
   return updated;
 };
@@ -432,4 +461,6 @@ module.exports = router;
 module.exports.placeOrder = placeOrder;
 module.exports.setStatus = setStatus;
 module.exports.items = items;
+module.exports.checkout = checkout;
+module.exports.lineKey = lineKey;
 module.exports.phone = phone;

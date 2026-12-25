@@ -4,18 +4,20 @@ import { Link } from '../components/Link';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { useAction, useTitle } from '../lib/hooks';
+import { siteAt, siteOfRole } from '../lib/sites';
 import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import Scene from '../three/Scene';
 
-const LANDING = { admin: '/admin', seller: '/seller', captain: '/captain-dashboard', pharmacist: '/pharmacy-desk' };
 
 /** Only addresses inside this app, so a crafted link cannot send someone elsewhere after signing in. */
-const safePath = (path) => (typeof path === 'string' && /^\/(?!\/)/.test(path) && !/^\/(login|register)/.test(path) ? path : null);
+const safePath = (path) => (typeof path === 'string' && /^\/(?!\/)/.test(path) && !/^\/(\w+\/)?(login|register)/.test(path) ? path : null);
 
 export default function Auth({ register = false }) {
   useTitle(register ? 'Create an account' : 'Sign in');
-  const { state } = useLocation();
+  const { pathname, state } = useLocation();
+  const site = siteAt(pathname);
+  const home = site?.home || '';
   const { user, ready } = useAuthStore();
   const demo = useAppStore(isDemo);
   const canMail = useAppStore((state) => state.health?.email);
@@ -30,14 +32,14 @@ export default function Auth({ register = false }) {
   });
 
   // Runs after a successful sign-in too, and picks the right desk for each role.
-  if (user) return <Navigate to={safePath(state?.from) || LANDING[user.role] || '/'} replace />;
+  if (user) return <Navigate to={safePath(state?.from) || (site && !site.roles.includes(user.role) ? site.join || '/' : siteOfRole(user.role)?.desk) || '/'} replace />;
   if (!ready) return <Loading />;
 
   return (
     <div className="wrap grid items-center gap-8 py-8 md:min-h-[34rem] md:grid-cols-2">
       <div className="order-2 md:order-1">
-        <h1 className="text-5xl">{register ? 'Get a key to the town' : 'Welcome back'}</h1>
-        <p className="mb-6 mt-2 text-lg text-soft">{register ? 'One account works in all seven shops.' : 'Sign in to order, book and see your history.'}</p>
+        <h1 className="text-5xl">{site ? (register ? site.joinButton : `Sign in to ${site.name}`) : register ? 'Get a key to the town' : 'Welcome back'}</h1>
+        <p className="mb-6 mt-2 text-lg text-soft">{site ? (register ? 'First create an account, then tell us about your work.' : 'This page is only for people who work here.') : register ? 'One account works in all seven shops.' : 'Sign in to order, book and see your history.'}</p>
         {demo ? (
           <Notice>Accounts are switched off in this preview because no database is connected. You can still look around every shop.</Notice>
         ) : (
@@ -62,10 +64,10 @@ export default function Auth({ register = false }) {
             </Field>
             {submit.error && Object.keys(submit.fields).length === 0 && <Notice tone="error">{submit.error}</Notice>}
             <Button type="submit" variant="primary" busy={submit.busy}>{register ? 'Create account' : 'Sign in'}</Button>
-            <p>
+            {site?.id !== 'admin' && <p>
               {register ? 'Already have an account?' : 'New here?'}{' '}
-              <Link className="link" to={register ? '/login' : '/register'} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
-            </p>
+              <Link className="link" to={`${home}/${register ? 'login' : 'register'}`} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
+            </p>}
             {!register && canMail && <p><Link className="link" to="/forgot">Forgot your password?</Link></p>}
           </form>
         )}

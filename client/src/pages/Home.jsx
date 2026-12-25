@@ -8,9 +8,9 @@ import Scene from '../three/Scene';
 /** The way into each shop when the browser cannot draw the city. */
 const ShopDoors = () => (
   <ul className="wrap grid min-h-dvh grid-cols-2 content-center gap-3 py-20 sm:grid-cols-4">
-    {SERVICES.map(({ id, name, path, icon: Icon }) => (
+    {SERVICES.map(({ id, name, shop, path, icon: Icon }) => (
       <li key={id} data-hue={id}>
-        <Link to={path} className="block-card block-lift grid justify-items-start gap-3 p-4 font-display text-xl"><Icon size={34} className="text-hue" aria-hidden="true" /> {name}</Link>
+        <Link to={path} className="block-card block-lift grid justify-items-start gap-3 p-4 font-display text-xl"><Icon size={34} className="text-hue" aria-hidden="true" /> <span>{shop}<span className="block font-sans text-base text-soft">{name}</span></span></Link>
       </li>
     ))}
   </ul>
@@ -56,14 +56,14 @@ export default function Home() {
       {/* The buildings cannot be reached with a keyboard or heard by a screen reader, so the same doors are here. */}
       <nav aria-label="Sites in this town" className="absolute inset-x-0 bottom-5 z-10 flex justify-center">
         <ul className="flex flex-wrap justify-center gap-2">
-          {SERVICES.map(({ id, name, path }) => <li key={id} data-hue={id}><Link to={path} className="btn btn-primary sr-only focus:not-sr-only focus:!px-5 focus:!py-2">{name}</Link></li>)}
+          {SERVICES.map(({ id, name, shop, path }) => <li key={id} data-hue={id}><Link to={path} className="btn btn-primary sr-only focus:not-sr-only focus:!px-5 focus:!py-2">{shop}, {name}</Link></li>)}
         </ul>
       </nav>
       <Scene scene="town" sky={sky} className={`absolute inset-0 transition-opacity duration-1000 ${ready ? '' : 'opacity-0'}`} fallback={<ShopDoors />} fallen={() => setReady(true)} />
       {!ready && <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center font-display text-3xl text-white">Opening the city</p>}
       {ready && (
         <>
-          <p className={`pointer-events-none absolute left-3 right-3 top-20 z-10 mx-auto w-fit max-w-lg rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:top-6 sm:max-w-md ${moved ? 'opacity-0' : ''}`}>Drag to travel and scroll or pinch to fly closer. Choose “Look around” to look anywhere. Press a building to go in.</p>
+          <p className={`pointer-events-none absolute left-3 right-3 top-20 z-10 mx-auto w-fit max-w-lg rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:top-6 sm:max-w-md ${moved ? 'opacity-0' : ''}`}>Drag or scroll to travel. Pinch or press + to fly closer. Choose “Look around” to look anywhere. Press a building to go in.</p>
           <div role="group" aria-label="What dragging does" className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 gap-2">
             {[['travel', 'Travel', Hand], ['look', 'Look around', Eye]].map(([id, name, Icon]) => <button key={id} type="button" className="chip !min-h-12" aria-pressed={mode === id} onClick={() => { setMode(id); tell('mode', id); }}><Icon size={19} aria-hidden="true" />{name}</button>)}
           </div>

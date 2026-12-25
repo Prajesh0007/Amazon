@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { partsOf } from '../lib/services';
 import { useGo } from '../components/Link';
-import { Banknote } from 'lucide-react';
 import api, { messageFrom } from '../api/apiClient';
 import AddressFields from '../components/AddressFields';
+import PayPicker from '../components/PayPicker';
+import Rush from '../components/Rush';
+import { payOnline } from '../lib/pay';
+import useAppStore from '../store/useAppStore';
 import { Button, Empty, Field, Notice, PageHead, Photo, Skeleton, Total } from '../components/ui';
 import { Link } from '../components/Link';
 import { arrival, inr, photoAt, slotText } from '../lib/format';
@@ -46,7 +49,10 @@ export default function Checkout() {
   const [tip, setTip] = useState(0);
   const [placed, setPlaced] = useState(false); // The cart is emptied while the page is still turning.
   // One key per checkout. Pressing the button twice, or retrying after a lost connection, cannot order twice.
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setKey] = useState(() => crypto.randomUUID());
+  const online = useAppStore((state) => Boolean(state.health?.payments));
+  const [chosen, setPay] = useState(null);
+  const pay = chosen || (online ? 'upi' : 'cash');
   const { code, setCode } = useCartStore();
   const [typed, setTyped] = useState(code);
   const apply = () => setCode(typed.trim().toUpperCase());
@@ -60,11 +66,14 @@ export default function Checkout() {
 
   const place = useAction(async () => {
     const shippingAddress = { address: address.address, city: address.city, postalCode: address.postalCode, at: address.at };
-    const { data } = await api.post('/orders', { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, phone, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey }).catch((error) => {
+    const body = { items: toLines(items), tip, code: quote.data.discount ? code : undefined, slot: slot || undefined, note: note.trim() || undefined, gift: gift === null ? undefined : { message: gift }, usePoints, shippingAddress, phone, paymentMethod: 'Cash on delivery', expectedTotal: quote.data.totalPrice, idempotencyKey };
+    const data = await (pay === 'cash' ? api.post('/orders', body).then((answer) => answer.data) : payOnline(body, pay)).catch((error) => {
       quote.reload(); // If a price changed, show the new total next to the message.
       slots.reload();
+      if (pay !== 'cash') setKey(crypto.randomUUID()); // A payment that was sent back is over. The next try is a new order.
       throw error;
     });
+    if (!data) return; // They closed the payment window. Nothing was charged.
     if (remember) await useAuthStore.getState().updateProfile({ address: shippingAddress, phone }).catch(() => {});
     setPlaced(true);
     await navigate(`/orders/${data._id}`, { replace: true, state: { placed: true } });
@@ -92,10 +101,11 @@ export default function Checkout() {
             <label className="mt-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--teal)]" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Save this address and number for next time</label>
           </section>
           <section className="block-card grid gap-4 p-5 sm:p-6">
-            <h2 className="text-2xl">When should it come?</h2>
-            <Field label="Delivery time">
+            <h2 className="text-2xl">{hasFood ? 'Anything to add?' : 'When should it come?'}</h2>
+            {hasFood && <p className="text-soft">Food is cooked when you order it and comes straight to you.</p>}
+            {!hasFood && <Field label="Delivery time">
               {(control) => <select {...control} className="input" value={slot} onChange={(event) => setSlot(event.target.value)}><option value="">As soon as possible</option>{slots.data?.map(({ start, left }) => <option key={start} value={start} disabled={!left}>{slotText(start)}{left ? left < 6 ? `, ${left} left` : '' : ', full'}</option>)}</select>}
-            </Field>
+            </Field>}
             <Field label={hasFood ? 'Note for the kitchen or the driver (optional)' : 'Note for the driver (optional)'} maxLength={200} placeholder={hasFood ? 'Less spicy, please' : 'Leave it with the guard'} value={note} onChange={(event) => setNote(event.target.value)} />
           </section>
           <section className="block-card p-5 sm:p-6">
@@ -108,10 +118,7 @@ export default function Checkout() {
             <label className="flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={gift !== null} onChange={(event) => setGift(event.target.checked ? '' : null)} /> Wrap it for ₹40 and leave the prices out</label>
             {gift !== null && <Field label="Message on the card (optional)" maxLength={150} placeholder="Happy birthday, Aai" value={gift} onChange={(event) => setGift(event.target.value)} />}
           </section>
-          <section className="block-card flex items-start gap-4 p-5 sm:p-6">
-            <Banknote size={30} className="mt-0.5 flex-none text-leaf" aria-hidden="true" />
-            <div><h2 className="text-2xl">Pay in cash</h2><p className="text-soft">Hand over the money when your order arrives. Online payment is not available yet.</p></div>
-          </section>
+          <PayPicker value={pay} onChange={setPay} online={online} />
         </div>
 
         <aside className="block-card grid gap-4 p-5 lg:sticky lg:top-24">
@@ -142,11 +149,12 @@ export default function Checkout() {
           ) : (
             <Skeleton className="h-36" />
           )}
+          <Rush rush={quote.data?.lines.find((line) => line.rush)?.rush} />
           {quote.data && !slot && <p className="font-semibold">Arrives {arrival(quote.data.eta)}</p>}
           {quote.data?.closed && <Notice tone="error">{quote.data.closed}</Notice>}
           {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription that covers this many packs. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
           {place.error && <Notice tone="error">{place.error}</Notice>}
-          <Button hold type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing || quote.data.closed)}>{quote.data ? `Hold to pay ${inr(quote.data.totalPrice)} on delivery` : 'Place order'}</Button>
+          <Button hold type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing || quote.data.closed)}>{quote.data ? pay === 'cash' ? `Hold to order, pay ${inr(quote.data.totalPrice)} at the door` : `Hold to pay ${inr(quote.data.totalPrice)}` : 'Place order'}</Button>
         </aside>
       </form>
     </div>

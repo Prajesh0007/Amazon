@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import { Snowflake, Users } from 'lucide-react';
 import StayMap from '../components/StayMap';
+import Offers from '../components/Offers';
 import HubHero, { Sheet } from '../components/HubHero';
 import { SaveButton } from '../components/ProductCard';
 import { Button, Empty, Field, Notice, Photo, Skeleton, Stars } from '../components/ui';
@@ -83,6 +84,7 @@ export default function StayHub() {
       </HubHero>
 
       <Sheet>
+        <Offers serviceType="Stay" />
         <section className="wrap mt-8" aria-label="Stays">
           <div className="scroll-row mb-5" role="group" aria-label="Kind of stay">
             <button type="button" className="chip" aria-pressed={!category} onClick={() => change({ category: '' })}>Everything</button>

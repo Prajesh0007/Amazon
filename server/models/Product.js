@@ -6,6 +6,7 @@ const productSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 160 },
   description: { type: String, required: true, maxlength: 4000 },
   price: { type: Number, required: true, min: 0 },
+  cost: { type: Number, min: 0, select: false }, // What the town paid for one. Only the admin sees it, to work out the profit.
   category: { type: String, required: true, trim: true },
   brand: { type: String, trim: true },
   images: [{ type: String }],

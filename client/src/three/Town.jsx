@@ -109,7 +109,7 @@ function Home({ service, onOpen, night, large }) {
     <group position={[x, 0, z]}>
       <Landmark id={id} />
       <Near within={22}><Crowd id={id} /></Near>
-      <sprite ref={label} material={tag(tr(service.name), active, night)} position={[0, tall, 0]} center={[0.5, 0.1]} scale={[0.01, 0.01, 1]} renderOrder={5} {...press} />
+      <sprite ref={label} material={tag(tr(service.shop), active, night)} position={[0, tall, 0]} center={[0.5, 0.1]} scale={[0.01, 0.01, 1]} renderOrder={5} {...press} />
       <mesh visible={false} geometry={once('hit-box', () => new BoxGeometry(1, 1, 1))} material={once('unseen', () => new MeshBasicMaterial())} position={[0, tall / 2, 0]} scale={[reach[0], tall, reach[1]]} {...press} />
     </group>
   );
@@ -277,9 +277,8 @@ const MOVING = [
 const everyone = () => once('everyone', () => [...MOVING, ...motorists()]);
 const up = Math.PI / 2;
 const PARKED = [
-  ['white', -24.3, 4.85, up], ['silver', -23.3, 4.85, -up], ['blue', -21.3, 4.85, up], ['white', -20.3, 4.85, up], ['red', -18.3, 4.85, -up], ['black', -16.3, 4.85, up], ['gold', -15.3, 4.85, up],
-  ...[0, 1, 2, 3, 4].map((i) => ['taxi', 3.95 + i * 1.36, 2.22, 0]), ...[0, 1, 3, 4].map((i) => ['taxi', 3.95 + i * 1.36, 3.22, 0]),
-  ['black', -18.4, -8, 0], ['white', -21.2, -8, 0], ['black', 7.7, -7.4, 0], ['gold', 6.2, -7.4, 0], ['silver', 21.6, -7.6, 0],
+  ['white', -24.3, 4.85, up, 'Mini'], ['silver', -23.3, 4.85, -up, 'Sedan'], ['blue', -21.3, 4.85, up, 'SUV'], ['white', -20.3, 4.85, up, 'Electric'], ['red', -18.3, 4.85, -up, 'Mini'], ['black', -16.3, 4.85, up, 'SUV'], ['gold', -15.3, 4.85, up, 'Sedan'], ['taxi', -22.3, 4.85, up, 'Auto'], ['red', -17.5, 4.9, up, 'Bike'], ['red', -17.2, 4.9, up, 'Bike'],
+  ['black', -18.4, -8, 0, 'Sedan'], ['white', -21.2, -8, 0, 'SUV'], ['black', 7.7, -7.4, 0, 'SUV'], ['gold', 6.2, -7.4, 0, 'Sedan'], ['taxi', 4.7, -7.4, 0, 'Taxi'], ['taxi', 9.1, -7.4, 0, 'Auto'], ['silver', 21.6, -7.6, 0, 'Electric'],
 ];
 /** Who is out: [look, x, z, how far they walk, start]. */
 const PEOPLE = [[0, 0, 10.9, 6, 0], [2, 6, 11.3, 5, 3], [4, -8, 11.1, 5, 6], [1, -16, 11, 5, 1], [6, 15, 11.2, 5, 5], [3, 0, -7.2, 4, 2], [5, -3, 7.4, 3, 7], [7, 0, -0.9, 2, 4], [2, -19, -7.1, 4, 8], [4, 19, -7.1, 4, 1], [6, -19, 7.5, 4, 3], [1, 5, 7.3, 4, 9]];

@@ -17,8 +17,8 @@ const pitchOf = ([ex, ey, ez], [ax, ay, az]) => Math.atan2(ay - ey, Math.hypot(a
 
 /**
  * A camera that can go anywhere and look at anything, like a drone. It goes the way you drag, by as much ground as the
- * pointer crossed, or looks that way when "look around" is on. The right button and two fingers always turn it. The wheel
- * and a pinch fly towards whatever is under them. `goal` is where it should be, and the camera glides after it.
+ * pointer crossed, or looks that way when "look around" is on. The right button and two fingers always turn it. Scrolling
+ * travels the way it scrolls, and a pinch flies towards whatever is under it. `goal` is where it should be, and the camera glides after it.
  */
 export default function FlyRig({ going, small }) {
   const { gl, camera, set } = useThree();
@@ -105,7 +105,12 @@ export default function FlyRig({ going, small }) {
       event.preventDefault();
       if (flight.current.from) return;
       goal.current.pace = 7;
-      fly(event.clientX, event.clientY, MathUtils.clamp(-event.deltaY * (event.deltaMode ? 0.03 : 0.0011), -0.4, 0.4));
+      const [right, back] = [event.deltaX, event.deltaY].map((delta) => MathUtils.clamp(delta * (event.deltaMode ? 0.03 : 0.0011), -0.4, 0.4));
+      if (event.ctrlKey) { fly(event.clientX, event.clientY, MathUtils.clamp(-event.deltaY * 0.01, -0.4, 0.4)); return; } // A pinch on a touchpad arrives like this.
+      // The city moves like a page: scrolling up goes on, down comes back, and sideways goes sideways.
+      const { yaw, at } = goal.current;
+      const far = Math.max(6, at.y * 1.6);
+      go(goal.current, new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(-back * far).add(new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(right * far)));
     };
     const menu = (event) => event.preventDefault();
     const press = (on) => (event) => {

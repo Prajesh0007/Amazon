@@ -3,8 +3,8 @@ import api from '../api/apiClient';
 import { Notice } from './ui';
 
 /** Whoever is on the way shows where they are, every five seconds, until they stop or the job is over. */
-export default function ShareWhere({ path, who }) {
-  const [on, setOn] = useState(false);
+export default function ShareWhere({ path, who, start = false }) {
+  const [on, setOn] = useState(start);
   const [problem, setProblem] = useState(null);
   useEffect(() => {
     if (!on) return undefined;

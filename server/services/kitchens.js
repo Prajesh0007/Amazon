@@ -11,7 +11,7 @@ const closedKitchen = async (lines, time) => {
   if (away) return `${away.name} is not taking orders right now.`;
   const hour = hourIn(time);
   const shut = await Business.findOne({ _id: { $in: ids }, 'hours.opens': { $exists: true }, $or: [{ 'hours.opens': { $gt: hour } }, { 'hours.closes': { $lte: hour } }] }).select('name hours').lean();
-  return shut ? `${shut.name} cooks from ${clock(shut.hours.opens)} to ${clock(shut.hours.closes)}. Choose a delivery time in between.` : undefined;
+  return shut ? `${shut.name} cooks from ${clock(shut.hours.opens)} to ${clock(shut.hours.closes)}. Come back then.` : undefined;
 };
 
 module.exports = { closedKitchen };

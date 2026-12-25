@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import Offers from '../components/Offers';
 import HubHero, { Sheet } from '../components/HubHero';
 import { Button, Dialog, Empty, Notice, Photo, Skeleton, Stars } from '../components/ui';
 import VisitForm from '../components/VisitForm';
@@ -25,6 +26,7 @@ export default function GeniusHub() {
       </HubHero>
 
       <Sheet>
+        <Offers serviceType="HomeService" />
         <div className="wrap mt-8 grid gap-10">
           {error && <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>}
           {!data && !error && [1, 2].map((n) => <Skeleton key={n} className="h-56" />)}

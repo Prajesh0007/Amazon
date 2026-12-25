@@ -13,6 +13,9 @@ const taxRate = ({ serviceType, category, price }) => {
   return category === 'Fashion' && price <= 2500 ? 0.05 : 0.18;
 };
 
+const { rush } = require('./demand');
+
+const PER_KM = 12;
 const IST = 5.5 * 3_600_000;
 const dayNumber = () => Math.floor((Date.now() + IST) / 86_400_000);
 const DEAL_SHOPS = ['Shopping', 'Grocery'];
@@ -21,7 +24,13 @@ const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType
 /** The product as it is sold right now. */
 const priced = (product) => {
   if (product?.serviceType === 'Stay') return { ...product, taxRate: taxRate(product) };
-  if (!product || !isDeal(product)) return product;
+  if (!product) return product;
+  if (!isDeal(product)) {
+    const now = rush(product);
+    if (!now) return product;
+    const times = 1 + now.percent / 100;
+    return { ...product, price: Math.round(product.price * times), usual: product.price, rush: now, ...(product.serviceType === 'Ride' && { perKm: (product.perKm || PER_KM) * times }) };
+  }
   const off = (amount) => Math.round(amount * 0.85);
   const choices = product.choices?.map((choice) => (choice.add ? { ...choice, add: choice.add.map(off) } : choice));
   return { ...product, was: product.price, price: off(product.price), ...(choices && { choices }), dealEnds: new Date((dayNumber() + 1) * 86_400_000 - IST) };
@@ -66,7 +75,7 @@ const roadDistanceKm = (a, b) => {
   return Math.round(6371 * 2 * Math.asin(Math.sqrt(h)) * 1.3 * 10) / 10;
 };
 
-const rideFare = (product, km) => Math.round(product.price + (product.perKm || 12) * km);
+const rideFare = (product, km) => Math.round(product.price + (product.perKm || PER_KM) * km);
 
 const RENT_KM = 10; // Included in each hour.
 const rentFare = (product, hours) => rideFare(product, hours * RENT_KM);

@@ -10,6 +10,8 @@ const llm = require('./services/ollamaService');
 const { headers, corsPolicy, generalLimiter, requireDb } = require('./middleware/security');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 const { liveOffers } = require('./services/offers');
+const demand = require('./services/demand');
+const pay = require('./services/payments');
 
 const app = express();
 
@@ -19,6 +21,8 @@ app.set('trust proxy', 1);
 
 app.use(headers);
 app.use(corsPolicy);
+// Its signature covers the exact bytes, so it is read before anything turns it into an object.
+app.post('/api/pay/hook', express.text({ type: '*/*', limit: '64kb' }), async (req, res, next) => { await connectDB(); next(); }, requireDb, require('./routes/pay').hook);
 app.use(express.json({ limit: '64kb' }));
 app.use(cookieParser());
 if (process.env.NODE_ENV !== 'test') app.use(morgan(env.isProduction ? ':method :url :status :response-time ms' : 'dev'));
@@ -30,12 +34,12 @@ app.use('/api', (req, res, next) => {
 
 // Try to connect, but never fail the request here: browsing works without the database.
 app.use('/api', async (req, res, next) => {
-  await connectDB();
+  if (await connectDB()) await demand.refresh().catch((error) => console.error('[demand]', error.message)); // Prices stay as they were counted last.
   next();
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', database: isConnected() ? 'connected' : env.mongoUri ? 'offline' : 'missing', problem: dbProblem(), catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable(), email: mail.isOn() });
+  res.json({ status: 'ok', database: isConnected() ? 'connected' : env.mongoUri ? 'offline' : 'missing', problem: dbProblem(), catalogue: isConnected() ? 'live' : 'demo', signIn: isConnected() && Boolean(env.jwtSecret), aiWriting: llm.isAvailable(), email: mail.isOn(), payments: isConnected() && pay.enabled() });
 });
 
 app.use('/api/products', require('./routes/products'));
@@ -43,6 +47,7 @@ app.use('/api/ai', require('./routes/ai'));
 app.use('/api/bookings', require('./routes/bookings'));
 app.use('/api/auth', requireDb, require('./routes/auth'));
 app.use('/api/orders', requireDb, require('./routes/orders'));
+app.use('/api/pay', requireDb, require('./routes/pay'));
 app.use('/api/cart', requireDb, require('./routes/cart'));
 app.use('/api/applications', requireDb, require('./routes/applications'));
 app.use('/api/seller', requireDb, require('./routes/seller'));
@@ -58,6 +63,7 @@ app.get('/api/jobs/daily', requireDb, async (req, res) => {
   const given = Buffer.from(req.get('authorization') || '');
   const wanted = Buffer.from(`Bearer ${env.cronSecret}`);
   if (!env.cronSecret || given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return res.status(401).json({ message: 'Not allowed.' });
+  if (pay.enabled()) await pay.sendRefunds();
   return res.json({ weeklyOrders: await runRepeats() });
 });
 app.use('/api/photos', requireDb, require('./routes/photos'));

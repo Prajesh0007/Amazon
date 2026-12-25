@@ -5,14 +5,15 @@ import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import useCartStore, { countItems } from '../store/useCartStore';
 import { useMenu, useSky } from '../lib/hooks';
+import { siteOfRole } from '../lib/sites';
 import LanguagePicker from './LanguagePicker';
 import SearchSuggestions from './SearchSuggestions';
 import Updates from './Updates';
 
-const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Partner desk', '/captain-dashboard'], pharmacist: ['Pharmacy desk', '/pharmacy-desk'], user: ['Sell or take jobs', '/partner'] };
 
 function AccountMenu({ user }) {
   const { box, open, setOpen } = useMenu();
+  const site = siteOfRole(user.role);
   const navigate = useGo();
 
   const signOut = async () => {
@@ -38,7 +39,7 @@ function AccountMenu({ user }) {
         <div id="account-menu" className="block-card absolute right-0 top-13 z-40 w-64 p-2">
           <p className="truncate px-3 pb-2 pt-1 text-soft">{user.email}</p>
           <ul>
-            {[DESKS[user.role], ['Orders and bookings', '/orders'], ['Your activity', '/consumer-hub'], ['Saved items', '/wishlist'], ['Profile and password', '/profile'], ['Help', '/help']].map(([name, to]) => (
+            {[...(site ? [[`Open ${site.name}`, site.desk]] : []), ['Orders and bookings', '/orders'], ['Your activity', '/consumer-hub'], ['Saved items', '/wishlist'], ['Profile and password', '/profile'], ['Help', '/help']].map(([name, to]) => (
               <li key={to}><Link to={to} className="block rounded-[8px] px-3 py-2 font-semibold hover:bg-haze">{name}</Link></li>
             ))}
             <li className="mt-1 border-t pt-1">
@@ -51,7 +52,7 @@ function AccountMenu({ user }) {
   );
 }
 
-const ThemeButton = ({ dark, className }) => {
+export const ThemeButton = ({ dark, className }) => {
   const setTheme = useAppStore((state) => state.setTheme);
   return (
     <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} className={className} aria-label={dark ? 'Switch to day' : 'Switch to night'}>

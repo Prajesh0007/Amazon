@@ -266,7 +266,7 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   if (restaurant && (await mongoose.model('Table').exists({ kitchen: restaurant._id, status: 'Booked', at: { $gt: new Date() } }))) throw new AppError(409, 'Guests have booked tables at your restaurant. Wait until they have come, then delete your account.');
   if (restaurant) await mongoose.model('Business').updateOne({ _id: restaurant._id }, { $set: { paused: true }, $unset: { owner: 1 } });
   await require('./tables').leaveTables(user._id); // Loaded here because that file needs this one's neighbours.
-  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder', 'StayMessage', 'Table'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
+  await Promise.all(['Cart', 'Refill', 'Dose', 'Notice', 'Prescription', 'Ticket', 'RoleApplication', 'Paper', 'SavedItem', 'ShoppingList', 'StockAlert', 'PointsEntry', 'Captain', 'EmailLink', 'RepeatOrder', 'StayMessage', 'Table'].map((name) => mongoose.model(name).deleteMany({ user: user._id })));
   await Order.updateMany({ user: user._id }, { $set: { shippingAddress: { address: 'Removed', city: 'Removed', postalCode: 'Removed', country: 'India' } }, $unset: { note: 1, gift: 1, phone: 1 } });
   await Booking.updateMany({ user: user._id }, { $unset: { address: 1, at: 1, problem: 1, photos: 1, shareCode: 1, pickupLocation: 1, dropLocation: 1 } });
   await Product.updateMany({ seller: user._id }, { $set: { isActive: false }, $unset: { review: 1 } });

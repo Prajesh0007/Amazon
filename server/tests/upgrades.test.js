@@ -72,7 +72,7 @@ test('pictures stop before the database is full, and orders carry on', async () 
   assert.equal((await send(seller, '/api/photos')).status, 201);
 });
 
-test('a closed kitchen takes no orders, except for a time it is open', async () => {
+test('a closed kitchen takes no orders, and food is never cooked for another day', async () => {
   const [user, admin] = [await person(), await person('admin')];
   const dish = await product('Food');
   const hour = new Date(Date.now() + 5.5 * 3_600_000).getUTCHours();
@@ -86,7 +86,7 @@ test('a closed kitchen takes no orders, except for a time it is open', async () 
   assert.equal((await user.post('/api/orders', orderBody([line((await product('Grocery'))._id)]))).status, 201, 'other shops are not affected');
   await hours(8, 20);
   const slot = (await user.get('/api/orders/slots')).body.at(-1).start;
-  assert.equal((await user.post('/api/orders', orderBody([line(dish._id)], { slot }))).status, 201);
+  assert.equal((await user.post('/api/orders', orderBody([line(dish._id)], { slot }))).status, 409);
   await Business.updateOne({ _id: dish.business }, { $unset: { hours: 1 } });
 });
 

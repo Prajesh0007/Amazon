@@ -107,7 +107,7 @@ test('a customer follows the driver of any order, and nobody else can', async ()
     const { body: order } = await buyer.post('/api/orders', orderBody([line((await product(serviceType))._id)], { shippingAddress: { ...ADDRESS, at: door } }));
     const url = `/api/orders/${order._id}`;
     const move = (at) => admin.put(`${url}/location`, at);
-    assert.equal((await move({ lat: 19.03, lng: 72.84 })).status, 404, 'not before it has left');
+    assert.equal((await move({ lat: 19.02, lng: 72.84 })).status, 204, 'on the way to collect it');
     const { from, shippingAddress } = (await buyer.get(url)).body;
     assert.deepEqual([shippingAddress.at, typeof from.lat], [door, 'number'], serviceType);
     await admin.patch(`${url}/status`, { status: 'Packed' });

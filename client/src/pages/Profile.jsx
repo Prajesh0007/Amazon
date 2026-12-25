@@ -184,7 +184,7 @@ export default function Profile() {
           {user.role === 'user' && (
             <section className="block-card p-5 sm:p-6">
               <h2 className="mb-1 text-2xl">Work with us</h2>
-              <p className="text-soft">Open a shop, or take rides and home visits. <Link to="/partner" className="link">Apply to join</Link></p>
+              <p className="text-soft"><Link to="/business" className="link">Run a shop or restaurant</Link>, or <Link to="/partners" className="link">deliver and drive</Link>.</p>
             </section>
           )}
         </div>

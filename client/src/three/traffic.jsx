@@ -3,13 +3,17 @@ import { useFrame } from '@react-three/fiber';
 import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import Builder from './Builder';
+import { standing } from './vehicles';
 import { materialFor, once, softSpot } from './materials';
 
 /*
  * Every vehicle in the city, moving or parked, is drawn together: one draw for the paint of all of them, one for
- * the glass, and so on. The further away a car is, the lighter its model: a full one has 22,000 triangles.
+ * the glass, and so on. Those close by are hatchbacks, saloons, SUVs and taxis. Further
+ * away they share two much lighter shapes.
  */
-const PAINT = { taxi: ['#efe4cf', '#c01f1c'], white: ['#f4f5f4', '#f4f5f4'], black: ['#0c0e10', '#0c0e10'], silver: ['#a9b0b4', '#a9b0b4'], gold: ['#a88b55', '#a88b55'], blue: ['#12305c', '#12305c'], red: ['#8f1218', '#8f1218'], grey: ['#3c4246', '#3c4246'] };
+const PAINT = { white: ['#f4f5f4', '#f4f5f4'], black: ['#0c0e10', '#0c0e10'], silver: ['#a9b0b4', '#a9b0b4'], gold: ['#a88b55', '#a88b55'], blue: ['#12305c', '#12305c'], red: ['#8f1218', '#8f1218'], grey: ['#3c4246', '#3c4246'] };
+// Kali-peeli: black below, yellow on top.
+PAINT.taxi = ['#15181a', '#f2b400'];
 const TINTS = Object.fromEntries(Object.entries(PAINT).map(([name, pair]) => [name, pair.map((color) => new Color(color))]));
 /** Car paint. Its glow is in its own colour: at night that stands for the light of the street lamps, which are only painted on the road. */
 const body = () => Object.assign(new MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffe2bd', emissiveIntensity: 0 }), {
@@ -68,7 +72,13 @@ const BIG = { truck, bus };
 const bigParts = (kind) => once(`model:${kind}`, () => { const b = new Builder(kind.length * 31); BIG[kind](b); return b.finish(); });
 
 /** Which model a car gets, up to what distance, and how many can have it at once. */
-const TIERS = [['near', 11, 14], ['far', 30, 60], ['tiny', 62, 130], ['speck', 150, Infinity]];
+const TIERS = [['far', 40, 60], ['tiny', 66, 130], ['speck', 150, Infinity]];
+const CLOSE = 30;
+const BODIES = ['Mini', 'Sedan', 'SUV', 'Electric'];
+const OWN = ['Taxi', 'Auto', 'Bike']; // These keep their own colours.
+/** The street lamps are only painted on the road, so at night this paint glows a little in its own colour. */
+const streetPaint = () => Object.assign(body(), { vertexColors: true });
+const whole = (kind) => once(`standing:${kind}`, () => { const b = new Builder(kind.length * 57); standing(kind, OWN.includes(kind) ? undefined : '#ffffff')(b); return b.finish(); });
 const FAR = 150;
 const matrix = new Matrix4();
 const turned = new Quaternion();
@@ -79,7 +89,7 @@ const place = new Vector3();
 const shared = (count, size) => new InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage);
 /** Meshes that all stand in the same places. The places are filled in afresh for every picture. */
 function together(list, count, coloured) {
-  const [spots, tints] = [shared(count, 16), coloured && [shared(count, 3), shared(count, 3)]];
+  const [spots, tints] = [shared(count, 16), coloured ? [shared(count, 3), shared(count, 3)] : null];
   const meshes = list.map(([name, geometry, material]) => {
     const mesh = new InstancedMesh(geometry, material, count);
     mesh.instanceMatrix = spots;
@@ -100,7 +110,7 @@ const put = (set, paint) => {
   return true;
 };
 
-/** `moving` are { kind, paint, at(seconds) => [x, y, z, turn, climb] }, `parked` are [paint, x, z, turn]. */
+/** `moving` are { kind, paint, at(seconds) => [x, y, z, turn, climb] }, `parked` are [paint, x, z, turn, kind]. */
 export function Cars({ car, moving, parked, night }) {
   const root = useRef();
   const sets = useMemo(() => {
@@ -112,7 +122,8 @@ export function Cars({ car, moving, parked, night }) {
     const lying = (w, d, x, y) => new PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, 0);
     const shade = once('car-shade', () => new MeshBasicMaterial({ color: '#000000', map: softSpot(), transparent: true, opacity: 0.72, depthWrite: false }));
     return {
-      ...Object.fromEntries(TIERS.slice(0, 3).map(([tier, , most]) => [tier, together(dressed(car[tier]), Math.min(most, total), true)])),
+      ...Object.fromEntries([...BODIES, ...OWN].map((kind) => [kind, together(whole(kind).map(([name, geometry]) => (name === 'paintwork' ? ['paint', geometry, once('car:street', streetPaint)] : [name, geometry, materialFor(name)])), 22, !OWN.includes(kind))])),
+      ...Object.fromEntries(TIERS.slice(0, 2).map(([tier, , most]) => [tier, together(dressed(car[tier]), Math.min(most, total), true)])),
       speck: together(dressed([['paint', new BoxGeometry(1.06, 0.13, 0.45).translate(0, 0.14, 0)], ['roof', new BoxGeometry(0.4, 0.02, 0.34).translate(-0.05, 0.29, 0)], ['glass', new BoxGeometry(0.56, 0.09, 0.37).translate(-0.05, 0.24, 0)], ['tyre', new BoxGeometry(0.84, 0.08, 0.44).translate(0, 0.04, 0)]]), total, true),
       truck: together(big('truck'), total),
       bus: together(big('bus'), total),
@@ -130,6 +141,7 @@ export function Cars({ car, moving, parked, night }) {
   }, [sets]);
   useLayoutEffect(() => {
     ['paint', 'roof'].forEach((name) => { once(`car:${name}`, LOOK[name]).emissiveIntensity = night ? 0.2 : 0; });
+    once('car:street', streetPaint).emissiveIntensity = night ? 0.2 : 0;
     once('car:head', LOOK.head).emissiveIntensity = night ? 5 : 0.5;
     once('car:tail', LOOK.tail).emissiveIntensity = night ? 3.4 : 0.25;
   }, [night]);
@@ -140,7 +152,8 @@ export function Cars({ car, moving, parked, night }) {
       const away = camera.position.distanceTo(place.set(x, y, z));
       if (away > FAR) return;
       matrix.compose(place, turned.setFromEuler(angle.set(0, turn, climb)), one);
-      if (kind === 'car') {
+      if (all[kind] && away < CLOSE && put(all[kind], paint)) put(all.shade);
+      else if (!BIG[kind]) {
         TIERS.some(([tier, reach]) => away < reach && put(all[tier], paint));
         if (away < 62) put(all.shade);
       } else {
@@ -149,8 +162,8 @@ export function Cars({ car, moving, parked, night }) {
       }
       if (night && driving) put(all.beams);
     };
-    moving.forEach(({ kind = 'car', paint, at }) => draw(kind, paint, at(clock.elapsedTime), true));
-    parked.forEach(([paint, x, z, turn]) => draw('car', paint, [x, 0, z, turn], false));
+    moving.forEach(({ kind, paint, at }, i) => draw(BIG[kind] ? kind : paint === 'taxi' ? 'Taxi' : BODIES[i % 4], paint, at(clock.elapsedTime), true));
+    parked.forEach(([paint, x, z, turn, kind]) => draw(kind, paint, [x, 0, z, turn], false));
     Object.values(all).forEach((set) => {
       set.meshes.forEach((mesh) => { mesh.count = set.used; mesh.visible = set.used > 0; });
       set.spots.needsUpdate = true;

@@ -3,6 +3,7 @@ import FamilyPicker from '../components/FamilyPicker';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '../components/Link';
 import Catalogue from '../components/Catalogue';
+import Offers from '../components/Offers';
 import HubHero, { Sheet } from '../components/HubHero';
 import Medicines from '../components/Medicines';
 import Prescriptions from '../components/Prescriptions';
@@ -26,6 +27,7 @@ export default function HealthHub() {
         </div>
       </HubHero>
       <Sheet>
+        <Offers serviceType="Pharmacy" />
         <Refills />
         <FamilyPicker value={who} onChange={setWho} />
         <div className="arrives wrap mt-8 grid items-start gap-5 lg:grid-cols-2"><Prescriptions who={who} /><Medicines who={who} /></div>

@@ -7,11 +7,43 @@ import api from '../api/apiClient';
 import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Photo, Status, Total } from '../components/ui';
 import { arrival, day, dayAndTime, inr, photoAt, shortId, slotText } from '../lib/format';
 import LiveMap from '../components/LiveMap';
-import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
+import { kmBetween, minutesFor } from '../lib/distance';
+import { useAction, useApi, useInterval, useNow, useTitle } from '../lib/hooks';
 import useCartStore from '../store/useCartStore';
 import Scene from '../three/Scene';
 
 const STEPS = ['Placed', 'Packed', 'Out for delivery', 'Delivered'];
+/** What the customer reads at each step. The shop saying yes is a step of its own. */
+const TRAIL = { Placed: 'Order placed', Accepted: 'Accepted by the shop', Packed: 'Packed', 'Out for delivery': 'Picked up by your delivery partner', Delivered: 'Delivered' };
+const LIVE = ['Placed', 'Packed', 'Out for delivery'];
+const isFood = (order) => order.orderItems.some((line) => line.serviceType === 'Food');
+
+/** One sentence about this very moment. */
+const nowText = (order) => {
+  const place = isFood(order) ? 'restaurant' : 'shop';
+  const who = order.bringer?.name;
+  if (order.status === 'Out for delivery') return who ? `${who} has your order and is on the way` : 'Your order is on the way';
+  if (order.status === 'Packed') return who ? `Packed. ${who} is coming to collect it` : 'Packed. Waiting for a delivery partner';
+  if (order.acceptedAt) return `${isFood(order) ? 'Being cooked' : 'Being packed'}${who ? `. ${who} will bring it` : ''}`;
+  return `Waiting for the ${place} to accept`;
+};
+/** Minutes until it is at the door: from the partner's phone once it is on the road, from the plan before that. */
+const minutesLeft = (order, now) => {
+  const { driverAt, shippingAddress: { at } } = order;
+  if (order.status === 'Out for delivery' && driverAt && at?.lat && now - Date.parse(driverAt.at) < 90_000) return minutesFor(kmBetween(driverAt, at));
+  return Math.max(1, Math.round((Date.parse(order.eta) - now) / 60_000));
+};
+
+function Now({ order }) {
+  const now = useNow(10_000);
+  const minutes = order.eta && !order.slot ? minutesLeft(order, now) : null;
+  return (
+    <section className="stage mb-6 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-[22px] px-6 py-5 sm:px-8" aria-live="polite">
+      {minutes !== null && minutes < 180 && <p className="text-6xl font-semibold leading-none tabular-nums">{minutes}<span className="ml-2 text-2xl font-normal">min</span></p>}
+      <p className="flex min-w-0 flex-1 items-center gap-2.5 text-xl font-semibold"><span className="live-dot flex-none" aria-hidden="true" />{nowText(order)}</p>
+    </section>
+  );
+}
 
 const RETURN_DAYS = 7;
 const canReturn = (order) => order.status === 'Delivered' && !order.returnRequest && order.orderItems.every((line) => line.serviceType === 'Shopping') && order.orderItems.some((line) => !line.gone) && Date.now() - Date.parse(order.deliveredAt) < RETURN_DAYS * 86_400_000;
@@ -45,19 +77,20 @@ function AskReturn({ order, onClose, onDone }) {
 
 /** A real sequence, so it is drawn as one. */
 function Progress({ order }) {
-  const at = order.status === 'Returned' ? STEPS.length - 1 : STEPS.indexOf(order.status);
+  const steps = Object.keys(TRAIL);
+  const at = order.status === 'Returned' ? steps.length - 1 : order.status === 'Placed' && order.acceptedAt ? 1 : steps.indexOf(order.status);
   return (
     <ol className="grid gap-0">
-      {STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const done = i <= at;
-        const when = order.statusHistory.find((entry) => entry.status === step)?.at;
+        const when = step === 'Accepted' ? order.acceptedAt : order.statusHistory.find((entry) => entry.status === step)?.at;
         return (
           <li key={step} className="grid grid-cols-[2rem_1fr] gap-3" aria-current={i === at ? 'step' : undefined}>
             <span className="grid justify-items-center">
               <span className={`grid size-8 place-items-center rounded-[9px] border ${done ? 'border-leaf bg-leaf text-paper' : 'bg-paper'}`}>{done && <Check size={18} strokeWidth={3} aria-hidden="true" />}</span>
-              {i < STEPS.length - 1 && <span className={`h-7 w-[3px] ${i < at ? 'bg-leaf' : 'bg-line'}`} />}
+              {i < steps.length - 1 && <span className={`h-7 w-[3px] ${i < at ? 'bg-leaf' : 'bg-line'}`} />}
             </span>
-            <span className="pt-1"><span className={done ? 'font-semibold' : 'text-soft'}>{step}</span>{when && <span className="ml-2 text-soft">{dayAndTime(when)}</span>}</span>
+            <span className="pt-1"><span className={done ? 'font-semibold' : 'text-soft'}>{TRAIL[step]}</span>{when && <span className="ml-2 text-soft">{dayAndTime(when)}</span>}</span>
           </li>
         );
       })}
@@ -71,7 +104,8 @@ export default function OrderDetails() {
   const navigate = useGo();
   const { data: order, error, setData, reload } = useApi(`/orders/${id}`);
   const moving = order?.status === 'Out for delivery';
-  useInterval(reload, moving ? 5000 : ['Placed', 'Packed'].includes(order?.status) ? 10_000 : null);
+  const live = LIVE.includes(order?.status);
+  useInterval(reload, live ? 5000 : null);
   const [asking, setAsking] = useState(false);
   const [returning, setReturning] = useState(false);
   useTitle(`Order ${shortId(id)}`);
@@ -101,23 +135,24 @@ export default function OrderDetails() {
     <div className="wrap max-w-5xl py-8">
       {state?.placed && order.status === 'Placed' ? (
         <section className="mb-6">
-          <div><h1 className="text-5xl">Your order is in</h1><p className="mt-2 text-lg">Keep {inr(order.totalPrice)} ready in cash. You can cancel until it goes out for delivery.</p></div>
+          <div><h1 className="text-5xl">Your order is in</h1><p className="mt-2 text-lg">{order.payment ? 'It is paid.' : `Keep ${inr(order.totalPrice)} ready in cash.`} You can cancel until it goes out for delivery.</p></div>
         </section>
       ) : (
         <PageHead title={<>Order <span className="font-sans font-semibold">{shortId(order._id)}</span></>}>Placed on {day(order.createdAt)}</PageHead>
       )}
+      {live && <Now order={order} />}
       {STEPS.includes(order.status) && (
         <div className="no-print stage mb-6 overflow-hidden rounded-[22px]">
-          <Scene scene="route" id={order.status} className="h-56 sm:h-72" />
+          <Scene scene="route" id={`${order.status}|${order.orderItems[0].serviceType}`} className="h-56 sm:h-72" />
           <p className="sr-only">The van is {['at the shop', 'being loaded', 'on the road', 'at your door'][STEPS.indexOf(order.status)]}.</p>
         </div>
       )}
       <div className="grid items-start gap-6 md:grid-cols-[1fr_20rem]">
         <div className="arrives grid gap-6">
-          {moving && (order.driverAt || order.shippingAddress.at) && <LiveMap from={order.from} to={order.shippingAddress.at && { ...order.shippingAddress.at, address: order.shippingAddress.address }} car={order.driverAt} who={order.bringer?.name || 'Your driver'} waiting="Your order has left. The driver appears here once they share where they are." />}
+          {live && (order.driverAt || order.from || order.shippingAddress.at) && <LiveMap goal={moving ? order.shippingAddress.at : order.from} coming={moving ? undefined : `${order.bringer?.name} is going to collect it`} from={order.from} to={order.shippingAddress.at && { ...order.shippingAddress.at, address: order.shippingAddress.address }} car={order.driverAt} who={order.bringer?.name || 'Your driver'} waiting="Your order has left. The driver appears here once they share where they are." />}
           <section className="block-card p-5">
             <h2 className="mb-4 text-2xl">Progress</h2>
-            {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">Nothing will be delivered or charged.</p></div> : <Progress order={order} />}
+            {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">{order.payment ? 'Your money is on its way back. Banks take up to 7 days.' : 'Nothing will be delivered or charged.'}</p></div> : <Progress order={order} />}
             {order.slot && !['Delivered', 'Returned', 'Cancelled'].includes(order.status) && <p className="mt-3 font-semibold">Coming {slotText(order.slot).replace(/^T/, 't')}</p>}
             {!order.slot && order.eta && ['Placed', 'Packed', 'Out for delivery'].includes(order.status) && <p className="mt-3 font-semibold">Arrives {arrival(order.eta)}</p>}
             {order.pointsEarned > 0 && order.status === 'Delivered' && <p className="mt-3">You earned {order.pointsEarned} town points.</p>}
@@ -145,7 +180,7 @@ export default function OrderDetails() {
           <section className="block-card p-5">
             <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice], order.giftPrice > 0 && ['Gift wrap', order.giftPrice], order.pointsUsed > 0 && ['Town points', `−${inr(order.pointsUsed)}`]]} total={order.totalPrice} />
             {order.refunded > 0 && <p className="mt-3 font-semibold">{inr(order.refunded)} given back</p>}
-            <p className="mt-3 text-soft">{order.isPaid ? `Paid in cash on ${day(order.paidAt)}` : order.status === 'Returned' ? 'Money returned' : order.status === 'Cancelled' ? 'Not charged' : 'Pay in cash on delivery'}</p>
+            <p className="mt-3 text-soft">{order.isPaid ? `Paid ${order.payment ? 'online' : 'in cash'} on ${day(order.paidAt)}` : order.status === 'Returned' ? 'Money returned' : order.status === 'Cancelled' ? 'Not charged' : 'Pay in cash on delivery'}</p>
           </section>
           <section className="block-card p-5">
             <h2 className="mb-1 text-xl">Going to</h2>
@@ -165,7 +200,7 @@ export default function OrderDetails() {
       {returning && <AskReturn order={order} onClose={() => setReturning(false)} onDone={setData} />}
       {asking && (
         <Dialog title="Cancel this order?" onClose={() => setAsking(false)}>
-          <p>All items go back on the shelf and you pay nothing.</p>
+          <p>{order.payment ? 'All items go back on the shelf and your money is sent back.' : 'All items go back on the shelf and you pay nothing.'}</p>
           {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
           <div className="mt-5 flex flex-wrap gap-3"><Button hold variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel order</Button><Button onClick={() => setAsking(false)}>Keep it</Button></div>
         </Dialog>

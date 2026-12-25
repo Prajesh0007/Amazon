@@ -141,7 +141,7 @@ async function facets(serviceType) {
 const SHOWN = { review: null, paused: { $ne: true } };
 const listBusinesses = (businessType) =>
   isConnected()
-    ? Business.find({ ...SHOWN, ...(businessType && { businessType }) }).select('-owner -reviewNote').sort({ rating: -1 }).limit(50).lean()
+    ? Business.find({ ...SHOWN, ...(businessType && { businessType }) }).select('-reviewNote').sort({ rating: -1 }).limit(50).lean().then((rows) => rows.map(({ owner, ...row }) => ({ ...row, owned: Boolean(owner) })))
     : BUSINESSES.filter((b) => !businessType || b.businessType === businessType);
 
 const DISH_FIELDS = 'name category description price choices images isVeg cookingTime kcal protein rating numReviews isBestSeller business serviceType stock';

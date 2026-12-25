@@ -38,14 +38,16 @@ const orderSchema = new mongoose.Schema({
   courier: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // The delivery partner who accepted it. Empty means the shop or the town brings it.
   courierPay: { type: Number }, // What they earned, tip included.
   courierCash: { type: Number }, // What they took at the door for the town.
-  driverAt: { lat: Number, lng: Number, at: Date }, // Only while the order is on the road.
+  driverAt: { lat: Number, lng: Number, at: Date }, // Where whoever brings it is, while they share it.
+  acceptedAt: { type: Date }, // When the restaurant or shop said yes.
 
   phone: { type: String }, // Ten digits, for whoever brings it.
   pin: { type: String }, // The customer reads it out at the door, so nothing is marked delivered that did not arrive.
   pinMisses: { type: Number, default: 0 },
   cashWith: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // The seller who brought it and took the cash. Empty when the town did.
   refunded: { type: Number, default: 0 },
-  paymentMethod: { type: String, enum: ['Cash on delivery'], required: true },
+  paymentMethod: { type: String, enum: ['Cash on delivery', 'Online'], required: true },
+  payment: { id: String, method: String, _id: false }, // The bank's side of it, for orders paid online.
   itemsPrice: { type: Number, required: true, min: 0 },
   taxPrice: { type: Number, required: true, min: 0 },
   shippingPrice: { type: Number, required: true, min: 0 },

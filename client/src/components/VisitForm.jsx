@@ -5,6 +5,8 @@ import api from '../api/apiClient';
 import { inr } from '../lib/format';
 import { useAction, useApi } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
+import BookingOffer from './BookingOffer';
+import { useBookingOffer } from '../lib/bookingOffer';
 import PhotoPicker from './PhotoPicker';
 import { useRequestKey } from '../lib/requestKey';
 import PinPicker from './PinPicker';
@@ -25,9 +27,10 @@ export default function VisitForm({ service, again, onDone }) {
   const [address, setAddress] = useState(saved ? `${saved.address}, ${saved.city} ${saved.postalCode}` : '');
 
   const [at, setAt] = useState(user?.address?.at);
+  const offer = useBookingOffer('HomeService', again ? 0 : service.price);
   const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price, service: service._id, scheduledFor: time.toISOString(), address, at, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
+    await api.post('/bookings/home-service', request.sign({ expectedTotal: again ? undefined : service.price - offer.discount, code: again ? undefined : offer.code, service: service._id, scheduledFor: time.toISOString(), address, at, problem: problem.trim() || undefined, again, worker: worker || undefined, photos }));
     request.done();
     toast.success('Visit booked');
     onDone?.();
@@ -46,7 +49,7 @@ export default function VisitForm({ service, again, onDone }) {
         <VisitSlots onChange={setTime} />
         {workers?.length > 0 && (
           <Field label="Who should come?" hint={worker ? 'We ask them first. After two hours others can take it.' : undefined} error={book.fields.worker}>
-            {(control) => <select {...control} className="input" value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">Whoever is free first</option>{workers.map((person) => <option key={person._id} value={person._id}>{person.name}, {person.numRatings ? `rated ${person.rating.toFixed(1)} by ${person.numRatings}` : 'no ratings yet'}</option>)}</select>}
+            {(control) => <select {...control} className="input" value={worker} onChange={(event) => setWorker(event.target.value)}><option value="">Choose someone for me</option>{workers.map((person) => <option key={person._id} value={person._id}>{person.name}, {person.numRatings ? `rated ${person.rating.toFixed(1)} by ${person.numRatings}` : 'no ratings yet'}</option>)}</select>}
           </Field>
         )}
         <Field label="Address" error={book.fields.address} hint="Flat, building, street and area">
@@ -57,8 +60,9 @@ export default function VisitForm({ service, again, onDone }) {
           {(control) => <textarea {...control} className="input" maxLength={300} placeholder="The kitchen tap drips all night." value={problem} onChange={(event) => setProblem(event.target.value)} />}
         </Field>
         {user && <PhotoPicker label="Photos of the problem (optional)" note="Whoever takes the job sees them." max={3} value={photos} onChange={setPhotos} />}
+        {!again && <BookingOffer offers={offer.offers} price={service.price} />}
         {book.error && !book.fields.address && <Notice tone="error">{book.error}</Notice>}
-        <Button hold type="submit" variant="primary" busy={book.busy} disabled={!time || address.trim().length < 8}>{!time ? 'Choose a time' : `Book for ${inr(service.price)}`}</Button>
+        <Button hold type="submit" variant="primary" busy={book.busy} disabled={!time || address.trim().length < 8}>{!time ? 'Choose a time' : `Book for ${inr(service.price - offer.discount)}`}</Button>
         <p className="text-soft">Pay in cash after the work is done. Cancel free until someone sets off.</p>
       </form>
     </SignInGate>

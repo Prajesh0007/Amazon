@@ -40,13 +40,13 @@ export function Delivery({ order, onChange }) {
           {order.phone && <a className="link inline-flex items-center gap-1.5" href={`tel:${order.phone}`}><Phone size={17} aria-hidden="true" /> {order.phone}</a>}
           {to && <a className="link inline-flex items-center gap-1.5" target="_blank" rel="noreferrer" href={doorOnMap(to)}><MapPin size={17} aria-hidden="true" /> Open their door on the map</a>}
         </div>
-        {out && <ShareWhere path={`/orders/${order._id}/location`} who={order.customer} />}
+        <ShareWhere start path={`/orders/${order._id}/location`} who={order.customer} />
         {out && <Pin whose="Customer's" value={pin} onChange={setPin} />}
         {act.error && <Notice tone="error">{act.error}</Notice>}
-        <p><span className="text-2xl font-semibold tabular-nums">{inr(order.pay)}</span> <span className="text-soft">for you, collect {inr(order.collect)}</span></p>
+        <p><span className="text-2xl font-semibold tabular-nums">{inr(order.pay)}</span> <span className="text-soft">for you, {order.online ? 'already paid online' : <>collect {inr(order.collect)}</>}</span></p>
         <div className="flex flex-wrap gap-3 pb-1">
           {out ? <Button hold variant="primary" busy={act.busy} disabled={pin.length < 4} onClick={() => act.run('deliver')}>I handed it over</Button>
-            : <Button hold variant="primary" busy={act.busy} disabled={order.status === 'Placed'} onClick={() => act.run('collect')}>{order.status === 'Placed' ? 'The shop is packing it' : 'I have collected it'}</Button>}
+            : <Button hold variant="primary" busy={act.busy} disabled={order.status === 'Placed'} onClick={() => act.run('collect')}>{order.status === 'Placed' ? (order.accepted ? 'The shop is packing it' : 'Waiting for the shop to accept') : 'I have collected it'}</Button>}
           {!out && <Button hold busy={act.busy} onClick={() => act.run('release')}>I cannot bring it</Button>}
         </div>
       </div>

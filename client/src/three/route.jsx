@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { use, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Outlet } from './outlets';
+import { cityKit } from './kit';
+import { LANDMARKS, Landmark } from './landmarks';
 import { Person } from './people';
 import { FrontDoor, Parcel } from './props';
 import { Forecourt, LampPost, LightPool, Tree } from './street';
@@ -24,11 +25,14 @@ function DeliveryVan({ status, still }) {
 }
 
 /** The shop on the left, your door on the right, and the van in between. */
-export function Route({ status, still }) {
+export function Route({ id, still }) {
+  use(cityKit());
+  const [status, service] = id.split('|');
+  const { reach, tall } = LANDMARKS[service];
   return (
     <group dispose={null}>
       <Forecourt kerb={0.78} reach={4.6} />
-      <group position={[-2.75, 0, -0.28]} scale={0.82}><Outlet id="Grocery" /></group>
+      <group position={[-2.72, 0, -0.42]} scale={Math.min(2.5 / reach[0], 1.75 / tall)}><Landmark id={service} /></group>
       <group position={[2.6, 0, 0.02]} scale={0.56}><FrontDoor /></group>
       {[-1.35, -0.5, 0.45, 1.3].map((x, i) => <Tree key={x} at={[x, 0, -0.25]} k={1.05 + (i % 2) * 0.2} turn={i * 2} />)}
       {[-0.9, 0.9].map((x) => <LampPost key={x} at={[x, 0, 0.55]} />)}

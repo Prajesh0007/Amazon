@@ -4,7 +4,10 @@ import { useRequestKey } from '../lib/requestKey';
 import { ArrowUpDown, LocateFixed } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
+import BookingOffer from '../components/BookingOffer';
+import { useBookingOffer } from '../lib/bookingOffer';
 import PlacePicker from '../components/PlacePicker';
+import Rush from '../components/Rush';
 import RideMap from '../components/RideMap';
 import SignInGate from '../components/SignInGate';
 import { Button, Field, Notice, Status } from '../components/ui';
@@ -12,6 +15,7 @@ import { Link } from '../components/Link';
 import { dayAndTime, inr, plural } from '../lib/format';
 import { useAction, useApi, useInterval, useNow, useTitle } from '../lib/hooks';
 import { PLACES } from '../lib/places';
+import { serviceById } from '../lib/services';
 import useAuthStore from '../store/useAuthStore';
 import Scene from '../three/Scene';
 
@@ -138,9 +142,10 @@ export default function RideHub() {
     );
   };
 
+  const offer = useBookingOffer('Ride', chosen?.fare || 0);
   const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/ride', request.sign({ service: chosen._id, ...JSON.parse(key), expectedTotal: chosen.fare, scheduledFor: when ? new Date(when).toISOString() : undefined }));
+    await api.post('/bookings/ride', request.sign({ service: chosen._id, ...JSON.parse(key), expectedTotal: chosen.fare - offer.discount, code: offer.code, scheduledFor: when ? new Date(when).toISOString() : undefined }));
     request.done();
     toast.success(when ? `Booked for ${dayAndTime(when)}` : 'Ride requested');
     setWhen('');
@@ -149,7 +154,7 @@ export default function RideHub() {
 
   return (
     <div data-hue="Ride">
-      <h1 className="wrap pb-7 pt-10 text-[2.9rem] leading-[1.02] sm:text-7xl">Where are you going?</h1>
+      <div className="wrap pb-7 pt-10"><h1 className="text-[2.9rem] leading-[1.02] sm:text-7xl">{serviceById('Ride').shop}</h1><p className="mt-3 font-display text-2xl sm:text-3xl">Where are you going?</p></div>
       <div className="wrap grid items-start gap-6 lg:grid-cols-[minmax(0,27rem)_1fr]">
         <div className="grid gap-5">
           {ride ? (
@@ -201,8 +206,10 @@ export default function RideHub() {
                   </div>
                   {when && <Field className="mt-3" label="Pick me up at" type="datetime-local" required min={range[0]} max={range[1]} value={when} onChange={(event) => setWhen(event.target.value)} />}
                 </div>
+                <Rush rush={chosen.rush} />
+                <BookingOffer offers={offer.offers} price={chosen.fare} />
                 <SignInGate action="book a ride">
-                  <Button hold variant="primary" busy={book.busy} onClick={book.run}>Book {chosen.name} for {inr(chosen.fare)}</Button>
+                  <Button hold variant="primary" busy={book.busy} onClick={book.run}>Book {chosen.name} for {inr(chosen.fare - offer.discount)}</Button>
                 </SignInGate>
                 </>
               )}

@@ -14,6 +14,7 @@ const { statement } = require('../services/payouts');
 const { writeLimiter } = require('../middleware/security');
 
 const PARTS = require('../data/parts');
+const env = require('../config/env');
 
 const router = express.Router();
 router.use(protect, requireRole('captain'), async (req, res, next) => {
@@ -23,6 +24,8 @@ router.use(protect, requireRole('captain'), async (req, res, next) => {
 
 const ACTIVE = ['Confirmed', 'Arriving', 'In-Progress'];
 const STARTED = ['Arriving', 'In-Progress'];
+/** The price before an offer, which the town pays for. */
+const FULL = { $add: ['$totalPrice', { $ifNull: ['$discount', 0] }] };
 /** Four fifths of the job, and all of any parts the customer agreed to. */
 const payout = (total, extras = 0) => Math.round((total - extras) * CAPTAIN_SHARE) + extras;
 
@@ -34,6 +37,8 @@ const openJobs = (req) => ({
   passedBy: { $ne: req.user._id },
   $and: [
     { $or: [...(req.captain.skills.includes('Ride') ? [{ bookingType: 'Ride' }] : []), { bookingType: 'HomeService', skill: { $in: req.captain.skills } }] },
+    // An admin chooses who does a home visit, unless the customer already did or the admin is away.
+    { $or: [{ bookingType: 'Ride' }, { prefer: req.user._id }, { createdAt: { $lt: new Date(Date.now() - env.assignMinutes * 60_000) } }] },
     { $or: [{ bookingType: 'Ride', later: false }, { scheduledFor: { $gt: new Date() } }] },
     // Captains close to a ride see it a minute before the others.
     { $or: [{ nearUntil: null }, { nearUntil: { $lt: new Date() } }, { near: req.user._id }] },
@@ -49,7 +54,7 @@ const preview = (b) => ({
   bookingType: b.bookingType,
   serviceName: b.serviceName,
   status: b.status,
-  payout: payout(b.totalPrice, b.extrasPrice),
+  payout: payout(b.totalPrice + (b.discount || 0), b.extrasPrice),
   distanceKm: b.distanceKm,
   stops: b.stops?.map((stop) => stop.address),
   rentHours: b.rentHours,
@@ -69,17 +74,17 @@ router.get('/summary', async (req, res) => {
   // Midnight in India, wherever the server runs.
   const startOfDay = new Date(`${new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
   const mine = { captain: req.user._id, status: 'Completed' };
-  const week = await Booking.aggregate([{ $match: { ...mine, completedAt: { $gte: weekAgo() } } }, { $group: { _id: byDay('$completedAt'), revenue: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $multiply: [{ $subtract: ['$totalPrice', { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }] } } } }]);
+  const week = await Booking.aggregate([{ $match: { ...mine, completedAt: { $gte: weekAgo() } } }, { $group: { _id: byDay('$completedAt'), revenue: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $multiply: [{ $subtract: [FULL, { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }] } } } }]);
   const [totals] = await Booking.aggregate([
     { $match: mine },
     {
       $group: {
         _id: null,
         jobs: { $sum: 1 },
-        gross: { $sum: '$totalPrice' },
+        gross: { $sum: FULL },
         extras: { $sum: '$extrasPrice' },
         extrasToday: { $sum: { $cond: [{ $gte: ['$completedAt', startOfDay] }, '$extrasPrice', 0] } },
-        today: { $sum: { $cond: [{ $gte: ['$completedAt', startOfDay] }, '$totalPrice', 0] } },
+        today: { $sum: { $cond: [{ $gte: ['$completedAt', startOfDay] }, FULL, 0] } },
       },
     },
   ]);

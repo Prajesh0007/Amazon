@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useGo } from './Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
-import { day, isoDay, nightsBetween, plural } from '../lib/format';
+import BookingOffer from './BookingOffer';
+import { useBookingOffer } from '../lib/bookingOffer';
+import { day, inr, isoDay, nightsBetween, plural } from '../lib/format';
 import { useAction } from '../lib/hooks';
 import SignInGate from './SignInGate';
 import StayCalendar from './StayCalendar';
@@ -22,9 +24,10 @@ export default function StayForm({ stay }) {
   const tax = Math.round(stay.price * nights * stay.taxRate);
   const cancelBy = checkIn && isoDay(nightsBetween(isoDay(), checkIn) - (stay.cancelDays || 0));
 
+  const offer = useBookingOffer('Stay', price || 0);
   const request = useRequestKey();
   const book = useAction(async () => {
-    await api.post('/bookings/stay', request.sign({ service: stay._id, checkIn, checkOut, guests, expectedTotal: price + tax }));
+    await api.post('/bookings/stay', request.sign({ service: stay._id, checkIn, checkOut, guests, expectedTotal: price + tax - offer.discount, code: offer.code }));
     request.done();
     toast.success('Your stay is booked');
     navigate('/orders?tab=bookings');
@@ -47,7 +50,8 @@ export default function StayForm({ stay }) {
       <Field label="Guests">
         {(control) => <select {...control} className="input" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>{Array.from({ length: stay.maxGuests || 2 }, (_, i) => <option key={i} value={i + 1}>{plural(i + 1, 'guest')}</option>)}</select>}
       </Field>
-      {valid && <Total rows={[[plural(nights, 'night'), price], [`Tax, ${Math.round(stay.taxRate * 100)}%`, tax]]} total={price + tax} />}
+      {valid && <Total rows={[[plural(nights, 'night'), price], [`Tax, ${Math.round(stay.taxRate * 100)}%`, tax], offer.discount > 0 && [`Offer ${offer.code}`, `−${inr(offer.discount)}`]].filter(Boolean)} total={price + tax - offer.discount} />}
+      {valid && <BookingOffer offers={offer.offers} price={price} />}
       {book.error && <Notice tone="error">{book.error}</Notice>}
       <SignInGate action="book this stay">
         <Button hold type="submit" variant="primary" busy={book.busy} disabled={!valid}>Book this stay</Button>

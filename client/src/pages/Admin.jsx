@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
 import { BarList, DailySales, Figures } from '../components/charts';
@@ -10,7 +10,8 @@ import { Kitchens, Payouts } from '../components/AdminMoney';
 import PrescriptionChecks, { IngredientChecks } from '../components/PrescriptionChecks';
 import RestaurantChecks from '../components/RestaurantChecks';
 import SkillPicker from '../components/SkillPicker';
-import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
+import { isTrade } from '../lib/skills';
+import { useAction, useApi, useDebounced, useInterval, useTitle } from '../lib/hooks';
 import { SERVICES, serviceById } from '../lib/services';
 import { Link } from '../components/Link';
 import useAuthStore from '../store/useAuthStore';
@@ -18,19 +19,54 @@ import useAuthStore from '../store/useAuthStore';
 const ROLES = { user: 'Customer', seller: 'Seller', captain: 'Captain', pharmacist: 'Pharmacist', admin: 'Admin' };
 const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>;
 
-function Overview({ stats }) {
+const STAGES = { Placed: 'New', Packed: 'Packed', 'Out for delivery': 'On the road', Pending: 'Looking for someone', Confirmed: 'Accepted', Arriving: 'On the way', 'In-Progress': 'Going on' };
+
+/** Orders, live orders, revenue and profit. Everything else is under Manage. */
+function Overview({ stats, onOrders }) {
+  const live = stats.live.reduce((sum, row) => sum + row.count, 0);
   return (
     <div className="arrives grid gap-6">
-      <Figures items={[{ name: 'Sales', value: stats.revenue, money: true }, { name: 'Orders', value: stats.orders }, { name: 'Bookings', value: stats.bookings }, { name: 'Active accounts', value: stats.users }]} />
+      <Figures items={[{ name: 'Revenue', value: stats.revenue, money: true }, { name: 'Profit', value: stats.profit, money: true, note: `${inr(stats.profitToday)} today` }, { name: 'Orders and bookings', value: stats.orders + stats.bookings }, { name: 'Live now', value: live, note: `${plural(stats.onDuty, 'partner')} on duty` }]} />
+      {stats.withoutCost > 0 && <Notice>{plural(stats.withoutCost, 'piece')} sold without a cost price, so the profit counts all of what they sold for. Set the cost under a service, For sale.</Notice>}
+      {stats.unassigned > 0 && <Notice><p>{plural(stats.unassigned, 'job')} waiting for you to choose a partner. After 30 minutes partners can take them themselves.</p><Button small className="mt-2" onClick={onOrders}>See orders</Button></Notice>}
+      <section className="block-card p-5" aria-labelledby="live-now">
+        <h2 id="live-now" className="mb-3 flex items-center gap-3 text-2xl"><span className="live-dot" aria-hidden="true" />Live now</h2>
+        <ul className="grid gap-x-8 sm:grid-cols-2">
+          {SERVICES.map(({ id, name, icon: Icon }) => { const rows = stats.live.filter((row) => row.service === id); return (
+            <li key={id} data-hue={id} className="border-t"><Link to={`/admin/${id}`} className="flex items-center gap-3 py-3"><Icon size={22} className="flex-none text-hue" aria-hidden="true" /><span className="min-w-0 flex-1"><strong>{name}</strong><span className="block text-soft">{rows.length ? rows.map((row) => `${row.count} ${STAGES[row.status].toLowerCase()}`).join(', ') : 'Nothing right now'}</span></span><span className="text-2xl font-semibold tabular-nums">{rows.reduce((sum, row) => sum + row.count, 0)}</span></Link></li>
+          ); })}
+        </ul>
+      </section>
       <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <DailySales days={stats.daily} />
         <BarList title="Goods sold by shop" rows={stats.byService.map((row) => ({ name: serviceById(row.name)?.name || row.name, value: row.revenue }))} empty="Nothing sold yet." />
       </div>
-      <section className="block-card p-5">
-        <h2 className="mb-2 text-2xl">Running low</h2>
-        {stats.lowStock.length === 0 && <p className="text-soft">Every item has at least 10 in stock.</p>}
-        <ul className="divide-y">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
-      </section>
+    </div>
+  );
+}
+
+/** A photo only an admin may open, so it is fetched with their sign-in. */
+function Paper({ id, name, onClose }) {
+  const [url, setUrl] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let made;
+    api.get(`/admin/papers/${id}`, { responseType: 'blob' }).then(({ data }) => { made = URL.createObjectURL(data); setUrl(made); }, () => setError('This photo could not be opened.'));
+    return () => URL.revokeObjectURL(made);
+  }, [id]);
+  return <Dialog title={name} onClose={onClose}>{error ? <Notice tone="error">{error}</Notice> : url ? <img src={url} alt={name} className="max-h-[70vh] w-full object-contain" /> : <Loading />}</Dialog>;
+}
+
+const PAPER = { selfie: 'Photo of the person', pan: 'PAN card', licence: 'Driving licence', rc: 'RC book', certificate: 'Trade certificate' };
+function Papers({ application }) {
+  const [open, setOpen] = useState(null);
+  const { papers = {}, photos } = application;
+  return (
+    <div className="mt-3 rounded-[12px] border p-4">
+      <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">{[['PAN', papers.pan], ['Licence', papers.licence], ['Valid until', papers.licenceUntil], ['Vehicle', papers.rc]].filter(([, value]) => value).map(([name, value]) => <div key={name}><dt className="inline text-soft">{name}: </dt><dd className="inline font-semibold">{value}</dd></div>)}</dl>
+      <div className="my-3 flex flex-wrap gap-2">{photos.map((photo) => <Button key={photo._id} small onClick={() => setOpen(photo)}>{PAPER[photo.kind]}</Button>)}</div>
+      <p className="text-soft">Compare the photos with the numbers. Look the licence and vehicle up on <a className="link" href="https://parivahan.gov.in" target="_blank" rel="noreferrer">parivahan.gov.in</a>. Opening a photo is written down in the history.</p>
+      {open && <Paper id={open._id} name={PAPER[open.kind]} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -111,10 +147,11 @@ function People() {
 function Applications({ onChange }) {
   const list = useApi('/admin/applications');
   const [busy, setBusy] = useState(null);
+  const [reasons, setReasons] = useState({});
   const decide = async (application, approve) => {
     setBusy(application._id);
     try {
-      await api.post(`/admin/applications/${application._id}/decision`, { approve });
+      await api.post(`/admin/applications/${application._id}/decision`, { approve, reason: reasons[application._id] || undefined });
       toast.success(approve ? `${application.businessName} approved` : `${application.businessName} declined`);
     } catch (error) {
       toast.error(messageFrom(error));
@@ -132,9 +169,11 @@ function Applications({ onChange }) {
         <li key={application._id} className="block-card p-5 [overflow-wrap:anywhere]">
           <h2 className="text-2xl">{application.businessName}</h2>
           <p className="text-soft">{application.user?.name}, {application.user?.email}</p>
-          <p className="mt-2">Wants to be a <strong>{application.role}</strong>. Applied {day(application.createdAt)}.</p>
-          {application.skills && <p className="mt-2">Says they can do: {application.skills.join(', ')}. Ask for a licence or certificate before you approve.</p>}
+          <p className="mt-2">Wants to be a <strong>{application.role !== 'captain' ? 'seller' : application.skills?.some(isTrade) ? 'home help professional' : 'delivery partner'}</strong>. Applied {day(application.createdAt)}.</p>
+          {application.skills && <p className="mt-2">Says they can do: {application.skills.join(', ')}.</p>}
+          {application.role === 'captain' && <Papers application={application} />}
           {application.note && <p className="mt-2">{application.note}</p>}
+          <Field className="mt-3" label="If you decline, why? (optional)" maxLength={200} value={reasons[application._id] || ''} onChange={(event) => setReasons({ ...reasons, [application._id]: event.target.value })} />
           <div className="mt-4 flex gap-3"><Button small variant="primary" disabled={busy === application._id} onClick={() => decide(application, true)}>Approve</Button><Button small disabled={busy === application._id} onClick={() => decide(application, false)}>Decline</Button></div>
         </li>
       ))}
@@ -207,7 +246,7 @@ function Offers() {
         <h2 className="text-2xl">New offer</h2>
         <Field label="Code" required minLength={4} maxLength={20} pattern="[A-Za-z0-9]+" title="Letters and digits only" autoComplete="off" placeholder="DIWALI25" {...bind('code')} />
         <Field label="What people read" required minLength={5} maxLength={120} placeholder="25% off shopping over ₹1,500" {...bind('text')} />
-        <Field label="Shop">{(control) => <select {...control} className="input" value={form.serviceType} onChange={(event) => setForm({ ...form, serviceType: event.target.value })}><option value="">Every shop</option>{['Shopping', 'Food', 'Grocery', 'Pharmacy'].map((id) => <option key={id} value={id}>{serviceById(id).name}</option>)}</select>}</Field>
+        <Field label="Shop">{(control) => <select {...control} className="input" value={form.serviceType} onChange={(event) => setForm({ ...form, serviceType: event.target.value })}><option value="">Every shop</option>{SERVICES.map(({ id }) => <option key={id} value={id}>{serviceById(id).name}</option>)}</select>}</Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Percent" type="number" required min="1" max="80" {...bind('percent')} />
           <Field label="Up to ₹" type="number" required min="1" {...bind('maxOff')} />
@@ -236,16 +275,20 @@ function History() {
 
 export default function Admin() {
   useTitle('Admin desk');
-  const [tab, setTab] = useState('overview');
+  const [part, setPart] = useState('overview');
+  const [tab, setTab] = useState('applications');
   const stats = useApi('/admin/stats');
+  useInterval(stats.reload, 15_000);
+  const waiting = (stats.data?.pendingApplications || 0) + (stats.data?.pendingListings || 0);
   return (
     <div className="wrap py-8">
-      <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
+      <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Orders, what is live, revenue and profit.</PageHead>
       <nav className="scroll-row mb-5" aria-label="One service at a time">{SERVICES.map(({ id, name, icon: Icon }) => <Link key={id} to={`/admin/${id}`} data-hue={id} className="chip !min-h-12"><Icon size={19} className="text-hue" aria-hidden="true" />{name}</Link>)}</nav>
-      <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['listings', 'Listings', stats.data?.pendingListings], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['kitchens', 'Kitchens'], ['payouts', 'Payouts'], ['people', 'People'], ['history', 'History']]} />
+      <Tabs label="Show" value={part} onChange={setPart} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['manage', 'Manage', waiting]]} />
+      {part === 'overview' && (stats.data ? <Overview stats={stats.data} onOrders={() => setPart('orders')} /> : stats.error ? <Problem api={stats} /> : <Loading />)}
+      {part === 'orders' && <AdminOrders onChange={stats.reload} />}
+      {part === 'manage' && <><Tabs label="Manage" value={tab} onChange={setTab} tabs={[['applications', 'Applications', stats.data?.pendingApplications], ['listings', 'Listings', stats.data?.pendingListings], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['kitchens', 'Kitchens'], ['payouts', 'Payouts'], ['people', 'People'], ['history', 'History']]} />
       <div key={tab} className="turn-over">
-        {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
-        {tab === 'orders' && <AdminOrders onChange={stats.reload} />}
         {tab === 'applications' && <Applications onChange={stats.reload} />}
         {tab === 'prescriptions' && <><PrescriptionChecks /><IngredientChecks /></>}
         {tab === 'listings' && <><RestaurantChecks onChange={stats.reload} /><Listings onChange={stats.reload} /></>}
@@ -255,7 +298,7 @@ export default function Admin() {
         {tab === 'payouts' && <Payouts />}
         {tab === 'people' && <People />}
         {tab === 'history' && <History />}
-      </div>
+      </div></>}
     </div>
   );
 }

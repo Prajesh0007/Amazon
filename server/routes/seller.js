@@ -166,7 +166,7 @@ router.delete('/products/:id', validate({ params: idParam }), async (req, res) =
 });
 
 router.get('/orders', async (req, res) => {
-  const orders = await Order.find({ 'orderItems.seller': req.user._id }).sort({ createdAt: -1 }).limit(50).lean();
+  const orders = await Order.find({ 'orderItems.seller': req.user._id }).sort({ createdAt: -1 }).limit(50).populate('courier', 'name').lean();
   res.json(
     orders.map((order) => {
       const items = order.orderItems.filter((line) => String(line.seller) === String(req.user._id));
@@ -185,7 +185,8 @@ router.get('/orders', async (req, res) => {
         returnRequest: canUpdate ? order.returnRequest : undefined,
         // Only the seller who ships the whole order needs the street address.
         shipTo: canUpdate ? order.shippingAddress : { city: order.shippingAddress.city, postalCode: order.shippingAddress.postalCode },
-        withPartner: Boolean(order.courier),
+        acceptedAt: order.acceptedAt,
+        partner: order.courier?.name.split(' ')[0],
         next: canUpdate ? Order.ORDER_FLOW[order.status].filter((status) => status !== 'Cancelled' && !(order.courier && status !== 'Packed')) : [],
       };
     }),

@@ -12,11 +12,15 @@ const { writeLimiter } = require('../middleware/security');
 const { notify } = require('../services/notices');
 const { roadDistanceKm, DELIVERY_PAY, WELCOME_PAY } = require('../services/pricing');
 const { setStatus } = require('./orders');
+const env = require('../config/env');
 
 /** What someone has to be trusted with to bring each kind of thing. An admin agrees to each. */
 const CARRIES = { Food: 'Food delivery', Grocery: 'Grocery delivery', Pharmacy: 'Medicine delivery', Shopping: 'Shopping delivery' };
 const WELCOME = 'Stay welcome';
 const AT_ONCE = 3;
+/** For these an admin chooses the partner. Food and groceries go to whoever is close and quick. */
+const ASSIGNED = ['Pharmacy', 'Shopping'];
+const NEAR_KM = 8;
 const DAY = 86_400_000;
 
 const router = express.Router();
@@ -31,8 +35,12 @@ const openOrders = (req) => ({
   courier: null,
   user: { $ne: req.user._id },
   orderItems: { $not: { $elemMatch: { serviceType: { $nin: Object.keys(CARRIES).filter((type) => req.captain.skills.includes(CARRIES[type])) } } } },
-  // An order for later shows up three hours before it is wanted.
-  $or: [{ slot: null }, { slot: { $lt: new Date(Date.now() + 3 * 3_600_000) } }],
+  $and: [
+    // An order for later shows up three hours before it is wanted.
+    { $or: [{ slot: null }, { slot: { $lt: new Date(Date.now() + 3 * 3_600_000) } }] },
+    // An admin who is away does not keep anyone waiting.
+    { $or: [{ 'orderItems.serviceType': { $nin: ASSIGNED } }, { createdAt: { $lt: new Date(Date.now() - env.assignMinutes * 60_000) } }] },
+  ],
 });
 
 /** Guests arriving in the next three days who have nobody to hand them the keys. */
@@ -43,8 +51,11 @@ const shopsOf = async (orders) => {
   return new Map(products.map((product) => [String(product._id), product.business]));
 };
 
+/** What the customer still has to pay at the door. */
+const cashFor = (order) => (order.paymentMethod === 'Online' ? 0 : order.totalPrice);
+
 /** Before accepting, a partner sees where it starts, the part of town it goes to and the pay, but not who ordered it. */
-const preview = (order, shops) => {
+const preview = (order, shops, place) => {
   const shop = shops.get(String(order.orderItems[0].product));
   const lines = order.orderItems.filter((line) => !line.gone);
   const from = shop?.location?.coordinates;
@@ -56,9 +67,12 @@ const preview = (order, shops) => {
     from: { name: shop?.name || 'A seller in town', address: shop?.location?.address, ...(from?.lat && { lat: from.lat, lng: from.lng }) },
     area: `${order.shippingAddress.city} ${order.shippingAddress.postalCode}`,
     distanceKm: from?.lat && order.shippingAddress.at?.lat ? roadDistanceKm(from, order.shippingAddress.at) : undefined,
+    awayKm: from?.lat && place?.lat ? roadDistanceKm(place, from) : undefined,
+    online: order.paymentMethod === 'Online',
+    accepted: Boolean(order.acceptedAt),
     pay: DELIVERY_PAY + order.tipPrice,
     tip: order.tipPrice,
-    collect: order.totalPrice,
+    collect: cashFor(order),
     slot: order.slot,
     createdAt: order.createdAt,
   };
@@ -94,7 +108,7 @@ router.get('/', async (req, res) => {
     Order.find({ courier: req.user._id, deliveredAt: { $gt: new Date(new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10) + 'T00:00:00+05:30') } }).select('courierPay').lean(),
   ]);
   const shops = await shopsOf([...mine, ...open]);
-  res.json({ skills, onDuty, today: { count: doneToday.length, earned: doneToday.reduce((sum, order) => sum + (order.courierPay || 0), 0) }, mine: mine.map((order) => accepted(order, shops)), open: open.map((order) => preview(order, shops)), myStays: myStays.map((stay) => welcome(stay, true)), openStays: openStays.map((stay) => welcome(stay)) });
+  res.json({ skills, onDuty, today: { count: doneToday.length, earned: doneToday.reduce((sum, order) => sum + (order.courierPay || 0), 0) }, mine: mine.map((order) => accepted(order, shops)), open: open.map((order) => preview(order, shops, req.captain.place)).filter((order) => !(order.awayKm > NEAR_KM && order.kinds.some((kind) => !ASSIGNED.includes(kind)))).sort((a, b) => (a.awayKm ?? 99) - (b.awayKm ?? 99)), myStays: myStays.map((stay) => welcome(stay, true)), openStays: openStays.map((stay) => welcome(stay)) });
 });
 
 const onDuty = (req, res, next) => next(req.captain.onDuty ? undefined : new AppError(409, 'Go on duty to accept orders.'));
@@ -135,8 +149,8 @@ router.post('/:id/deliver', writeLimiter, validate({ params: idParam, body: z.ob
   const order = await carrying(req, 'Out for delivery');
   await checkPin(Order, order, req.valid.body.pin, { wrong: 'That PIN is not right. Ask the customer for the four digits on their order page.', spent: 'Too many wrong PINs. Ask the help desk to check with the customer.' });
   const pay = DELIVERY_PAY + order.tipPrice;
-  await setStatus(order, 'Delivered', req.user, { match: { courier: req.user._id }, set: { courierPay: pay, courierCash: order.totalPrice } });
-  res.json({ pay, collect: order.totalPrice });
+  await setStatus(order, 'Delivered', req.user, { match: { courier: req.user._id }, set: { courierPay: pay, courierCash: cashFor(order) } });
+  res.json({ pay, collect: cashFor(order) });
 });
 
 router.post('/stays/:id/accept', writeLimiter, validate({ params: idParam }), onDuty, async (req, res) => {

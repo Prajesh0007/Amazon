@@ -54,7 +54,7 @@ export const skyFor = (time) => once(`hdr:${time}`, async () => (time === 'day' 
 export const cityKit = () => once('kit', async () => {
   const sets = [...TOWERS, ...Object.keys(GROUNDS)];
   const names = sets.flatMap((name) => [name, `${name}-n`, `${name}-r`, ...(TOWERS.includes(name) ? [`${name}-e`] : [])]);
-  const [pictures, near, far, tiny] = await Promise.all([Promise.all(names.map((name) => picture(name, !/-[nr]$/.test(name)))), carParts('car'), carParts('car-far'), carParts('car-tiny')]);
+  const [pictures, far, tiny] = await Promise.all([Promise.all(names.map((name) => picture(name, !/-[nr]$/.test(name)))), carParts('car-far'), carParts('car-tiny')]);
   const get = Object.fromEntries(names.map((name, i) => [name, pictures[i]]));
   const tower = (name, options) => () => new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], metalnessMap: get[`${name}-r`], metalness: 1, emissive: new Color('#ffffff'), emissiveMap: get[`${name}-e`], emissiveIntensity: 0, ...options });
   const ground = (name, options) => () => uneven(new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], ...options }), name === 'lawn' ? 0.35 : 1);
@@ -74,5 +74,5 @@ export const cityKit = () => once('kit', async () => {
     clear: () => new MeshStandardMaterial({ vertexColors: true, color: '#e4f3f6', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.24, depthWrite: false, envMapIntensity: 3 }),
     pool: () => new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0, normalMap: ripples(), normalScale: { x: 0.16, y: 0.16 }, clearcoat: 1, envMapIntensity: 2, emissive: new Color('#1fb6c4'), emissiveIntensity: 0 }),
   }, { ...GROUNDS, pool: [1.6, 1.6] }, { 'tower-blue': [0, 4.2], 'tower-band': [0, 3.4], 'tower-warm': [0, 2.1], 'tower-pale': [0, 1.9], pool: [0.04, 0.55] });
-  return { car: { near, far, tiny } };
+  return { car: { far, tiny } };
 });

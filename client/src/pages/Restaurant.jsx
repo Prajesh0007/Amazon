@@ -1,3 +1,4 @@
+import Rush from '../components/Rush';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
@@ -34,6 +35,7 @@ function Dish({ dish, onPick }) {
       <div className="min-w-0 flex-1">
         <h3 className="flex items-start gap-2 text-xl leading-snug"><span className="mt-1.5"><VegMark veg={dish.isVeg} /></span><Link to={`/product/${dish._id}`} state={{ product: dish, photo }} className="wrap-anywhere hover:underline">{dish.name}</Link></h3>
         <p className="font-semibold text-lg tabular-nums"><Price product={dish} /></p>
+        <Rush rush={dish.rush} />
         {dish.numReviews > 0 && <Stars rating={dish.rating} count={dish.numReviews} />}
         <p className="mt-1 line-clamp-3 text-soft wrap-anywhere">{dish.description}</p>
         {dish.allergens?.length > 0 && <p className="mt-1 text-soft">Contains {dish.allergens.join(', ').toLowerCase()}.</p>}

@@ -27,7 +27,7 @@ async function sumsFor(kind, at, person) {
   if (kind === 'captain') {
     const rows = await Booking.aggregate([
       { $match: { status: 'Completed', completedAt: at, captain: person || { $ne: null } } },
-      { $group: { _id: '$captain', jobs: { $sum: 1 }, collected: { $sum: '$totalPrice' }, kept: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $round: [{ $multiply: [{ $subtract: ['$totalPrice', { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }, 0] }] } } } },
+      { $group: { _id: '$captain', jobs: { $sum: 1 }, collected: { $sum: '$totalPrice' }, kept: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $round: [{ $multiply: [{ $subtract: [{ $add: ['$totalPrice', { $ifNull: ['$discount', 0] }] }, { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }, 0] }] } } } },
     ]);
     // Deliveries: they hold the customer's cash and keep their pay out of it. A later return is between the shop and the customer.
     const [drops, welcomes] = await Promise.all([
@@ -46,7 +46,7 @@ async function sumsFor(kind, at, person) {
       { $match: { status: 'Delivered', deliveredAt: at, 'orderItems.seller': person || { $ne: null } } },
       { $unwind: '$orderItems' },
       { $match: { 'orderItems.seller': person || { $ne: null }, 'orderItems.gone': null } },
-      { $group: { _id: { order: '$_id', seller: '$orderItems.seller' }, jobs: { $sum: '$orderItems.qty' }, sold: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, cashWith: { $first: '$cashWith' }, cash: { $first: '$totalPrice' }, theirs: { $first: { $add: ['$shippingPrice', '$tipPrice', '$giftPrice'] } } } },
+      { $group: { _id: { order: '$_id', seller: '$orderItems.seller' }, jobs: { $sum: '$orderItems.qty' }, sold: { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } }, cashWith: { $first: '$cashWith' }, cash: { $first: { $cond: [{ $eq: ['$paymentMethod', 'Online'] }, 0, '$totalPrice'] } }, theirs: { $first: { $add: ['$shippingPrice', '$tipPrice', '$giftPrice'] } } } },
       { $group: { _id: '$_id.seller', jobs: { $sum: '$jobs' }, amount: { $sum: { $cond: [{ $eq: ['$cashWith', '$_id.seller'] }, { $subtract: [{ $add: ['$sold', '$theirs'] }, '$cash'] }, '$sold'] } } } },
     ]),
     Booking.aggregate([
@@ -54,7 +54,7 @@ async function sumsFor(kind, at, person) {
       { $lookup: { from: 'products', localField: 'service', foreignField: '_id', as: 'place' } },
       { $unwind: '$place' },
       { $match: { 'place.seller': person || { $ne: null } } },
-      { $group: { _id: '$place.seller', jobs: { $sum: 1 }, amount: { $sum: { $multiply: [-1, '$taxPrice'] } } } },
+      { $group: { _id: '$place.seller', jobs: { $sum: 1 }, amount: { $sum: { $subtract: [{ $ifNull: ['$discount', 0] }, '$taxPrice'] } } } },
     ]),
   ]);
   const sums = new Map();

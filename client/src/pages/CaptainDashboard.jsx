@@ -107,9 +107,9 @@ const ticketsFrom = (jobs, drops) => [
     facts: [job.scheduledFor && dayAndTime(job.scheduledFor), job.rentHours ? `for ${plural(job.rentHours, 'hour')}` : job.distanceKm && `${job.distanceKm} km`, job.stops?.length > 0 && `stops at ${job.stops.join(' and ')}`, job.awayKm !== undefined && `${job.awayKm} km from you`],
   })),
   ...drops.open.map((order) => ({
-    key: order._id, service: order.kinds[0], title: `${order.from.name}`, path: `/deliveries/${order._id}/accept`, pay: order.pay, note: order.status === 'Packed' ? 'Ready to collect' : 'Being packed',
+    key: order._id, service: order.kinds[0], title: `${order.from.name}`, path: `/deliveries/${order._id}/accept`, pay: order.pay, note: order.status === 'Packed' ? 'Ready to collect' : order.accepted ? 'Being packed' : 'Not accepted by the shop yet',
     from: order.from.address || order.from.name, to: order.area,
-    facts: [plural(order.count, 'item'), order.distanceKm && `${order.distanceKm} km`, order.tip > 0 && `${inr(order.tip)} tip`, `collect ${inr(order.collect)}`, order.slot && `wanted ${dayAndTime(order.slot)}`],
+    facts: [plural(order.count, 'item'), order.awayKm !== undefined && `${order.awayKm} km from you`, order.distanceKm && `${order.distanceKm} km`, order.tip > 0 && `${inr(order.tip)} tip`, order.online ? 'paid online' : `collect ${inr(order.collect)}`, order.slot && `wanted ${dayAndTime(order.slot)}`],
   })),
   ...drops.openStays.map((stay) => ({ key: stay._id, service: 'Stay', title: `Meet guests at ${stay.name}`, path: `/deliveries/stays/${stay._id}/accept`, pay: stay.pay, from: stay.place, facts: [dayAndTime(stay.checkIn).split(',')[0], plural(stay.guests, 'guest')] })),
 ];
@@ -202,7 +202,7 @@ export default function CaptainDashboard() {
               {does.map(({ id, name, icon: Icon }) => { const count = tickets.filter((ticket) => ticket.service === id).length; return <button key={id} type="button" data-hue={id} className="chip !min-h-12" aria-pressed={only === id} onClick={() => setOnly(only === id ? '' : id)}><Icon size={19} aria-hidden="true" />{name}{count > 0 && <span className="tabular-nums">{count}</span>}</button>; })}
             </div>
           )}
-          {onDuty && skills.includes('Ride') && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
+          {onDuty && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
           {waiting.problem && <Notice tone="error" className="mb-4">{waiting.problem}</Notice>}
           {!onDuty && <Empty title="Off duty">Press the switch above to start.</Empty>}
           {onDuty && shown.length === 0 && <Empty title="Nothing to take right now">It looks again every 5 seconds.</Empty>}

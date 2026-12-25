@@ -49,11 +49,17 @@ export function Payouts() {
   );
 }
 
-function Kitchen({ kitchen }) {
+function Kitchen({ kitchen, onChange }) {
   const [hours, setHours] = useState(kitchen.hours || { opens: 0, closes: 24 });
   const save = useAction(async () => {
     await api.patch(`/admin/kitchens/${kitchen._id}`, hours);
     toast.success(`${kitchen.name} cooks from ${clock(hours.opens)} to ${clock(hours.closes)}`);
+  });
+  const [email, setEmail] = useState('');
+  const give = useAction(async () => {
+    await api.put(`/admin/kitchens/${kitchen._id}/owner`, { email });
+    toast.success(`${kitchen.name} has its own sign-in now`);
+    onChange();
   });
   const pick = (name, label, from) => <Field label={label}>{(control) => <select {...control} className="input" value={hours[name]} onChange={(event) => setHours({ ...hours, [name]: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, i) => i + from).map((hour) => <option key={hour} value={hour}>{hour === 24 ? 'Midnight' : clock(hour)}</option>)}</select>}</Field>;
   return (
@@ -62,18 +68,19 @@ function Kitchen({ kitchen }) {
       <div className="grid grid-cols-2 gap-4">{pick('opens', 'Opens', 0)}{pick('closes', 'Closes', 1)}</div>
       {save.error && <Notice tone="error">{save.error}</Notice>}
       <Button small className="justify-self-start" busy={save.busy} onClick={save.run}>Save hours</Button>
+      {!kitchen.owned && <form className="flex flex-wrap items-end gap-2 border-t pt-4" onSubmit={(event) => { event.preventDefault(); give.run(); }}><Field className="min-w-52 flex-1" label="Email of whoever runs it" hint="They get their own sign-in on the business site" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} error={give.error} /><Button small type="submit" busy={give.busy}>Give it to them</Button></form>}
     </li>
   );
 }
 
 export function Kitchens() {
   const tables = useApi('/tables/all');
-  const { data, error } = useApi('/products/businesses', { businessType: 'Restaurant' });
+  const { data, error, reload } = useApi('/products/businesses', { businessType: 'Restaurant' });
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!data) return <Loading />;
   return (
     <>
-      <ul className="roll grid gap-4 md:grid-cols-2">{data.map((kitchen) => <Kitchen key={kitchen._id} kitchen={kitchen} />)}</ul>
+      <ul className="roll grid gap-4 md:grid-cols-2">{data.map((kitchen) => <Kitchen key={kitchen._id} kitchen={kitchen} onChange={reload} />)}</ul>
       <h2 className="mb-3 mt-8 text-2xl">Tables booked</h2>
       {tables.data?.length ? <ul className="block-card divide-y px-5">{tables.data.map((table) => <li key={table._id} className="py-3"><strong>{dayAndTime(table.at)}, {table.kitchen?.name}</strong><span className="block text-soft">{table.user?.name}, {table.guests} {table.guests === 1 ? 'guest' : 'guests'}, <a className="link" href={`tel:${table.phone}`}>{table.phone}</a></span></li>)}</ul> : <p className="text-soft">No tables are booked.</p>}
     </>

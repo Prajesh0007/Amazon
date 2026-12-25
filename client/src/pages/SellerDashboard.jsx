@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import KitchenBoard from '../components/KitchenBoard';
 import RestaurantDesk from '../components/RestaurantDesk';
 import ShareWhere from '../components/ShareWhere';
 import StayChat from '../components/StayChat';
@@ -14,7 +15,7 @@ import PhotoPicker from '../components/PhotoPicker';
 import Statement from '../components/Statement';
 import { combine } from '../lib/price';
 import { downloadCsv } from '../lib/csv';
-import { useAction, useApi, useTitle } from '../lib/hooks';
+import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
 import { serviceById } from '../lib/services';
 import useAppStore from '../store/useAppStore';
 
@@ -198,8 +199,8 @@ function QuestionCard({ question, onChange }) {
 }
 
 export default function SellerDashboard() {
-  useTitle('Seller desk');
-  const [tab, setTab] = useState('listings');
+  useTitle('Business desk');
+  const [picked, setTab] = useState(null);
   const [editing, setEditing] = useState(null);
   const [removing, setRemoving] = useState(null);
   const [chatting, setChatting] = useState(null);
@@ -209,22 +210,24 @@ export default function SellerDashboard() {
   const questions = useApi('/seller/questions');
   const guests = useApi('/seller/bookings');
   const payouts = useApi('/seller/payouts');
+  const restaurant = useApi('/seller/restaurant');
+  const tab = picked || (restaurant.data ? 'kitchen' : 'listings');
+  useInterval(orders.reload, tab === 'kitchen' ? 5000 : 30_000);
   const [blocking, setBlocking] = useState(null);
   const saveOrders = () => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Item', 'Choice', 'Pieces', 'Price', 'City'], ...orders.data.flatMap((order) => order.items.map((line) => [shortId(order._id), day(order.createdAt), order.status, line.name, line.choice, line.qty, line.price, order.shipTo.city]))]);
   const error = summary.error || products.error || orders.error;
-  if (!summary.data || !products.data || !orders.data) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
+  if (!summary.data || !products.data || !orders.data || (restaurant.loading && !restaurant.data)) return error ? <div className="wrap py-8"><Notice tone="error">{error}</Notice></div> : <Loading />;
   const refresh = () => [summary, products, orders, questions].forEach(({ reload }) => reload());
   const s = summary.data;
 
   return (
     <div className="wrap py-8">
       {blocking && <BlockNights product={blocking} onClose={() => setBlocking(null)} onDone={products.reload} />}
-      <PageHead title="Seller desk" scene={{ scene: 'hub', id: 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
-      <Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} />
-      <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
-      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[['listings', 'Listings', s.listings], ['restaurant', 'Restaurant'], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : []), ['payouts', 'Payouts']]} /></div>
+      <PageHead title={restaurant.data?.name || 'Business desk'} scene={{ scene: 'hub', id: restaurant.data ? 'Food' : 'Grocery' }} action={<Button variant="primary" onClick={() => setEditing({})}>Add a listing</Button>} />
+      <div className="mt-8"><Tabs label="Show" value={tab} onChange={setTab} tabs={[...(restaurant.data ? [['kitchen', 'Live orders', orders.data.filter((order) => order.status === 'Placed' && !order.acceptedAt && order.canUpdate).length]] : []), ['listings', restaurant.data ? 'Menu' : 'Listings', s.listings], ['restaurant', 'Restaurant'], ['orders', 'Orders', orders.data.filter((order) => order.next.length || order.returnRequest?.status === 'asked').length], ['questions', 'Questions', questions.data?.length], ...(guests.data?.length ? [['guests', 'Guests', guests.data.length]] : []), ['payouts', 'Payouts']]} /></div>
 
       <div key={tab} className="turn-over">
+        {tab === 'kitchen' && <KitchenBoard orders={orders.data} onChange={refresh} />}
         {tab === 'listings' && (products.data.length === 0
           ? <Empty title="No listings yet" action={<Button variant="primary" onClick={() => setEditing({})}>Add your first listing</Button>}>Add a name, a price and a photo. We look at it, then it goes on sale.</Empty>
           : (
@@ -247,6 +250,8 @@ export default function SellerDashboard() {
         {tab === 'orders' && orders.data.length > 0 && <Button small className="mb-4" onClick={saveOrders}>Download as a spreadsheet</Button>}
         {tab === 'orders' && (orders.data.length === 0 ? <Empty title="No orders yet">Orders with your items will appear here.</Empty> : <ul className="roll grid gap-4 md:grid-cols-2">{orders.data.map((order) => <OrderCard key={order._id} order={order} onChange={refresh} />)}</ul>)}
       </div>
+      <div className="mt-10"><Figures items={[{ name: 'Sales', value: s.revenue, money: true }, { name: 'Pieces sold', value: s.units }, { name: 'Orders', value: s.orders }, { name: 'Listings', value: s.listings, note: s.soldOut > 0 ? `${s.soldOut} sold out` : undefined }]} /></div>
+      <div className="mt-6"><DailySales days={s.daily} series={[['sales', 'Sales']]} /></div>
       {editing && <ListingForm product={editing._id ? editing : null} start={editing._id ? null : editing} onClose={() => setEditing(null)} onSaved={refresh} />}
       {chatting && <StayChat booking={chatting} onClose={() => setChatting(null)} />}
       {removing && <RemoveListing product={removing} onClose={() => setRemoving(null)} onDone={refresh} />}

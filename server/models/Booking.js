@@ -52,6 +52,8 @@ const bookingSchema = new mongoose.Schema({
   requestKey: { type: String }, // Made by the form, so the same request sent twice is one booking.
   guaranteeDays: { type: Number }, // As it was when booked.
   redoOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking' }, // A free visit, because the problem of that one came back.
+  offer: { type: String },
+  discount: { type: Number, default: 0, min: 0 }, // Already taken off the total. The town pays it, not the captain or host.
   totalPrice: { type: Number, required: true, min: 0 },
   paymentStatus: { type: String, enum: ['Unpaid', 'Paid'], default: 'Unpaid' },
   completedAt: { type: Date },
@@ -66,6 +68,9 @@ bookingSchema.index({ user: 1 }, { name: 'one_ride_now', unique: true, partialFi
 bookingSchema.index({ captain: 1 }, { name: 'one_ride_now_per_captain', unique: true, partialFilterExpression: { bookingType: 'Ride', later: false, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
 // Planned jobs less than two hours apart share an hour, so one captain cannot hold both.
 bookingSchema.index({ captain: 1, hours: 1 }, { name: 'one_job_an_hour', unique: true, partialFilterExpression: { hours: { $exists: true }, status: { $in: ['Confirmed', 'Arriving', 'In-Progress'] } } });
+
+// A code works once per person. Cancelling frees it.
+bookingSchema.index({ user: 1, offer: 1 }, { name: 'one_use_of_a_code', unique: true, partialFilterExpression: { offer: { $type: 'string' } } });
 
 // One free visit for each job, even if the button is pressed twice.
 bookingSchema.index({ redoOf: 1 }, { unique: true, partialFilterExpression: { redoOf: { $exists: true }, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress', 'Completed'] } } });

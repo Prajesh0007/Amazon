@@ -6,6 +6,7 @@ import { carryPhoto } from '../lib/photo';
 import { isBooked } from '../lib/services';
 import useProductStore from '../store/useProductStore';
 import AddToCart from './AddToCart';
+import Rush from './Rush';
 import { Button, Photo, Price, Stars, VegMark } from './ui';
 
 export function SaveButton({ product, className = '' }) {
@@ -44,6 +45,7 @@ export default function ProductCard({ product, compact = false, place = 0 }) {
           </h3>
           <p className={product.stock === 0 ? 'font-semibold text-brick' : 'text-soft'}>{detail(product)}</p>
           {numReviews > 0 && <Stars rating={rating} count={numReviews} />}
+          <Rush rush={product.rush} />
         </div>
       </Link>
       {product.was && <span className="absolute left-2.5 top-2.5 rounded-[7px] bg-brick px-2 py-0.5 text-base font-semibold text-paper">Today only</span>}
