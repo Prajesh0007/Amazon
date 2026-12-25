@@ -26,7 +26,12 @@ export default function SearchSuggestions() {
 
   const term = useDebounced(text.trim(), 220);
   const { data } = useApi(open && term.length > 1 ? '/products' : null, { keyword: term, limit: 6 });
-  const list = open && term.length > 1 ? data?.products || [] : [];
+  const places = useApi(open && term.length > 1 ? '/products/restaurants' : null, { keyword: term });
+  // Restaurants that cook it first, then things from the shops.
+  const list = open && term.length > 1 ? [
+    ...(places.data || []).slice(0, 3).map((place) => ({ _id: place._id, to: `/restaurant/${place._id}?find=${encodeURIComponent(term)}`, name: place.name, note: place.dishes.map((dish) => dish.name).join(', '), photo: place.photo || place.dishes[0]?.images?.[0] })),
+    ...(data?.products || []).map((product) => ({ _id: product._id, to: `/product/${product._id}`, name: product.name, note: serviceById(product.serviceType)?.name, photo: product.images?.[0], price: product.price })),
+  ].slice(0, 7) : [];
   const showing = list.length > 0;
   const recent = open && !text.trim() ? recentSearches() : [];
   const search = (words) => {
@@ -54,7 +59,7 @@ export default function SearchSuggestions() {
       className="relative"
       onSubmit={(event) => {
         event.preventDefault();
-        if (index >= 0 && list[index]) go(`/product/${list[index]._id}`);
+        if (index >= 0 && list[index]) go(list[index].to);
         else if (text.trim()) search(text.trim());
       }}
       onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setOpen(false)}
@@ -92,15 +97,15 @@ export default function SearchSuggestions() {
       )}
       {showing && (
         <ul id="search-options" role="listbox" aria-label="Suggestions" className="block-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5">
-          {list.map((product, i) => (
-            <li key={product._id} id={`option-${i}`} role="option" aria-selected={i === index}>
-              <button type="button" tabIndex={-1} onClick={() => go(`/product/${product._id}`)} onPointerEnter={() => setIndex(i)} className={`flex w-full items-center gap-3 rounded-[8px] p-2 text-left ${i === index ? 'bg-haze' : ''}`}>
-                <img src={photoAt(product.images?.[0], 96)} alt="" className="size-11 flex-none rounded-[8px] object-cover" />
+          {list.map((found, i) => (
+            <li key={found._id} id={`option-${i}`} role="option" aria-selected={i === index}>
+              <button type="button" tabIndex={-1} onClick={() => go(found.to)} onPointerEnter={() => setIndex(i)} className={`flex w-full items-center gap-3 rounded-[8px] p-2 text-left ${i === index ? 'bg-haze' : ''}`}>
+                <img src={photoAt(found.photo, 96)} alt="" className="size-11 flex-none rounded-[8px] object-cover" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{product.name}</span>
-                  <span className="text-soft">{serviceById(product.serviceType)?.name}</span>
+                  <span className="block truncate font-semibold">{found.name}</span>
+                  <span className="block truncate text-soft">{found.note}</span>
                 </span>
-                <span className="tabular-nums">{inr(product.price)}</span>
+                {found.price && <span className="tabular-nums">{inr(found.price)}</span>}
               </button>
             </li>
           ))}

@@ -50,7 +50,7 @@ export default function StayForm({ stay }) {
       {valid && <Total rows={[[plural(nights, 'night'), price], [`Tax, ${Math.round(stay.taxRate * 100)}%`, tax]]} total={price + tax} />}
       {book.error && <Notice tone="error">{book.error}</Notice>}
       <SignInGate action="book this stay">
-        <Button type="submit" variant="primary" busy={book.busy} disabled={!valid}>Book this stay</Button>
+        <Button hold type="submit" variant="primary" busy={book.busy} disabled={!valid}>Book this stay</Button>
         <p className="text-soft">Pay the host when you arrive. {cancelBy > isoDay() ? `Cancel free until the start of ${day(`${cancelBy}T12:00:00+05:30`)}.` : 'These dates are too close to cancel for free, so be sure before you book.'}</p>
       </SignInGate>
     </form>

@@ -257,8 +257,8 @@ router.post('/delete', protect, signInLimiter, validate({ body: z.object({ passw
   const owed = -(await Promise.all(['captain', 'seller'].map((kind) => balance(kind, user._id)))).reduce((sum, amount) => sum + Math.min(0, amount), 0);
   if (owed) throw new AppError(409, `You still have ₹${owed.toLocaleString('en-IN')} to hand over to the town. Settle it first, then delete your account.`);
   const listings = await Product.find({ seller: user._id }).distinct('_id');
-  const open = { $or: [{ user: user._id }, { captain: user._id }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } }, $nor: [{ status: 'Pending', scheduledFor: { $lt: new Date() } }] };
-  if ((await Order.exists({ $or: [{ user: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
+  const open = { $or: [{ user: user._id }, { captain: user._id }, { helper: user._id, helperDone: null }, { service: { $in: listings } }], status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } }, $nor: [{ status: 'Pending', scheduledFor: { $lt: new Date() } }] };
+  if ((await Order.exists({ $or: [{ user: user._id }, { courier: user._id }, { 'orderItems.seller': user._id }], status: { $in: ['Placed', 'Packed', 'Out for delivery'] } })) || (await Booking.exists(open))) {
     throw new AppError(409, 'Something is still on its way. Finish or cancel your open orders and bookings first.');
   }
   // Guests keep their tables, so an owner stays until they have eaten.

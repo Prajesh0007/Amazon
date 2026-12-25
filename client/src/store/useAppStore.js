@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import api from '../api/apiClient';
+import wave from '../lib/wave';
 
 const savedTheme = () => localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const paint = (theme) => {
@@ -26,8 +27,10 @@ const useAppStore = create((set, get) => ({
   toggleTheme: () => {
     const theme = get().theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('theme', theme);
-    paint(theme);
-    set({ theme });
+    wave(() => {
+      paint(theme);
+      set({ theme });
+    });
   },
 }));
 

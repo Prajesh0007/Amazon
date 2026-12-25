@@ -4,6 +4,7 @@ import { useRequestKey } from '../lib/requestKey';
 import { ArrowUpDown, LocateFixed } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
+import PlacePicker from '../components/PlacePicker';
 import RideMap from '../components/RideMap';
 import SignInGate from '../components/SignInGate';
 import { Button, Field, Notice, Status } from '../components/ui';
@@ -21,22 +22,6 @@ const NOTES = {
   Arriving: 'Your captain is on the way to the pickup.',
   'In-Progress': 'You are on your way. Pay in cash when you arrive.',
 };
-
-function PlacePicker({ label, letter, value, onChange, exclude, active, onFocus, saved }) {
-  const all = [...saved.map(({ name, address, lat, lng }) => ({ name, address, lat, lng })), ...PLACES];
-  const listed = all.some((place) => place.address === value?.address);
-  return (
-    <Field label={`${letter}. ${label}`}>
-      {(control) => (
-        <select {...control} className={`input ${active ? '!border-hue' : ''}`} value={value ? value.address : ''} onFocus={onFocus} onChange={(event) => onChange(all.find((place) => place.address === event.target.value) || null)}>
-          <option value="">Choose a place</option>
-          {value && !listed && <option value={value.address}>{value.address}</option>}
-          {all.filter((place) => place.address !== exclude?.address).map((place, i) => <option key={i} value={place.address}>{place.name ? `${place.name}: ${place.address}` : place.address}</option>)}
-        </select>
-      )}
-    </Field>
-  );
-}
 
 /** Keeps the drop-off as Home, Work or anything else, or forgets it. */
 function SavePlace({ place, saved }) {
@@ -85,7 +70,7 @@ function CurrentRide({ ride, onChange }) {
       {ride.captainAt && <p className="mt-3 text-soft">The dot on the map is your captain, seen {dayAndTime(ride.captainAt.at)}. {awayText(ride.captainAt, ride.status === 'Arriving' ? ride.pickupLocation : ride.rentHours ? null : ride.dropLocation)}</p>}
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="font-semibold text-2xl tabular-nums">{inr(ride.totalPrice)}</p>
-        {(['Pending', 'Confirmed'].includes(ride.status) || (ride.status === 'Arriving' && now - Date.parse(ride.statusHistory.at(-1).at) > 10 * 60_000)) && <Button busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
+        {(['Pending', 'Confirmed'].includes(ride.status) || (ride.status === 'Arriving' && now - Date.parse(ride.statusHistory.at(-1).at) > 10 * 60_000)) && <Button hold busy={cancel.busy} onClick={cancel.run}>Cancel ride</Button>}
       </div>
       {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
       {ride.captain && <div className="mt-4 flex flex-wrap gap-2 border-t pt-4"><Button small busy={share.busy} onClick={share.run}>Share this trip</Button><a className="btn btn-sm !border-brick font-semibold text-brick" href="tel:112">Emergency, call 112</a></div>}
@@ -129,16 +114,26 @@ export default function RideHub() {
   const options = quote.data?.options || [];
   const chosen = options.find((option) => option.category === kind) || options[0];
 
+  // A spot pressed on the map gets its real name as soon as the map service answers.
+  const name = async ({ lat, lng }) => {
+    const { data } = await api.get('/bookings/place-name', { params: { lat, lng } }).catch(() => ({ data: {} }));
+    const named = (spot) => (data.address && spot?.lat === lat && spot.lng === lng ? { ...spot, address: data.address } : spot);
+    setTrip((old) => ({ ...old, pickup: named(old.pickup), drop: named(old.drop), stops: old.stops?.map(named) }));
+  };
   const place = (value) => {
+    name(value);
     if (typeof field === 'number') return setTrip((old) => ({ ...old, stops: old.stops.map((stop, i) => (i === field ? value : stop)) }));
     setTrip((old) => ({ ...old, [field]: value }));
     return setField(field === 'pickup' ? 'drop' : 'pickup');
   };
   const locate = () => {
-    if (!navigator.geolocation) return toast.error('This browser cannot share a location. Choose a place from the list.');
+    if (!navigator.geolocation) return toast.error('This browser cannot share a location. Type where you are instead.');
     return navigator.geolocation.getCurrentPosition(
-      ({ coords }) => setTrip((old) => ({ ...old, pickup: { address: 'My location', lat: coords.latitude, lng: coords.longitude } })),
-      () => toast.error('Your location is not available. Choose a place from the list.'),
+      ({ coords: { latitude: lat, longitude: lng } }) => {
+        setTrip((old) => ({ ...old, pickup: { address: 'My location', lat, lng } }));
+        name({ lat, lng });
+      },
+      () => toast.error('Your location is not available. Type where you are instead.'),
       { timeout: 8000 },
     );
   };
@@ -207,7 +202,7 @@ export default function RideHub() {
                   {when && <Field className="mt-3" label="Pick me up at" type="datetime-local" required min={range[0]} max={range[1]} value={when} onChange={(event) => setWhen(event.target.value)} />}
                 </div>
                 <SignInGate action="book a ride">
-                  <Button variant="primary" busy={book.busy} onClick={book.run}>Book {chosen.name} for {inr(chosen.fare)}</Button>
+                  <Button hold variant="primary" busy={book.busy} onClick={book.run}>Book {chosen.name} for {inr(chosen.fare)}</Button>
                 </SignInGate>
                 </>
               )}

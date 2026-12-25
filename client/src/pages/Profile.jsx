@@ -80,7 +80,7 @@ function AddressBook({ addresses }) {
     <section className="block-card grid content-start gap-3 p-5 sm:p-6">
       <h2 className="text-2xl">Other addresses</h2>
       {!addresses.length && !adding && <p className="text-soft">Keep your office or family here, and choose between them at checkout.</p>}
-      <ul className="divide-y">{addresses.map((entry) => <li key={entry._id} className="flex items-start justify-between gap-4 py-2.5"><span className="min-w-0 wrap-anywhere"><strong>{entry.label}</strong><span className="block text-soft">{entry.address}, {entry.city} {entry.postalCode}</span></span><Button small busy={remove.busy} onClick={() => remove.run(entry._id)}>Remove<span className="sr-only"> {entry.label}</span></Button></li>)}</ul>
+      <ul className="divide-y">{addresses.map((entry) => <li key={entry._id} className="flex items-start justify-between gap-4 py-2.5"><span className="min-w-0 wrap-anywhere"><strong>{entry.label}</strong><span className="block text-soft">{entry.address}, {entry.city} {entry.postalCode}</span></span><Button hold small busy={remove.busy} onClick={() => remove.run(entry._id)}>Remove<span className="sr-only"> {entry.label}</span></Button></li>)}</ul>
       {adding ? (
         <form className="grid gap-4" onSubmit={onSubmit(save)}>
           <Field label="Name for it" placeholder="Office" required minLength={2} maxLength={30} value={adding.label} error={save.fields.label} onChange={(event) => setAdding({ ...adding, label: event.target.value })} />
@@ -149,7 +149,7 @@ function YourData() {
             <p>Your name, addresses, lists, points, prescriptions and messages are removed for good. This cannot be undone.</p>
             <Field label="Your password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
             {remove.error && <Notice tone="error">{remove.error}</Notice>}
-            <div className="flex flex-wrap gap-3"><Button type="submit" variant="danger" busy={remove.busy}>Delete for good</Button><Button onClick={() => setLeaving(false)}>Keep my account</Button></div>
+            <div className="flex flex-wrap gap-3"><Button hold type="submit" variant="danger" busy={remove.busy}>Delete for good</Button><Button onClick={() => setLeaving(false)}>Keep my account</Button></div>
           </form>
         </Dialog>
       )}
@@ -178,7 +178,7 @@ export default function Profile() {
           <Devices>
             <p className="mb-4 text-soft">Lost a phone or used a shared computer? Sign out of every browser, including this one.</p>
             {leave.error && <Notice tone="error" className="mb-3">{leave.error}</Notice>}
-            <Button busy={leave.busy} onClick={leave.run}>Sign out everywhere</Button>
+            <Button hold busy={leave.busy} onClick={leave.run}>Sign out everywhere</Button>
           </Devices>
           <YourData />
           {user.role === 'user' && (

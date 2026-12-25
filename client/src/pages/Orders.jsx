@@ -68,6 +68,7 @@ function BookingRow({ booking, onAct, onChange }) {
         <p className="text-soft">{facts(booking)}</p>
         {booking.captain && <p className="mt-1">With <strong>{booking.captain.name}</strong>{booking.captain.numRatings > 0 && `, rated ${booking.captain.rating.toFixed(1)}`}{booking.captain.phone && `, ${booking.captain.phone}`}</p>}
         {booking.rating && <p className="mt-1 text-soft">You gave {booking.rating} of 5</p>}
+        {booking.bookingType === 'Stay' && booking.pin && booking.helper && !booking.helperDone && booking.status === 'Confirmed' && <p className="mt-1">Someone meets you there with the keys. Tell them this PIN: <strong className="tracking-[0.18em] tabular-nums">{booking.pin}</strong></p>}
         {booking.bookingType === 'HomeService' && booking.pin && ['Confirmed', 'Arriving'].includes(booking.status) && <p className="mt-1">Tell them this PIN when they are at your door: <strong className="tracking-[0.18em] tabular-nums">{booking.pin}</strong></p>}
         {booking.redoOf && <p className="mt-1 font-semibold text-leaf">Free visit under the guarantee</p>}
         {canRedo(booking) && <p className="mt-1 text-soft">Guaranteed until {day(guaranteeEnds(booking))}</p>}
@@ -103,7 +104,7 @@ function CancelBooking({ booking, onClose, onDone }) {
     <Dialog title={`Cancel ${booking.serviceName}?`} onClose={onClose}>
       <p>{facts(booking)}. There is no charge.</p>
       {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
-      <div className="mt-5 flex flex-wrap gap-3"><Button variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel booking</Button><Button onClick={onClose}>Keep it</Button></div>
+      <div className="mt-5 flex flex-wrap gap-3"><Button hold variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel booking</Button><Button onClick={onClose}>Keep it</Button></div>
     </Dialog>
   );
 }
@@ -144,7 +145,7 @@ function RedoVisit({ booking, onClose, onDone }) {
         <VisitSlots onChange={setTime} />
         <Field label="What went wrong?" maxLength={300} value={problem} onChange={(event) => setProblem(event.target.value)} />
         {ask.error && <Notice tone="error">{ask.error}</Notice>}
-        <Button variant="primary" busy={ask.busy} disabled={!time || problem.trim().length < 5} onClick={ask.run}>Book the free visit</Button>
+        <Button hold variant="primary" busy={ask.busy} disabled={!time || problem.trim().length < 5} onClick={ask.run}>Book the free visit</Button>
       </div>
     </Dialog>
   );

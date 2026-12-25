@@ -9,7 +9,7 @@ import LanguagePicker from './LanguagePicker';
 import SearchSuggestions from './SearchSuggestions';
 import Updates from './Updates';
 
-const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Captain desk', '/captain-dashboard'], pharmacist: ['Pharmacy desk', '/pharmacy-desk'], user: ['Sell or take jobs', '/partner'] };
+const DESKS = { admin: ['Admin desk', '/admin'], seller: ['Seller desk', '/seller'], captain: ['Partner desk', '/captain-dashboard'], pharmacist: ['Pharmacy desk', '/pharmacy-desk'], user: ['Sell or take jobs', '/partner'] };
 
 function AccountMenu({ user }) {
   const { box, open, setOpen } = useMenu();
@@ -51,13 +51,35 @@ function AccountMenu({ user }) {
   );
 }
 
+const ThemeButton = ({ className }) => {
+  const { theme, toggleTheme } = useAppStore();
+  const dark = theme === 'dark';
+  return (
+    <button type="button" onClick={toggleTheme} className={className} aria-label={dark ? 'Switch to day' : 'Switch to night'}>
+      {dark ? <Sun size={21} aria-hidden="true" /> : <Moon size={21} aria-hidden="true" />}
+    </button>
+  );
+};
+
+/** On the street there is no shop bar, only the few things every visitor may need. */
+export function SkyBar() {
+  const { user, ready } = useAuthStore();
+  const demo = useAppStore(isDemo);
+  return (
+    <nav aria-label="Your things" className="keep-header absolute right-3 top-3 z-30 flex items-center gap-1.5 rounded-[18px] border bg-paper/90 p-1.5 pb-2 sm:right-5 sm:top-5">
+      <LanguagePicker />
+      <ThemeButton className="grid size-10 place-items-center icon-key" />
+      {user ? <AccountMenu user={user} /> : ready && !demo && <Link to="/login" state={{ from: '/' }} className="btn btn-primary btn-small ml-1">Sign in</Link>}
+    </nav>
+  );
+}
+
 export default function Navbar() {
   const { user, ready } = useAuthStore();
-  const { theme, toggleTheme } = useAppStore();
   const demo = useAppStore(isDemo);
   const count = useCartStore(countItems);
   const location = useLocation();
-  const dark = theme === 'dark';
+  const shopping = location.pathname === '/shopping-hub';
   const moving = useNavigation().state !== 'idle';
 
   return (
@@ -68,20 +90,18 @@ export default function Navbar() {
           <span className="grid size-8 grid-cols-2 sm:size-9 gap-[3px] rounded-[9px] bg-ink p-[7px]" aria-hidden="true">
             <span className="rounded-[2px] bg-taxi" /><span className="rounded-[2px] bg-[#8cc4c2]" /><span className="rounded-[2px] bg-[#e3a497]" /><span className="rounded-[2px] bg-white" />
           </span>
-          <span className="whitespace-nowrap max-[23.4rem]:sr-only">Amazon Clone</span>
+          <span className="whitespace-nowrap max-[23.4rem]:sr-only">{shopping ? 'Amazon Clone' : 'Back to town'}</span>
         </Link>
 
         <div className="order-last w-full lg:order-none lg:w-auto lg:flex-1">
           <SearchSuggestions />
         </div>
 
-        <nav className="ml-auto flex items-center gap-0.5" aria-label="Your things">
+        <nav className="ml-auto flex items-center gap-1.5" aria-label="Your things">
           <LanguagePicker />
-          <button type="button" onClick={toggleTheme} className="grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11" aria-label={dark ? 'Switch to day' : 'Switch to night'}>
-            {dark ? <Sun size={21} aria-hidden="true" /> : <Moon size={21} aria-hidden="true" />}
-          </button>
-          <Link to="/wishlist" className="hidden size-11 place-items-center rounded-[10px] hover:bg-haze sm:grid" aria-label="Saved items"><Heart size={21} aria-hidden="true" /></Link>
-          <Link to="/cart" className="relative grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
+          <ThemeButton className="grid size-10 place-items-center icon-key sm:size-11" />
+          <Link to="/wishlist" className="hidden size-11 place-items-center icon-key sm:grid" aria-label="Saved items"><Heart size={21} aria-hidden="true" /></Link>
+          <Link to="/cart" className="relative grid size-10 place-items-center icon-key sm:size-11" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
             <ShoppingCart size={21} aria-hidden="true" />
             {count > 0 && <span key={count} className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-[6px] bg-taxi px-1 text-sm font-bold leading-none text-[#12263a]">{count > 99 ? '99+' : count}</span>}
           </Link>

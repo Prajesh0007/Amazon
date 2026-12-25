@@ -47,6 +47,7 @@ app.use('/api/cart', requireDb, require('./routes/cart'));
 app.use('/api/applications', requireDb, require('./routes/applications'));
 app.use('/api/seller', requireDb, require('./routes/seller'));
 app.use('/api/captain', requireDb, require('./routes/captain'));
+app.use('/api/deliveries', requireDb, require('./routes/deliveries'));
 app.use('/api/notices', requireDb, require('./routes/notices'));
 app.use('/api/refills', requireDb, require('./routes/refills'));
 app.use('/api/tables', requireDb, require('./routes/tables'));

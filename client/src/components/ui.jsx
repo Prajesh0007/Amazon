@@ -4,9 +4,64 @@ import { AlertTriangle, Ban, Check, Clock, LoaderCircle, Minus, Plus, Star, Truc
 import { inr } from '../lib/format';
 import Scene from '../three/Scene';
 
-/** One button. With `to` it is a link that looks the same. */
-export function Button({ to, variant = 'plain', small, busy, disabled, className = '', children, ...rest }) {
+const HOLD_MS = 900;
+
+/**
+ * Nothing happens until the button has been held down for a moment, so an order or a deletion is never an accident.
+ * Letting go early cancels. Screen readers press buttons without holding, and that counts.
+ */
+function useHold(act) {
+  const [state, setState] = useState(''); // 'holding', or 'short' after letting go too soon.
+  const timer = useRef(null);
+  const latest = useRef(act);
+  useEffect(() => { latest.current = act; });
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const start = (button) => {
+    if (timer.current) return;
+    setState('holding');
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setState('');
+      navigator.vibrate?.(30);
+      latest.current(button);
+    }, HOLD_MS);
+  };
+  const stop = () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    setState('short');
+  };
+  const key = (event) => event.key === 'Enter' || event.key === ' ';
+  return [state, {
+    onPointerDown: (event) => event.button === 0 && start(event.currentTarget),
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    onBlur: stop,
+    onContextMenu: (event) => event.preventDefault(),
+    onKeyDown: (event) => { if (key(event)) { event.preventDefault(); if (!event.repeat) start(event.currentTarget); } },
+    onKeyUp: (event) => { if (key(event)) { event.preventDefault(); stop(); } },
+    onClick: (event) => { event.preventDefault(); if (event.detail === 0 && !timer.current) latest.current(event.currentTarget); },
+  }];
+}
+
+/** Hold to pay, to confirm or to delete. A submit button sends its form once it has been held. */
+function HoldButton({ type, onClick, busy, disabled, className, children, ...rest }) {
+  const [state, handlers] = useHold((button) => (type === 'submit' ? button.form.requestSubmit() : onClick()));
+  const hint = useId();
+  return (
+    <button type="button" className={`${className} btn-hold`} {...rest} {...handlers} data-hold={state || undefined} disabled={Boolean(busy || disabled)} aria-busy={busy || undefined} aria-describedby={hint}>
+      {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+      <span>{children}<span id={hint} className="hold-hint">{state ? 'Keep holding' : 'Press and hold'}</span></span>
+    </button>
+  );
+}
+
+/** One button. With `to` it is a link that looks the same. With `hold` it has to be held down. */
+export function Button({ to, variant = 'plain', small, hold, busy, disabled, className = '', children, ...rest }) {
   const classes = `btn btn-${variant} ${small ? 'btn-small' : ''} ${className}`;
+  if (hold) return <HoldButton className={classes} busy={busy} disabled={disabled} {...rest}>{children}</HoldButton>;
   if (to) return <Link to={to} className={classes} {...rest}>{children}</Link>;
   return (
     <button type="button" className={classes} {...rest} disabled={Boolean(busy || disabled)} aria-busy={busy || undefined}>
@@ -117,7 +172,7 @@ export const VegMark = ({ veg }) => (
 
 export function Stepper({ value, max, onChange, label }) {
   return (
-    <div className="inline-flex h-11 items-stretch overflow-hidden rounded-[9px] border border-hue bg-paper text-lg font-semibold">
+    <div className="inline-flex h-11 items-stretch overflow-hidden rounded-[12px] border border-hue bg-paper text-lg font-semibold shadow-[0_3px_0_color-mix(in_oklab,var(--hue)_72%,#0b1216)]">
       <button type="button" className="grid w-11 place-items-center text-hue hover:bg-hue hover:text-paper" onClick={() => onChange(value - 1)} aria-label={value === 1 ? `Remove ${label}` : `One less ${label}`}>
         <Minus size={18} aria-hidden="true" />
       </button>

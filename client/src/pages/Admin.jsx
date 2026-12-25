@@ -2,22 +2,20 @@ import { useState } from 'react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
 import { BarList, DailySales, Figures } from '../components/charts';
-import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Photo, Status, Tabs } from '../components/ui';
+import { Button, Dialog, Empty, Field, Loading, Notice, PageHead, Pager, Photo, Tabs } from '../components/ui';
 import { day, dayAndTime, inr, photoAt, plural, shortId } from '../lib/format';
+import AdminOrders from '../components/AdminOrders';
 import Conversation from '../components/Conversation';
 import { Kitchens, Payouts } from '../components/AdminMoney';
 import PrescriptionChecks, { IngredientChecks } from '../components/PrescriptionChecks';
 import RestaurantChecks from '../components/RestaurantChecks';
-import ShareWhere from '../components/ShareWhere';
 import SkillPicker from '../components/SkillPicker';
-import { downloadCsv } from '../lib/csv';
 import { useAction, useApi, useDebounced, useTitle } from '../lib/hooks';
-import { serviceById } from '../lib/services';
+import { SERVICES, serviceById } from '../lib/services';
+import { Link } from '../components/Link';
 import useAuthStore from '../store/useAuthStore';
 
 const ROLES = { user: 'Customer', seller: 'Seller', captain: 'Captain', pharmacist: 'Pharmacist', admin: 'Admin' };
-const STATUSES = ['Placed', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled', 'Returned'];
-const FLOW = { Placed: ['Packed', 'Cancelled'], Packed: ['Out for delivery', 'Cancelled'], 'Out for delivery': ['Delivered'], Delivered: [], Cancelled: [], Returned: [] };
 const Problem = ({ api: { error, reload } }) => <Notice tone="error"><p>{error}</p><Button small className="mt-2" onClick={reload}>Try again</Button></Notice>;
 
 function Overview({ stats }) {
@@ -34,45 +32,6 @@ function Overview({ stats }) {
         <ul className="divide-y">{stats.lowStock.map((p) => <li key={p._id} className="flex justify-between gap-4 py-2.5"><span>{p.name} <span className="text-soft">{serviceById(p.serviceType)?.name}</span></span><span className={`tabular-nums ${p.stock === 0 ? 'font-semibold text-brick' : ''}`}>{p.stock === 0 ? 'Sold out' : `${p.stock} left`}</span></li>)}</ul>
       </section>
     </div>
-  );
-}
-
-function Orders({ onChange }) {
-  const [filter, setFilter] = useState({ status: '', page: 1 });
-  const list = useApi('/orders', { page: filter.page, ...(filter.status && { status: filter.status }) });
-  const [busy, setBusy] = useState(null);
-  const change = async (order, path, body, done) => {
-    setBusy(order._id);
-    try {
-      await api.patch(`/orders/${order._id}/${path}`, body);
-      toast.success(`Order ${shortId(order._id)}: ${done}`);
-    } catch (error) {
-      toast.error(messageFrom(error));
-    }
-    setBusy(null);
-    list.reload();
-    onChange();
-  };
-  return (
-    <>
-      <div className="scroll-row mb-4" role="group" aria-label="Status">{['', ...STATUSES].map((status) => <button key={status} type="button" className="chip" aria-pressed={filter.status === status} onClick={() => setFilter({ status, page: 1 })}>{status || 'Every status'}</button>)}</div>
-      {list.error && <Problem api={list} />}
-      {!list.data && !list.error && <Loading />}
-      {list.data?.orders.length === 0 && <Empty title="No orders here">Choose another status to see more.</Empty>}
-      <ul className="roll grid gap-3">
-        {list.data?.orders.map((order) => (
-          <li key={order._id} className="block-card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
-            <div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{shortId(order._id)}, {order.user?.name || 'Deleted account'}</p><p className="truncate text-soft">{order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} × ${line.name}`).join(', ')}</p><p className="text-soft">{dayAndTime(order.createdAt)}, {order.shippingAddress.city}</p>{order.status === 'Out for delivery' && <><p className="wrap-anywhere">{order.shippingAddress.address}, {order.shippingAddress.postalCode}{order.phone && <>, <a className="link" href={`tel:${order.phone}`}>{order.phone}</a></>}{order.shippingAddress.at?.lat && <>, <a className="link" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${order.shippingAddress.at.lat}&mlon=${order.shippingAddress.at.lng}#map=16/${order.shippingAddress.at.lat}/${order.shippingAddress.at.lng}`}>on the map</a></>}</p><ShareWhere path={`/orders/${order._id}/location`} who="the customer" /></>}{order.giftPrice > 0 && <p className="font-semibold">Gift: wrap it and leave the prices out.{order.gift?.message && ` Card: “${order.gift.message}”`}</p>}</div>
-            <Status value={order.status} />
-            <p className="font-semibold text-lg tabular-nums">{inr(order.totalPrice)}</p>
-            <div className="flex gap-2">{FLOW[order.status].map((status) => <Button key={status} small disabled={busy === order._id} onClick={() => change(order, 'status', { status }, status.toLowerCase())}>{status === 'Cancelled' ? 'Cancel' : status}<span className="sr-only"> order {shortId(order._id)}</span></Button>)}</div>
-            {order.returnRequest?.status === 'asked' && <div className="flex w-full flex-wrap items-center gap-3 border-t pt-3"><p className="min-w-0 flex-1 basis-60"><strong>Return asked:</strong> {order.returnRequest.reason}</p><Button small variant="primary" disabled={busy === order._id} onClick={() => change(order, 'return', { accept: true }, 'return accepted')}>Accept return</Button><Button small disabled={busy === order._id} onClick={() => change(order, 'return', { accept: false }, 'return declined')}>Decline</Button></div>}
-          </li>
-        ))}
-      </ul>
-      {list.data?.orders.length > 0 && <Button small className="mt-4" onClick={() => downloadCsv('orders.csv', [['Order', 'Date', 'Status', 'Customer', 'City', 'Items', 'Discount', 'Total'], ...list.data.orders.map((order) => [shortId(order._id), day(order.createdAt), order.status, order.user?.name, order.shippingAddress.city, order.orderItems.filter((line) => !line.gone).map((line) => `${line.qty} x ${line.name}`).join('; '), order.discount, order.totalPrice])])}>Download this page as a spreadsheet</Button>}
-      {list.data && <Pager page={list.data.page} pages={list.data.pages} onPage={(page) => setFilter({ ...filter, page })} />}
-    </>
   );
 }
 
@@ -107,7 +66,7 @@ function ChangePerson({ change, onClose, onDone }) {
     <Dialog title="Change this account?" onClose={onClose}>
       <p>{text} They are signed out on every device so the change applies at once.</p>
       {save.error && <Notice tone="error" className="mt-3">{save.error}</Notice>}
-      <div className="mt-5 flex flex-wrap gap-3"><Button variant={body.status === 'suspended' ? 'danger' : 'primary'} busy={save.busy} onClick={save.run}>Change account</Button><Button onClick={onClose}>Go back</Button></div>
+      <div className="mt-5 flex flex-wrap gap-3"><Button hold variant={body.status === 'suspended' ? 'danger' : 'primary'} busy={save.busy} onClick={save.run}>Change account</Button><Button onClick={onClose}>Go back</Button></div>
     </Dialog>
   );
 }
@@ -282,10 +241,11 @@ export default function Admin() {
   return (
     <div className="wrap py-8">
       <PageHead title="Admin desk" scene={{ scene: 'hub', id: 'Stay' }}>Sales, orders, people and every decision made here.</PageHead>
+      <nav className="scroll-row mb-5" aria-label="One service at a time">{SERVICES.map(({ id, name, icon: Icon }) => <Link key={id} to={`/admin/${id}`} data-hue={id} className="chip !min-h-12"><Icon size={19} className="text-hue" aria-hidden="true" />{name}</Link>)}</nav>
       <Tabs label="Show" value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['orders', 'Orders'], ['applications', 'Applications', stats.data?.pendingApplications], ['listings', 'Listings', stats.data?.pendingListings], ['prescriptions', 'Prescriptions'], ['help', 'Help desk'], ['offers', 'Offers'], ['kitchens', 'Kitchens'], ['payouts', 'Payouts'], ['people', 'People'], ['history', 'History']]} />
       <div key={tab} className="turn-over">
         {tab === 'overview' && (stats.error ? <Problem api={stats} /> : stats.data ? <Overview stats={stats.data} /> : <Loading />)}
-        {tab === 'orders' && <Orders onChange={stats.reload} />}
+        {tab === 'orders' && <AdminOrders onChange={stats.reload} />}
         {tab === 'applications' && <Applications onChange={stats.reload} />}
         {tab === 'prescriptions' && <><PrescriptionChecks /><IngredientChecks /></>}
         {tab === 'listings' && <><RestaurantChecks onChange={stats.reload} /><Listings onChange={stats.reload} /></>}

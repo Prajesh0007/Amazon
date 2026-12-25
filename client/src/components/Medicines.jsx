@@ -32,7 +32,7 @@ function Checklist({ who }) {
           <li key={dose._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
             <strong className="min-w-0 flex-1 basis-40 wrap-anywhere">{dose.name}</strong>
             <span className="flex flex-wrap gap-2">{dose.times.map((time) => <button key={time} type="button" className="chip capitalize" aria-pressed={dose.taken.includes(time)} onClick={() => tick.run(dose, time, !dose.taken.includes(time))}>{time}<span className="sr-only"> dose of {dose.name} taken</span></button>)}</span>
-            <button type="button" onClick={() => remove.run(dose._id)} className="grid size-10 place-items-center rounded-[8px] text-soft hover:text-brick" aria-label={`Remove ${dose.name}`}><Trash2 size={18} aria-hidden="true" /></button>
+            <Button small hold onClick={() => remove.run(dose._id)}><Trash2 size={16} className="inline" aria-hidden="true" /> Remove<span className="sr-only"> {dose.name}</span></Button>
           </li>
         ))}
       </ul>

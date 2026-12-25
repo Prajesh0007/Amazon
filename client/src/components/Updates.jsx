@@ -17,7 +17,7 @@ export default function Updates() {
   };
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={toggle} aria-expanded={open} aria-controls="updates" aria-label={unread ? `Updates, ${unread} new` : 'Updates'} className="relative grid size-10 place-items-center rounded-[10px] hover:bg-haze sm:size-11">
+      <button type="button" onClick={toggle} aria-expanded={open} aria-controls="updates" aria-label={unread ? `Updates, ${unread} new` : 'Updates'} className="relative grid size-10 place-items-center icon-key sm:size-11">
         <Bell size={21} aria-hidden="true" />
         {unread > 0 && <span className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-[6px] bg-brick px-1 text-sm font-bold leading-none text-paper">{unread > 9 ? '9+' : unread}</span>}
       </button>

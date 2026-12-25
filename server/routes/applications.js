@@ -5,7 +5,7 @@ const { validate, z, text } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
 const { writeLimiter } = require('../middleware/security');
 
-const SKILLS = ['Ride', 'Cleaning', 'Plumbing', 'Electrical', 'AC Repair', 'Salon', 'Repair'];
+const SKILLS = ['Ride', 'Cleaning', 'Plumbing', 'Electrical', 'AC Repair', 'Salon', 'Repair', 'Food delivery', 'Grocery delivery', 'Medicine delivery', 'Shopping delivery', 'Stay welcome'];
 
 const router = express.Router();
 router.use(protect);

@@ -72,6 +72,7 @@ const router = createBrowserRouter([{
       guarded('partner', () => import('./pages/Partner')),
       guarded('pharmacy-desk', () => import('./pages/PharmacyDesk'), 'pharmacist'),
       guarded('admin', () => import('./pages/Admin'), 'admin'),
+      guarded('admin/:id', () => import('./pages/AdminService'), 'admin'),
       guarded('seller', () => import('./pages/SellerDashboard'), 'seller'),
       guarded('captain-dashboard', () => import('./pages/CaptainDashboard'), 'captain'),
       page('*', () => import('./pages/NotFound')),

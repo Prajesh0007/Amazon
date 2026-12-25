@@ -26,7 +26,8 @@ const SORTS = {
 
 const toMongo = (q) => {
   const filter = { isActive: true };
-  if (q.serviceType) filter.serviceType = q.serviceType;
+  // Dishes are found inside restaurants, so a list of everything leaves them out.
+  filter.serviceType = q.serviceType || { $ne: 'Food' };
   if (q.category) filter.category = q.category;
   if (q.brand) filter.brand = q.brand;
   if (q.veg) filter.isVeg = true;
@@ -55,7 +56,7 @@ const toMongo = (q) => {
 const matches = (q) => {
   const terms = words(q.keyword);
   return (p) =>
-    (!q.serviceType || p.serviceType === q.serviceType) &&
+    (q.serviceType ? p.serviceType === q.serviceType : p.serviceType !== 'Food') &&
     (!q.category || p.category === q.category) &&
     (!q.brand || p.brand === q.brand) &&
     (!q.veg || p.isVeg === true) &&
@@ -124,10 +125,10 @@ async function findProduct(id) {
 
 /** The categories, brands and top price that really exist, so filters never lead to an empty page. */
 async function facets(serviceType) {
-  const base = { isActive: true, ...(serviceType && { serviceType }) };
+  const base = { isActive: true, serviceType: serviceType || { $ne: 'Food' } };
   const rows = isConnected()
     ? await Product.find(base, 'category brand price').lean()
-    : PRODUCTS.filter((p) => !serviceType || p.serviceType === serviceType);
+    : PRODUCTS.filter(matches({ serviceType }));
   const tally = (key) => {
     const counts = new Map();
     rows.forEach((row) => row[key] && counts.set(row[key], (counts.get(row[key]) || 0) + 1));
@@ -142,6 +143,33 @@ const listBusinesses = (businessType) =>
   isConnected()
     ? Business.find({ ...SHOWN, ...(businessType && { businessType }) }).select('-owner -reviewNote').sort({ rating: -1 }).limit(50).lean()
     : BUSINESSES.filter((b) => !businessType || b.businessType === businessType);
+
+const DISH_FIELDS = 'name category description price choices images isVeg cookingTime kcal protein rating numReviews isBestSeller business serviceType stock';
+/**
+ * Restaurants whose name, cooking or menu fits the search, each with the dishes that matched.
+ * shortcut: reads every open menu for each search. Fine for a town, but use a text index past a few hundred restaurants.
+ */
+async function findRestaurants({ keyword, sort, ...filters }) {
+  const places = await listBusinesses('Restaurant');
+  const menus = isConnected()
+    ? await Product.find({ business: { $in: places.map((place) => place._id) }, serviceType: 'Food', isActive: true }).select(DISH_FIELDS).lean()
+    : PRODUCTS.filter((p) => p.serviceType === 'Food');
+  const terms = words(keyword).map((term) => (term.length > 3 ? term.replace(/s$/, '') : term));
+  const has = (texts) => terms.every((term) => texts.some((value) => value?.toLowerCase().includes(term)));
+  const picky = Object.values(filters).some((value) => value !== undefined && value !== false);
+  const fits = matches({ ...filters, serviceType: 'Food' });
+  const found = places.map((place) => {
+    const byName = terms.length > 0 && has([place.name, ...(place.tags || [])]);
+    const menu = menus.filter((dish) => String(dish.business) === String(place._id) && fits(dish));
+    const named = menu.filter((dish) => has([dish.name, dish.category, dish.description]));
+    const dishes = named.length || !byName ? named : menu;
+    const best = dishes.sort((a, b) => b.isBestSeller - a.isBestSeller || b.rating - a.rating).slice(0, 3).map(priced);
+    return { ...place, matching: dishes.length, dishes: best, fits: byName ? !picky || dishes.length > 0 : dishes.length > 0 || (!terms.length && !picky) };
+  }).filter((place) => place.fits).map(({ fits: _, ...place }) => place);
+  const minutes = (place) => parseInt(place.avgDeliveryTime, 10) || 60;
+  const orders = { rating: (a, b) => b.rating - a.rating, fast: (a, b) => minutes(a) - minutes(b), cheap: (a, b) => (a.avgCostForTwo || 0) - (b.avgCostForTwo || 0) };
+  return orders[sort] ? found.sort(orders[sort]) : found;
+}
 
 /** One restaurant and everything on its menu. */
 async function findRestaurant(id) {
@@ -171,4 +199,4 @@ async function cheaperThan(id) {
   return others.filter((other) => each(other) < each(priced(wanted))).sort((a, b) => each(a) - each(b)).slice(0, 3).map((other) => ({ ...other, saves: Math.round((1 - each(other) / each(priced(wanted))) * 100) }));
 }
 
-module.exports = { findRestaurant, cheaperThan, swapsFor, listProducts, findProduct, facets, listBusinesses };
+module.exports = { findRestaurants, findRestaurant, cheaperThan, swapsFor, listProducts, findProduct, facets, listBusinesses };

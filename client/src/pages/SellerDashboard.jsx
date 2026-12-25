@@ -138,7 +138,7 @@ function RemoveListing({ product, onClose, onDone }) {
     <Dialog title={`Remove ${product.name}?`} onClose={onClose}>
       <p>Customers will no longer see it. Orders already placed are not affected.</p>
       {remove.error && <Notice tone="error" className="mt-3">{remove.error}</Notice>}
-      <div className="mt-5 flex flex-wrap gap-3"><Button variant="danger" busy={remove.busy} onClick={remove.run}>Remove listing</Button><Button onClick={onClose}>Keep it</Button></div>
+      <div className="mt-5 flex flex-wrap gap-3"><Button hold variant="danger" busy={remove.busy} onClick={remove.run}>Remove listing</Button><Button onClick={onClose}>Keep it</Button></div>
     </Dialog>
   );
 }

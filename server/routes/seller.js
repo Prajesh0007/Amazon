@@ -185,7 +185,8 @@ router.get('/orders', async (req, res) => {
         returnRequest: canUpdate ? order.returnRequest : undefined,
         // Only the seller who ships the whole order needs the street address.
         shipTo: canUpdate ? order.shippingAddress : { city: order.shippingAddress.city, postalCode: order.shippingAddress.postalCode },
-        next: canUpdate ? Order.ORDER_FLOW[order.status].filter((status) => status !== 'Cancelled') : [],
+        withPartner: Boolean(order.courier),
+        next: canUpdate ? Order.ORDER_FLOW[order.status].filter((status) => status !== 'Cancelled' && !(order.courier && status !== 'Packed')) : [],
       };
     }),
   );

@@ -35,6 +35,9 @@ const orderSchema = new mongoose.Schema({
     country: { type: String, required: true },
     at: { lat: Number, lng: Number }, // The door on the map, if the customer marked it.
   },
+  courier: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // The delivery partner who accepted it. Empty means the shop or the town brings it.
+  courierPay: { type: Number }, // What they earned, tip included.
+  courierCash: { type: Number }, // What they took at the door for the town.
   driverAt: { lat: Number, lng: Number, at: Date }, // Only while the order is on the road.
 
   phone: { type: String }, // Ten digits, for whoever brings it.
@@ -75,6 +78,7 @@ orderSchema.index({ user: 1, offer: 1 }, { unique: true, partialFilterExpression
 orderSchema.index({ phone: 1, offer: 1 }, { unique: true, partialFilterExpression: { offer: { $type: 'string' }, phone: { $type: 'string' } } });
 orderSchema.index({ slot: 1 }, { sparse: true });
 orderSchema.index({ status: 1, createdAt: -1 });
+orderSchema.index({ courier: 1, status: 1 }, { sparse: true });
 orderSchema.index({ 'orderItems.seller': 1, createdAt: -1 });
 
 module.exports = mongoose.model('Order', orderSchema);

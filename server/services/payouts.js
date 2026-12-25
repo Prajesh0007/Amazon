@@ -29,7 +29,17 @@ async function sumsFor(kind, at, person) {
       { $match: { status: 'Completed', completedAt: at, captain: person || { $ne: null } } },
       { $group: { _id: '$captain', jobs: { $sum: 1 }, collected: { $sum: '$totalPrice' }, kept: { $sum: { $add: [{ $ifNull: ['$extrasPrice', 0] }, { $round: [{ $multiply: [{ $subtract: ['$totalPrice', { $ifNull: ['$extrasPrice', 0] }] }, CAPTAIN_SHARE] }, 0] }] } } } },
     ]);
-    return rows.map(({ _id, jobs, collected, kept }) => ({ person: _id, jobs, collected, amount: kept - collected }));
+    // Deliveries: they hold the customer's cash and keep their pay out of it. A later return is between the shop and the customer.
+    const [drops, welcomes] = await Promise.all([
+      Order.aggregate([{ $match: { courierPay: { $exists: true }, deliveredAt: at, courier: person || { $ne: null } } }, { $group: { _id: '$courier', jobs: { $sum: 1 }, collected: { $sum: '$courierCash' }, kept: { $sum: '$courierPay' } } }]),
+      Booking.aggregate([{ $match: { helperDone: at, helper: person || { $ne: null } } }, { $group: { _id: '$helper', jobs: { $sum: 1 }, collected: { $sum: 0 }, kept: { $sum: '$helperPay' } } }]),
+    ]);
+    const all = new Map();
+    [...rows, ...drops, ...welcomes].forEach(({ _id, jobs, collected, kept }) => {
+      const row = all.get(String(_id)) || { person: _id, jobs: 0, collected: 0, amount: 0 };
+      all.set(String(_id), { ...row, jobs: row.jobs + jobs, collected: row.collected + collected, amount: row.amount + kept - collected });
+    });
+    return [...all.values()];
   }
   const [goods, stays] = await Promise.all([
     Order.aggregate([

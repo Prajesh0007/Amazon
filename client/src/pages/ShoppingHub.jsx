@@ -2,6 +2,8 @@ import Catalogue from '../components/Catalogue';
 import HubHero, { Sheet } from '../components/HubHero';
 import Deals from '../components/Deals';
 import Offers from '../components/Offers';
+import BuyAgain from '../components/BuyAgain';
+import ProductRow from '../components/ProductRow';
 import RecentlyViewed from '../components/RecentlyViewed';
 import { useTitle } from '../lib/hooks';
 
@@ -13,6 +15,8 @@ export default function ShoppingHub() {
       <Sheet>
         <Offers serviceType="Shopping" />
         <Deals serviceType="Shopping" />
+        <ProductRow title="Popular in the shopping centre" params={{ serviceType: 'Shopping', bestSeller: 1, limit: 8 }} />
+        <BuyAgain serviceType="Shopping" />
         <Catalogue serviceType="Shopping" brands />
         <RecentlyViewed />
       </Sheet>

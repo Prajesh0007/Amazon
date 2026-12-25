@@ -31,6 +31,8 @@ const audit = (req, action, target, detail) => AuditLog.create({ actor: req.user
 /** A captain who loses access cannot finish their jobs: unstarted ones are offered again, started ones end without charge. */
 const releaseJobs = async (captain) => {
   await Booking.updateMany({ captain, status: { $in: ['Confirmed', 'Arriving'] } }, { $set: { status: 'Pending' }, $unset: { captain: 1 }, $push: { statusHistory: { status: 'Pending' } } });
+  await Order.updateMany({ courier: captain, status: { $in: ['Placed', 'Packed', 'Out for delivery'] } }, { $unset: { courier: 1, driverAt: 1 } }); // The shop or the town finishes these.
+  await Booking.updateMany({ helper: captain, helperDone: null }, { $unset: { helper: 1 } });
   await Booking.updateMany({ captain, status: 'In-Progress' }, { $set: { status: 'Cancelled' }, $push: { statusHistory: { status: 'Cancelled' } } });
 };
 
@@ -67,6 +69,55 @@ router.get('/stats', async (req, res) => {
     daily: lastDays({ orders: dailyOrders, bookings: dailyBookings }),
     byService: byService.map((row) => ({ name: row._id, revenue: row.revenue })),
   });
+});
+
+/** One service on its own: what it sold, what is happening now, what it sells and who works for it. */
+const WORK = { Food: ['Food delivery'], Grocery: ['Grocery delivery'], Pharmacy: ['Medicine delivery'], Shopping: ['Shopping delivery'], Stay: ['Stay welcome'], Ride: ['Ride'], HomeService: SKILLS.filter((skill) => !/Ride|delivery|Stay/.test(skill)) };
+router.get('/service/:type', validate({ params: z.object({ type: z.enum(Product.SERVICE_TYPES) }) }), async (req, res) => {
+  const { type } = req.valid.params;
+  const booked = ['Stay', 'Ride', 'HomeService'].includes(type);
+  const since = weekAgo();
+  const lines = (match) => [{ $match: { 'orderItems.serviceType': type, status: { $nin: ['Cancelled', 'Returned'] }, ...match } }, { $unwind: '$orderItems' }, { $match: { 'orderItems.serviceType': type, 'orderItems.gone': null } }];
+  const money = { $sum: { $multiply: ['$orderItems.qty', '$orderItems.price'] } };
+  const jobs = { bookingType: type, status: { $nin: ['Pending', 'Cancelled'] } };
+  const busy = ['Placed', 'Packed', 'Out for delivery'];
+  const [totals, week, live, items, partners] = await Promise.all([
+    booked ? Booking.aggregate([{ $match: jobs }, { $group: { _id: null, revenue: { $sum: '$totalPrice' }, count: { $sum: 1 } } }])
+      : Order.aggregate([...lines(), { $group: { _id: '$_id', revenue: money } }, { $group: { _id: null, revenue: { $sum: '$revenue' }, count: { $sum: 1 } } }]),
+    booked ? Booking.aggregate([{ $match: { ...jobs, createdAt: { $gte: since } } }, { $group: { _id: byDay('$createdAt'), revenue: { $sum: '$totalPrice' } } }])
+      : Order.aggregate([...lines({ createdAt: { $gte: since } }), { $group: { _id: byDay('$createdAt'), revenue: money } }]),
+    booked ? Booking.find({ bookingType: type, status: { $in: ['Pending', 'Confirmed', 'Arriving', 'In-Progress'] }, 'dates.checkOut': { $not: { $lt: new Date() } } }).sort({ createdAt: -1 }).limit(30).select('serviceName status createdAt scheduledFor dates totalPrice pickupLocation.address dropLocation.address address user captain helper').populate('user captain helper', 'name').lean()
+      : Order.countDocuments({ 'orderItems.serviceType': type, status: { $in: busy } }),
+    Product.find({ serviceType: type, review: null, paused: null }).select('name price stock images isActive category variants seller').sort({ isActive: -1, stock: 1, name: 1 }).limit(200).lean(),
+    Captain.find({ skills: { $in: WORK[type] } }).select('user onDuty rating numRatings skills').populate('user', 'name phone status role').limit(100).lean(),
+  ]);
+  const hands = partners.filter((row) => row.user?.role === 'captain' && row.user.status === 'active');
+  const carrying = await Order.aggregate([{ $match: { courier: { $in: hands.map((row) => row.user._id) }, status: { $in: busy } } }, { $group: { _id: '$courier', count: { $sum: 1 } } }]);
+  const loads = new Map(carrying.map((row) => [String(row._id), row.count]));
+  res.json({
+    revenue: totals[0]?.revenue || 0,
+    count: totals[0]?.count || 0,
+    live: booked ? live.length : live,
+    bookings: booked ? live : [],
+    daily: lastDays({ sales: week }),
+    items,
+    partners: hands.map((row) => ({ _id: row._id, name: row.user.name, phone: row.user.phone || '', onDuty: row.onDuty, rating: row.rating, numRatings: row.numRatings, carrying: loads.get(String(row.user._id)) || 0 })),
+  });
+});
+
+/** Price, stock and whether it is on sale, without opening the whole listing. */
+router.patch('/items/:id', validate({ params: idParam, body: z.object({ price: z.number().min(1).max(10_000_000).optional(), stock: z.number().int().min(0).max(100_000).optional(), stockWas: z.number().int().min(0).optional(), isActive: z.boolean().optional() }).refine((v) => v.stock === undefined || v.stockWas !== undefined, 'Say how many there were.') }), async (req, res) => {
+  const { price, stock, stockWas, isActive } = req.valid.body;
+  const old = await Product.findOne({ _id: req.valid.params.id, review: null, paused: null }).lean();
+  if (!old) throw new AppError(404, 'We could not find that item.');
+  if ((price !== undefined || stock !== undefined) && (old.seller || old.variants)) throw new AppError(409, 'Its seller sets the price and the stock.');
+  // Someone may have bought one while the page was open, so the count has to be the one the admin saw.
+  const item = await Product.findOneAndUpdate({ _id: old._id, ...(stock !== undefined && { stock: stockWas }) }, { $set: { ...(price !== undefined && { price }), ...(stock !== undefined && { stock }), ...(isActive !== undefined && { isActive }) } }, { returnDocument: 'after' }).lean();
+  if (!item) throw new AppError(409, 'The stock just changed. Look at the new number and try again.');
+  const before = `₹${old.price}, ${old.stock} in stock`;
+  if (!old.stock && item.stock > 0 && item.isActive) await tellWaiting(item._id);
+  await audit(req, 'item.update', item.name, `${before} to ₹${item.price}, ${item.stock} in stock${item.isActive ? '' : ', off sale'}`);
+  res.json({ _id: item._id, price: item.price, stock: item.stock, isActive: item.isActive });
 });
 
 router.get('/users', validate({ query: z.object({ q: z.string().trim().max(80).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {

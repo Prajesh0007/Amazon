@@ -37,7 +37,7 @@ function AskReturn({ order, onClose, onDone }) {
           {(control) => <textarea {...control} className="input" required minLength={5} maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />}
         </Field>
         {ask.error && !ask.fields.reason && <Notice tone="error">{ask.error}</Notice>}
-        <Button type="submit" variant="primary" busy={ask.busy} disabled={reason.trim().length < 5 || !items.length} className="justify-self-start">Ask to return it</Button>
+        <Button hold type="submit" variant="primary" busy={ask.busy} disabled={reason.trim().length < 5 || !items.length} className="justify-self-start">Ask to return it</Button>
       </form>
     </Dialog>
   );
@@ -114,7 +114,7 @@ export default function OrderDetails() {
       )}
       <div className="grid items-start gap-6 md:grid-cols-[1fr_20rem]">
         <div className="arrives grid gap-6">
-          {moving && (order.driverAt || order.shippingAddress.at) && <LiveMap from={order.from} to={order.shippingAddress.at && { ...order.shippingAddress.at, address: order.shippingAddress.address }} car={order.driverAt} who="Your driver" waiting="Your order has left. The driver appears here once they share where they are." />}
+          {moving && (order.driverAt || order.shippingAddress.at) && <LiveMap from={order.from} to={order.shippingAddress.at && { ...order.shippingAddress.at, address: order.shippingAddress.address }} car={order.driverAt} who={order.bringer?.name || 'Your driver'} waiting="Your order has left. The driver appears here once they share where they are." />}
           <section className="block-card p-5">
             <h2 className="mb-4 text-2xl">Progress</h2>
             {order.status === 'Cancelled' ? <div className="grid gap-1"><Status value="Cancelled" /><p className="text-soft">Nothing will be delivered or charged.</p></div> : <Progress order={order} />}
@@ -140,6 +140,7 @@ export default function OrderDetails() {
           </section>
         </div>
         <aside className="arrives grid gap-6">
+          {order.bringer && order.status !== 'Delivered' && <p className="block-card p-5"><strong>{order.bringer.name}</strong> brings this order.{order.bringer.phone && <> Call <a className="link" href={`tel:${order.bringer.phone}`}>{order.bringer.phone}</a>.</>}</p>}
           {order.pin && ['Placed', 'Packed', 'Out for delivery'].includes(order.status) && <section className="block-card p-5"><h2 className="text-xl">Your delivery PIN</h2><p className="my-1 text-4xl font-semibold tracking-[0.18em] tabular-nums">{order.pin}</p><p className="text-soft">Tell it to the driver only when you have your order in your hands.</p></section>}
           <section className="block-card p-5">
             <Total rows={[['Items', order.itemsPrice], order.discount > 0 && ['Offer', `−${inr(order.discount)}`], ['Tax', order.taxPrice], ['Delivery', order.shippingPrice || 'Free'], order.tipPrice > 0 && ['Tip', order.tipPrice], order.giftPrice > 0 && ['Gift wrap', order.giftPrice], order.pointsUsed > 0 && ['Town points', `−${inr(order.pointsUsed)}`]]} total={order.totalPrice} />
@@ -166,7 +167,7 @@ export default function OrderDetails() {
         <Dialog title="Cancel this order?" onClose={() => setAsking(false)}>
           <p>All items go back on the shelf and you pay nothing.</p>
           {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
-          <div className="mt-5 flex flex-wrap gap-3"><Button variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel order</Button><Button onClick={() => setAsking(false)}>Keep it</Button></div>
+          <div className="mt-5 flex flex-wrap gap-3"><Button hold variant="danger" busy={cancel.busy} onClick={cancel.run}>Cancel order</Button><Button onClick={() => setAsking(false)}>Keep it</Button></div>
         </Dialog>
       )}
     </div>

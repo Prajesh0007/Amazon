@@ -252,12 +252,12 @@ router.get('/bought', async (req, res) => {
   res.json(ids.map((id) => byId.get(id)).filter(Boolean).slice(0, 10).map(priced));
 });
 
-router.get('/', admin, validate({ query: z.object({ status: z.enum(Order.ORDER_STATUSES).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {
-  const { status, page } = req.valid.query;
-  const filter = status ? { status } : {};
+router.get('/', admin, validate({ query: z.object({ status: z.enum(Order.ORDER_STATUSES).optional(), service: z.enum(Product.SERVICE_TYPES).optional(), page: z.coerce.number().int().min(1).default(1) }) }), async (req, res) => {
+  const { status, service, page } = req.valid.query;
+  const filter = { ...(status && { status }), ...(service && { 'orderItems.serviceType': service }) };
   const [total, orders] = await Promise.all([
     Order.countDocuments(filter),
-    Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('-idempotencyKey -pin').populate('user', 'name email').lean(),
+    Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 20).limit(20).select('-idempotencyKey -pin').populate('user', 'name email').populate('courier', 'name').lean(),
   ]);
   res.json({ orders, page, pages: Math.max(1, Math.ceil(total / 20)), total });
 });
@@ -276,6 +276,11 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
   // The same answer for "not yours" and "not there", so order ids cannot be probed.
   if (!allowed) throw new AppError(404, 'We could not find that order.');
   const shown = forEyes(order, req.user);
+  if (order.courier && order.status !== 'Cancelled') {
+    const partner = await User.findById(order.courier).select('name phone').lean();
+    // Their number is only shown while there is something to call about.
+    shown.bringer = { name: partner?.name.split(' ')[0], phone: ['Delivered', 'Returned'].includes(order.status) ? '' : partner?.phone || '' };
+  }
   // Where it comes from, for the map. Only while there is something to follow.
   if (['Placed', 'Packed', 'Out for delivery'].includes(order.status)) {
     const shop = (await Product.findById(order.orderItems[0].product).select('business').populate('business', 'name location').lean())?.business;
@@ -286,8 +291,8 @@ router.get('/:id', validate({ params: idParam }), async (req, res) => {
 
 /** Where the driver is, sent by whoever brings the order. Kept only while it is on the road. */
 router.put('/:id/location', validate({ params: idParam, body: spot }), async (req, res) => {
-  const order = await Order.findOne({ _id: req.valid.params.id, status: 'Out for delivery' }).select('orderItems.seller').lean();
-  if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find an order on its way.');
+  const order = await Order.findOne({ _id: req.valid.params.id, status: 'Out for delivery' }).select('orderItems.seller courier').lean();
+  if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user) || (req.user.role === 'captain' && String(order.courier) === String(req.user._id)))) throw new AppError(404, 'We could not find an order on its way.');
   await Order.updateOne({ _id: order._id, status: 'Out for delivery' }, { $set: { driverAt: { ...req.valid.body, at: new Date() } } });
   res.status(204).end();
 });
@@ -297,7 +302,7 @@ const NEWS = { Packed: 'is packed', 'Out for delivery': 'is on its way', Deliver
 /** Moves an order on. Its stock, packs and points move with it, or nothing does. */
 const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
   const changes = { status, ...set };
-  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), ...(by.role === 'seller' && { cashWith: by._id }), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
+  if (status === 'Delivered') Object.assign(changes, { deliveredAt: new Date(), isPaid: true, paidAt: new Date(), ...(['seller', 'captain'].includes(by.role) && { cashWith: by._id }), pointsEarned: pointsEarned(order.itemsPrice - order.discount) });
   const back = status === 'Cancelled' || status === 'Returned';
   let updated;
   await atomically(async (session) => {
@@ -310,6 +315,7 @@ const setStatus = async (order, status, by, { match = {}, set = {} } = {}) => {
     await changePoints(order.user, points, status === 'Delivered' ? 'earned' : 'returned', { order: order._id }, session);
   });
   if (back) await Promise.all(updated.orderItems.map((line) => tellWaiting(line.product)));
+  if (updated.courier && String(updated.courier) !== String(by._id) && ['Packed', 'Cancelled'].includes(status)) await notify(updated.courier, status === 'Packed' ? `An order with ${order.orderItems[0].name} is ready to collect.` : `The order with ${order.orderItems[0].name} was cancelled. You do not have to bring it.`, '/captain-dashboard');
   if (String(order.user) !== String(by._id)) await notify(order.user, `Your order with ${order.orderItems[0].name} ${NEWS[status]}.`, `/orders/${order._id}`);
   return updated;
 };
@@ -326,6 +332,8 @@ router.patch('/:id/status', validate({ params: idParam, body: z.object({ status:
   if (!order || !(req.user.role === 'admin' || sellsEverything(order, req.user))) throw new AppError(404, 'We could not find that order.');
   const { status } = req.valid.body;
   if (!Order.ORDER_FLOW[order.status].includes(status)) throw new AppError(409, `An order that is ${order.status.toLowerCase()} cannot become ${status.toLowerCase()}.`);
+  // The shop packs it, and the partner who accepted it does the rest. An admin can still step in.
+  if (order.courier && req.user.role === 'seller' && status !== 'Packed') throw new AppError(409, 'A delivery partner has this order. They collect it and hand it over.');
   // An admin can close an order without the PIN, and that is written down below.
   if (status === 'Delivered' && req.user.role !== 'admin') await checkPin(Order, order, req.valid.body.pin, { wrong: 'That PIN is not right. Ask the customer for the four digits on their order page.', spent: 'Too many wrong PINs. Ask the help desk to check with the customer.' });
   const updated = await setStatus(order, status, req.user);
@@ -422,5 +430,6 @@ router.patch('/:id/return', validate({ params: idParam, body: z.object({ accept:
 
 module.exports = router;
 module.exports.placeOrder = placeOrder;
+module.exports.setStatus = setStatus;
 module.exports.items = items;
 module.exports.phone = phone;

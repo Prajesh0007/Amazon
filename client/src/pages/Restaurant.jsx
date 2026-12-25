@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import AddToCart from '../components/AddToCart';
 import CartBar from '../components/CartBar';
@@ -50,7 +50,8 @@ export default function Restaurant() {
   const { id } = useParams();
   const { data, error } = useApi(`/products/restaurants/${id}`);
   const now = useNow();
-  const [find, setFind] = useState('');
+  const [params] = useSearchParams();
+  const [find, setFind] = useState(params.get('find') || '');
   const [veg, setVeg] = useState(false);
   const [picking, setPicking] = useState(null);
   const [seating, setSeating] = useState(false);

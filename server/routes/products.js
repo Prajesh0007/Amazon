@@ -85,6 +85,13 @@ router.get('/businesses', validate({ query: z.object({ businessType: optional(z.
   res.json(await catalogue.listBusinesses(req.valid.query.businessType)),
 );
 
+/** Restaurants only. A dish that people search for brings up the places that cook it. */
+router.get(
+  '/restaurants',
+  validate({ query: listQuery.pick({ keyword: true, category: true, maxPrice: true, veg: true, quick: true, light: true, filling: true }).extend({ sort: optional(z.enum(['rating', 'fast', 'cheap'])) }) }),
+  async (req, res) => res.json(await catalogue.findRestaurants(req.valid.query)),
+);
+
 router.get('/restaurants/:id', validate({ params: idParam }), async (req, res) => {
   const found = await catalogue.findRestaurant(req.valid.params.id);
   if (!found) throw new AppError(404, 'This restaurant is not open here any more.');

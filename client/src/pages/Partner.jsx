@@ -11,7 +11,7 @@ import Scene from '../three/Scene';
 
 const JOBS = {
   seller: { title: 'Open a shop', text: 'List products, food or groceries, and send out your own orders.', name: 'Shop name', note: 'What will you sell?', path: '/seller' },
-  captain: { title: 'Take jobs', text: 'Drive passengers or do home visits. You keep 80% of each fare.', name: 'Your name or company', note: 'What do you drive, or which trade do you know?', path: '/captain-dashboard' },
+  captain: { title: 'Deliver, drive or repair', text: 'Bring food, groceries, medicines or shopping, drive passengers, meet hotel guests or do home visits. You choose which live orders to take.', name: 'Your name or company', note: 'What do you drive, or which trade do you know?', path: '/captain-dashboard' },
 };
 
 export default function Partner() {

@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MapPin, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { messageFrom } from '../api/apiClient';
 import { DailySales, Figures } from '../components/charts';
+import { Arrival, Delivery } from '../components/Deliveries';
+import JobTicket from '../components/JobTicket';
 import RideMap from '../components/RideMap';
 import ShareWhere from '../components/ShareWhere';
-import { Button, Empty, Field, Loading, Notice, PageHead, Status } from '../components/ui';
+import { Button, Empty, Field, Loading, Notice, Status } from '../components/ui';
 import { dayAndTime, inr, plural } from '../lib/format';
 import Statement from '../components/Statement';
 import { useAction, useApi, useInterval, useTitle } from '../lib/hooks';
+import { SERVICES } from '../lib/services';
+import { CARRIES } from '../lib/skills';
 import Scene from '../three/Scene';
 
 const NEXT = { Ride: { Confirmed: 'I am on my way', Arriving: 'Passenger picked up', 'In-Progress': 'Trip finished' }, HomeService: { Confirmed: 'I am on my way', Arriving: 'Start the work', 'In-Progress': 'Work finished' } };
@@ -62,8 +66,8 @@ function CurrentJob({ job, onChange }) {
         {(advance.error || ask.error || release.error) && <Notice tone="error" className="mt-3">{advance.error || ask.error || release.error}</Notice>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p><span className="font-semibold text-2xl tabular-nums">{inr(job.payout)}</span> <span className="text-soft">for you, collect {inr(job.collect)}</span></p>
-          {['Confirmed', 'Arriving'].includes(job.status) && <Button busy={release.busy} onClick={release.run}>I cannot come</Button>}
-          <Button variant="primary" busy={advance.busy} disabled={asksPin && pin.length < 4} onClick={advance.run}>{NEXT[job.bookingType][job.status]}</Button>
+          {['Confirmed', 'Arriving'].includes(job.status) && <Button hold busy={release.busy} onClick={release.run}>I cannot come</Button>}
+          <Button hold variant="primary" busy={advance.busy} disabled={asksPin && pin.length < 4} onClick={advance.run}>{NEXT[job.bookingType][job.status]}</Button>
         </div>
       </div>
     </li>
@@ -93,29 +97,60 @@ function useWaitingPlace(onDuty, onSent) {
   return { on, problem: active ? problem : null, toggle: () => { setProblem(null); setOn(!on); } };
 }
 
+const DRIVES = { Ride: 'Taxi', HomeService: 'Van', ...Object.fromEntries(CARRIES.map(([service, , vehicle]) => [service, vehicle])) };
+
+/** Everything live that this person may take, from every service, as one kind of ticket. */
+const ticketsFrom = (jobs, drops) => [
+  ...jobs.open.map((job) => ({
+    key: job._id, service: job.bookingType, title: job.serviceName, path: `/captain/jobs/${job._id}/accept`, pay: job.payout, note: job.askedForYou && 'They asked for you',
+    from: job.bookingType === 'Ride' ? job.from : job.area, to: job.bookingType === 'Ride' && !job.rentHours && job.to,
+    facts: [job.scheduledFor && dayAndTime(job.scheduledFor), job.rentHours ? `for ${plural(job.rentHours, 'hour')}` : job.distanceKm && `${job.distanceKm} km`, job.stops?.length > 0 && `stops at ${job.stops.join(' and ')}`, job.awayKm !== undefined && `${job.awayKm} km from you`],
+  })),
+  ...drops.open.map((order) => ({
+    key: order._id, service: order.kinds[0], title: `${order.from.name}`, path: `/deliveries/${order._id}/accept`, pay: order.pay, note: order.status === 'Packed' ? 'Ready to collect' : 'Being packed',
+    from: order.from.address || order.from.name, to: order.area,
+    facts: [plural(order.count, 'item'), order.distanceKm && `${order.distanceKm} km`, order.tip > 0 && `${inr(order.tip)} tip`, `collect ${inr(order.collect)}`, order.slot && `wanted ${dayAndTime(order.slot)}`],
+  })),
+  ...drops.openStays.map((stay) => ({ key: stay._id, service: 'Stay', title: `Meet guests at ${stay.name}`, path: `/deliveries/stays/${stay._id}/accept`, pay: stay.pay, from: stay.place, facts: [dayAndTime(stay.checkIn).split(',')[0], plural(stay.guests, 'guest')] })),
+];
+
 export default function CaptainDashboard() {
-  useTitle('Captain desk');
+  useTitle('Partner desk');
   const summary = useApi('/captain/summary');
   const jobs = useApi('/captain/jobs');
-  const [taking, setTaking] = useState(null);
-  const onDuty = summary.data?.onDuty;
-  const refresh = () => {
-    summary.reload();
-    jobs.reload();
-  };
-  useInterval(jobs.reload, onDuty ? 10000 : null);
+  const drops = useApi('/deliveries');
   const payouts = useApi('/captain/payouts');
+  const [taking, setTaking] = useState(null);
+  const [only, setOnly] = useState('');
+  const onDuty = summary.data?.onDuty;
+  const live = () => { jobs.reload(); drops.reload(); };
+  const refresh = () => { summary.reload(); live(); };
+  useInterval(live, onDuty ? 5000 : null);
   const waiting = useWaitingPlace(onDuty, jobs.reload);
+  const tickets = jobs.data && drops.data ? ticketsFrom(jobs.data, drops.data) : null;
+
+  // Something new says so, for a phone lying on the counter.
+  const known = useRef(null);
+  useEffect(() => {
+    if (!tickets) return;
+    const fresh = known.current && tickets.filter(({ key }) => !known.current.has(key));
+    known.current = new Set(tickets.map(({ key }) => key));
+    if (fresh?.length) {
+      navigator.vibrate?.([120, 60, 120]);
+      toast(fresh.length === 1 ? `New: ${fresh[0].title}, ${inr(fresh[0].pay)}` : `${fresh.length} new orders`);
+    }
+  });
 
   const duty = useAction(async () => {
     await api.put('/captain/duty', { onDuty: !onDuty });
+    known.current = null;
     refresh();
   });
-  const accept = async (job) => {
-    setTaking(job._id);
+  const accept = async (ticket) => {
+    setTaking(ticket.key);
     try {
-      await api.post(`/captain/jobs/${job._id}/accept`);
-      toast.success('Job accepted');
+      await api.post(ticket.path);
+      toast.success('It is yours');
     } catch (error) {
       toast.error(messageFrom(error));
     }
@@ -123,46 +158,64 @@ export default function CaptainDashboard() {
     refresh();
   };
 
-  const problem = summary.error || jobs.error;
-  if (!summary.data || !jobs.data) return problem ? <div className="wrap py-8"><Notice tone="error">{problem}</Notice></div> : <Loading />;
-  const { mine, open } = jobs.data;
+  const problem = summary.error || jobs.error || drops.error;
+  if (!summary.data || !tickets) return problem ? <div className="wrap py-8"><Notice tone="error">{problem}</Notice></div> : <Loading />;
+  const { skills, today, mine: orders, myStays } = drops.data;
+  const does = SERVICES.filter(({ id }) => (id === 'Ride' ? skills.includes('Ride') : id === 'HomeService' ? skills.some((skill) => !/^Ride$|delivery|Stay/.test(skill)) : skills.includes(CARRIES.find(([service]) => service === id)[1])));
+  const service = only || does[0]?.id || 'Ride';
+  const shown = tickets.filter((ticket) => !only || ticket.service === only);
+  const busyNow = jobs.data.mine.length + orders.length + myStays.length;
 
   return (
-    <div data-hue="Ride" className="wrap py-8">
-      <PageHead title="Captain desk" scene={{ scene: 'vehicle', id: 'Taxi' }} action={<Button variant={onDuty ? 'plain' : 'primary'} busy={duty.busy} onClick={duty.run}>{onDuty ? 'Go off duty' : 'Go on duty'}</Button>}>
-        {onDuty ? 'You are on duty. New jobs appear here by themselves.' : 'You are off duty and will not see new jobs.'}
-      </PageHead>
-      {duty.error && <Notice tone="error" className="mb-5">{duty.error}</Notice>}
-      <Figures items={[{ name: 'Earned today', value: summary.data.earningsToday, money: true }, { name: 'Earned in total', value: summary.data.earnings, money: true }, { name: 'Jobs finished', value: summary.data.completedJobs }, { name: 'Your rating', value: summary.data.rating, decimals: 1, note: summary.data.numRatings ? `from ${summary.data.numRatings}` : 'No ratings yet' }]} />
-      <div className="mt-6"><DailySales days={summary.data.daily} title="Your earnings in the last 7 days" series={[['earned', 'Earned']]} /></div>
-
-      {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-3xl">Your jobs</h2><ul className="arrives grid items-start gap-5 lg:grid-cols-2">{mine.map((job) => <CurrentJob key={job._id} job={job} onChange={refresh} />)}</ul></section>}
-
-      <section className="mt-8">
-        <h2 className="mb-3 text-3xl">Open jobs</h2>
-        {onDuty && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
-        {waiting.problem && <Notice tone="error" className="mb-4">{waiting.problem}</Notice>}
-        {!onDuty && <Empty title="Off duty" picture={<Scene scene="vehicle" id="Auto" className="h-44 w-72 max-w-full" />}>Go on duty to see rides and home visits near you.</Empty>}
-        {onDuty && open.length === 0 && <Empty title="No jobs right now" picture={<Scene scene="vehicle" id="Sedan" className="h-44 w-72 max-w-full" />}>Keep this page open. It checks again every 10 seconds.</Empty>}
-        <ul className="roll grid gap-4 md:grid-cols-2">
-          {open.map((job) => (
-            <li key={job._id} data-hue={job.bookingType} className="block-card flex flex-wrap items-end justify-between gap-4 p-5">
-              <div className="min-w-0 flex-1 basis-56">
-                <h3 className="text-xl">{job.serviceName}</h3>
-                {job.askedForYou && <p className="font-semibold text-hue">They asked for you</p>}
-                {job.bookingType === 'Ride' ? <p className="text-soft">{job.scheduledFor && <strong className="block text-ink">{dayAndTime(job.scheduledFor)}</strong>}{way(job)}{job.awayKm !== undefined && <strong className="block text-ink">{job.awayKm} km from you</strong>}</p> : <p className="text-soft">{dayAndTime(job.scheduledFor)}{job.area && `, ${job.area}`}</p>}
-                <p className="mt-1 font-semibold text-2xl tabular-nums">{inr(job.payout)}</p>
-              </div>
-              <Button busy={taking === job._id} disabled={Boolean(taking)} onClick={() => accept(job)}>Accept<span className="sr-only"> {job.serviceName}</span></Button>
-            </li>
-          ))}
-        </ul>
+    <div data-hue={service} className="tinted pb-10">
+      <section className="stage overflow-hidden">
+        <div className="wrap grid items-center gap-x-8 md:grid-cols-[1fr_1.15fr]">
+          <div className="relative z-10 grid justify-items-start gap-4 pt-10 md:py-14">
+            <h1 className="text-[2.7rem] leading-[1.02] sm:text-6xl">{onDuty ? 'You are on duty' : 'Ready when you are'}</h1>
+            <p className="max-w-[40ch] text-lg" role="status">{onDuty ? (tickets.length ? `${plural(tickets.length, 'live order')} to choose from. Hold one to take it.` : 'Keep this page open. New orders appear here by themselves.') : 'Go on duty to see live orders and pick the ones you want.'}</p>
+            <button type="button" role="switch" aria-checked={Boolean(onDuty)} disabled={duty.busy} onClick={duty.run} className="duty"><span className="duty-knob" aria-hidden="true" /><span>{onDuty ? 'On duty' : 'Off duty'}</span></button>
+            {duty.error && <Notice tone="error">{duty.error}</Notice>}
+          </div>
+          <Scene key={DRIVES[service]} scene="vehicle" id={DRIVES[service]} className="h-60 sm:h-80 md:h-[25rem]" />
+        </div>
       </section>
-      <section className="mt-8">
-        <h2 className="mb-1 text-3xl">Your weeks</h2>
-        <p className="mb-3 text-soft">You keep the cash customers pay you and hand over the town's fifth of it.</p>
-        {payouts.data && <Statement weeks={payouts.data} />}
-      </section>
+
+      <div className="wrap grid gap-9 pt-8">
+        <Figures items={[{ name: 'Earned today', value: summary.data.earningsToday + today.earned, money: true }, { name: 'Delivered today', value: today.count }, { name: 'Rides and visits finished', value: summary.data.completedJobs }, { name: 'Your rating', value: summary.data.rating, decimals: 1, note: summary.data.numRatings ? `from ${plural(summary.data.numRatings, 'customer')}` : 'No ratings yet' }]} />
+
+        {busyNow > 0 && (
+          <section aria-labelledby="yours">
+            <h2 id="yours" className="mb-3 text-3xl">You are doing these</h2>
+            <ul className="arrives grid items-start gap-5 lg:grid-cols-2">
+              {orders.map((order) => <Delivery key={order._id} order={order} onChange={refresh} />)}
+              {myStays.map((stay) => <Arrival key={stay._id} stay={stay} onChange={refresh} />)}
+              {jobs.data.mine.map((job) => <CurrentJob key={job._id} job={job} onChange={refresh} />)}
+            </ul>
+          </section>
+        )}
+
+        <section aria-labelledby="live">
+          <h2 id="live" className="mb-3 flex items-center gap-3 text-3xl">{onDuty && <span className="live-dot" aria-hidden="true" />}Live orders</h2>
+          {does.length > 1 && (
+            <div className="scroll-row mb-5" role="group" aria-label="Kind of work">
+              <button type="button" className="chip !min-h-12" aria-pressed={!only} onClick={() => setOnly('')}>All {tickets.length > 0 && <span className="tabular-nums">{tickets.length}</span>}</button>
+              {does.map(({ id, name, icon: Icon }) => { const count = tickets.filter((ticket) => ticket.service === id).length; return <button key={id} type="button" data-hue={id} className="chip !min-h-12" aria-pressed={only === id} onClick={() => setOnly(only === id ? '' : id)}><Icon size={19} aria-hidden="true" />{name}{count > 0 && <span className="tabular-nums">{count}</span>}</button>; })}
+            </div>
+          )}
+          {onDuty && skills.includes('Ride') && navigator.geolocation && <label className="mb-4 flex items-center gap-2.5"><input type="checkbox" className="size-5 accent-[var(--hue)]" checked={waiting.on} onChange={waiting.toggle} /> Use my location to see rides close by first</label>}
+          {waiting.problem && <Notice tone="error" className="mb-4">{waiting.problem}</Notice>}
+          {!onDuty && <Empty title="Off duty">Press the switch above to start.</Empty>}
+          {onDuty && shown.length === 0 && <Empty title="Nothing to take right now">It looks again every 5 seconds.</Empty>}
+          <ul className="tickets">{shown.map(({ key, path, ...ticket }) => <JobTicket key={key} {...ticket} busy={taking === key} disabled={Boolean(taking)} onAccept={() => accept({ key, path })} />)}</ul>
+        </section>
+
+        <DailySales days={summary.data.daily} title="Rides and visits in the last 7 days" series={[['earned', 'Earned']]} />
+        <section>
+          <h2 className="mb-1 text-3xl">Your weeks</h2>
+          <p className="mb-3 text-soft">You keep your pay out of the cash customers give you and hand over the rest. Below zero is what you still owe the town.</p>
+          {payouts.data && <Statement weeks={payouts.data} />}
+        </section>
+      </div>
     </div>
   );
 }

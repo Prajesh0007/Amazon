@@ -38,7 +38,7 @@ export function BookTable({ kitchen, onClose, onDone }) {
           </fieldset>
           <Field label="Mobile number" type="tel" autoComplete="tel" inputMode="tel" required value={phone} error={book.fields.phone} onChange={(event) => setPhone(event.target.value)} />
           {book.error && !book.fields.phone && <Notice tone="error">{book.error}</Notice>}
-          <Button type="submit" variant="primary" busy={book.busy} disabled={!at}>{at ? 'Book this table' : 'Choose a time'}</Button>
+          <Button hold type="submit" variant="primary" busy={book.busy} disabled={!at}>{at ? 'Book this table' : 'Choose a time'}</Button>
           <p className="text-soft">The table is yours for two hours. Nothing to pay now.</p>
         </form>
       </SignInGate>
@@ -58,7 +58,7 @@ export function MyTables({ list }) {
     <section className="wrap mt-8">
       <h2 className="mb-3 text-2xl">Your tables</h2>
       <ul className="block-card divide-y px-5">
-        {list.data.map((table) => <li key={table._id} className="flex flex-wrap items-center justify-between gap-3 py-3"><span><strong>{table.kitchen.name}</strong><span className="block text-soft">{dayAndTime(table.at)}, {plural(table.guests, 'guest')}</span><span className="block text-soft">{table.kitchen.location?.address}</span></span><Button small busy={cancel.busy} onClick={() => cancel.run(table._id)}>Cancel</Button></li>)}
+        {list.data.map((table) => <li key={table._id} className="flex flex-wrap items-center justify-between gap-3 py-3"><span><strong>{table.kitchen.name}</strong><span className="block text-soft">{dayAndTime(table.at)}, {plural(table.guests, 'guest')}</span><span className="block text-soft">{table.kitchen.location?.address}</span></span><Button hold small busy={cancel.busy} onClick={() => cancel.run(table._id)}>Cancel</Button></li>)}
       </ul>
       {cancel.error && <Notice tone="error" className="mt-3">{cancel.error}</Notice>}
     </section>

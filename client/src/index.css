@@ -133,23 +133,40 @@
     min-height: 2.75rem;
     padding: 0.4rem 1.3rem;
     border: 1px solid var(--rim);
-    border-radius: 9px;
-    background: var(--face);
+    border-radius: 13px;
+    background: linear-gradient(color-mix(in oklab, var(--face) 90%, white), var(--face) 55%);
     color: var(--text);
+    /* The side of the key you can see, and its shadow on the page. */
+    --deep: color-mix(in oklab, var(--rim) 72%, #0b1216);
+    box-shadow: 0 var(--lift, 4px) 0 var(--deep), 0 calc(var(--lift, 4px) + 3px) 9px rgb(18 27 33 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.28);
     font-weight: 600;
     font-size: 1.0625rem;
     line-height: 1.2;
     text-align: center;
-    transition: transform 0.18s ease-out, background-color 0.2s ease, border-color 0.2s ease;
+    transition: transform 0.12s ease-out, box-shadow 0.12s ease-out, border-color 0.2s ease;
   }
-  .btn:hover:not(:disabled) { --rim: var(--hue); }
-  /* Tips back under the finger, like a key. */
-  .btn:active:not(:disabled) { transform: perspective(26rem) rotateX(14deg) scale(0.985); }
-  .btn:disabled { opacity: 0.5; }
+  .btn:hover:not(:disabled) { --rim: var(--hue); --lift: 5px; transform: translateY(-1px); }
+  /* Goes all the way down under the finger, like a key. */
+  .btn:active:not(:disabled), .btn[data-hold="holding"] { --lift: 0px; transform: translateY(4px); }
+  .btn:disabled { opacity: 0.5; --lift: 2px; }
+  .dark .btn { --deep: color-mix(in oklab, var(--rim) 55%, #05090c); }
+
+  .btn-hold { position: relative; overflow: hidden; padding-block: 0.45rem; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  .btn-hold::before { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--text) 30%, transparent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.25s ease-out; }
+  .btn-hold[data-hold="holding"]::before { transform: scaleX(1); transition: transform 0.9s linear; }
+  .btn-hold > * { position: relative; }
+  .hold-hint { display: block; font-size: 0.8em; font-weight: 500; opacity: 0.85; }
+  .btn-hold[data-hold="short"] { animation: not-yet 0.3s ease; }
+  @keyframes not-yet { 25% { translate: -4px 0; } 60% { translate: 4px 0; } }
+
+  /* Small square keys with a picture on them. */
+  .icon-key { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 0 color-mix(in oklab, var(--edge) 80%, #0b1216); transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
+  .icon-key:hover { background: var(--haze); }
+  .icon-key:active { transform: translateY(3px); box-shadow: 0 0 0 transparent; }
   .btn-primary { --face: var(--hue); --rim: var(--hue); --text: var(--paper); }
   .btn-primary:hover:not(:disabled) { --face: color-mix(in oklab, var(--hue) 86%, var(--ink)); --rim: var(--face); }
   .btn-danger { --face: var(--brick); --rim: var(--brick); --text: var(--paper); }
-  .btn-small { min-height: 2.25rem; padding: 0.2rem 0.9rem; font-size: 0.975rem; border-radius: 8px; }
+  .btn-small { min-height: 2.25rem; padding: 0.2rem 0.9rem; font-size: 0.975rem; border-radius: 11px; --lift: 3px; }
 
   .link { color: var(--hue); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: color-mix(in oklab, var(--hue) 45%, transparent); transition: text-decoration-color 0.2s ease; }
   .link:hover { text-decoration-color: currentColor; }
@@ -177,19 +194,20 @@
     gap: 0.4rem;
     min-height: 2.5rem;
     padding: 0.2rem 1rem;
-    border-radius: 9px;
+    border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--paper);
     color: var(--ink);
     font-weight: 600;
     white-space: nowrap;
-    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, transform 0.18s ease-out;
+    box-shadow: 0 3px 0 color-mix(in oklab, var(--edge) 80%, #0b1216);
+    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, transform 0.12s ease-out, box-shadow 0.12s ease-out;
   }
   .chip:hover { border-color: var(--hue); }
-  .chip:active:not(:disabled) { transform: perspective(20rem) rotateX(16deg); }
-  .chip[aria-pressed="true"], .chip[aria-current="page"], .chip[aria-selected="true"] { background: var(--hue); border-color: var(--hue); color: var(--paper); }
+  .chip:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 transparent; }
+  .chip[aria-pressed="true"], .chip[aria-current="page"], .chip[aria-selected="true"] { background: var(--hue); border-color: var(--hue); color: var(--paper); transform: translateY(2px); box-shadow: 0 1px 0 color-mix(in oklab, var(--hue) 72%, #0b1216); }
 
-  .scroll-row { display: flex; gap: 0.6rem; overflow-x: auto; scrollbar-width: none; padding-block: 3px; }
+  .scroll-row { display: flex; gap: 0.6rem; overflow-x: auto; scrollbar-width: none; padding-block: 3px 6px; }
   .scroll-row::-webkit-scrollbar { display: none; }
   .scroll-row > * { flex: none; }
 
@@ -197,6 +215,46 @@
   @media (width >= 40rem) { .grid-cards { gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); } }
   .prose-width { max-width: 68ch; }
 }
+
+/* Live jobs for partners: tickets that lean towards the pointer and lift off the page. */
+.tickets { display: grid; gap: 1.5rem; perspective: 1400px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr)); }
+.ticket {
+  --rx: 0deg; --ry: 0deg;
+  display: grid; grid-template-columns: 7.2rem 1fr;
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: 0 6px 0 color-mix(in oklab, var(--hue) 45%, var(--edge)), 0 16px 26px rgb(18 27 33 / 0.16);
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform 0.18s ease-out;
+  animation: dealt 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes dealt { from { opacity: 0; transform: translateY(-3rem) rotateX(58deg); } }
+.ticket-stub {
+  display: grid; align-content: space-between; gap: 1rem; padding: 1.2rem 0.9rem;
+  border-radius: 20px 0 0 20px;
+  background: var(--hue); color: var(--paper);
+  /* Punched where the stub tears off. */
+  mask: radial-gradient(circle 7px at 100% 50%, transparent 98%, #000) 0 0 / 100% 24px;
+}
+.ticket-stub > * { transform: translateZ(26px); }
+.ticket-body { display: grid; align-content: start; gap: 0.6rem; min-width: 0; padding: 1.1rem 1.2rem 1.4rem; transform: translateZ(14px); }
+.way { display: grid; gap: 0.7rem; }
+.way > li { position: relative; padding-left: 1.6rem; overflow-wrap: anywhere; }
+.way > li::before { content: ""; position: absolute; left: 0.1rem; top: 0.45rem; width: 0.8rem; height: 0.8rem; border: 3px solid var(--hue); border-radius: 50%; }
+.way > li + li::before { border-radius: 3px; background: var(--hue); }
+.way > li + li::after { content: ""; position: absolute; left: 0.42rem; bottom: calc(100% - 0.35rem); height: 1.35rem; border-left: 2px dotted var(--hue); }
+
+.duty {
+  display: inline-flex; align-items: center; gap: 0.9rem; min-width: 13rem; padding: 0.5rem 1.4rem 0.5rem 0.5rem;
+  border-radius: 999px; border: 1px solid var(--edge); background: var(--paper); font-size: 1.3rem; font-weight: 600;
+  box-shadow: 0 5px 0 color-mix(in oklab, var(--edge) 78%, #0b1216), 0 10px 18px rgb(18 27 33 / 0.16);
+  transition: transform 0.12s ease-out, box-shadow 0.12s ease-out, background-color 0.3s ease, color 0.3s ease;
+}
+.duty:active { transform: translateY(5px); box-shadow: 0 0 0 transparent; }
+.duty-knob { width: 3.1rem; height: 3.1rem; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #fff, #c9d2d3 70%); box-shadow: 0 3px 6px rgb(0 0 0 / 0.35); transition: translate 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.duty > span:last-child { flex: 1; text-align: center; }
+.duty[aria-checked="true"] { background: var(--leaf); border-color: var(--leaf); color: var(--paper); padding: 0.5rem 0.5rem 0.5rem 1.4rem; flex-direction: row-reverse; box-shadow: 0 5px 0 color-mix(in oklab, var(--leaf) 65%, #0b1216), 0 10px 18px rgb(18 27 33 / 0.16); }
 
 /* Native dialog, so focus stays inside and Escape closes it without extra code. */
 dialog.sheet {

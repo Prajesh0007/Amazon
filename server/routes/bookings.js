@@ -7,7 +7,8 @@ const catalogue = require('../services/catalogue');
 const { roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax } = require('../services/pricing');
 const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
 const { protect } = require('../middleware/authMiddleware');
-const { requireDb, writeLimiter } = require('../middleware/security');
+const { requireDb, writeLimiter, placeLimiter } = require('../middleware/security');
+const places = require('../services/places');
 const crypto = require('crypto');
 const Captain = require('../models/Captain');
 const User = require('../models/User');
@@ -52,6 +53,12 @@ const stayDates = ({ checkIn, checkOut }) => {
 };
 
 const fareOf = (product, km, hours) => (hours ? rentFare(product, hours) : rideFare(product, km));
+
+/** Any address, not only the well-known places. When the map service is down, the list and the map still work. */
+const near = { lat: z.coerce.number().min(6).max(38).default(19.05), lng: z.coerce.number().min(68).max(98).default(72.86) };
+const offline = () => { throw new AppError(503, 'Address search is not answering. Choose a place from the list or press the map.'); };
+router.get('/places', placeLimiter, validate({ query: z.object({ q: text(3, 100, 'The place'), ...near }) }), async (req, res) => res.json(await places.search(req.valid.query.q, req.valid.query).catch(offline)));
+router.get('/place-name', placeLimiter, validate({ query: z.object(near) }), async (req, res) => res.json({ address: await places.nameAt(req.valid.query).catch(() => null) }));
 
 /** Fares for every vehicle. Open to everyone, so people can see a price before signing in. */
 router.post('/ride-quote', validate({ body: rideTrip }), async (req, res) => {
@@ -208,7 +215,7 @@ router.post('/stay', writeLimiter, validate({ body: z.object({ service: objectId
   const { booking, isNew } = await bookOnce(req, [`stay:${product._id}`], async (session) => {
     await checkHeld(req.user._id, 'Stay', { 'dates.checkOut': { $gt: new Date() } }, 'stays', session);
     await takeNights(product._id, list, session);
-    return { ...baseBooking(req, product, 'Confirmed'), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice, totalPrice };
+    return { ...baseBooking(req, product, 'Confirmed'), pin: newPin(), bookingType: 'Stay', dates: { checkIn: start, checkOut: end }, cancelBy: new Date(+start - (product.cancelDays || 0) * 86_400_000), nights, guests, taxPrice, totalPrice };
   });
   if (isNew && product.seller) await notify(product.seller, `${req.user.name} booked ${product.name} from ${req.valid.body.checkIn}.`, '/seller');
   res.status(201).json(booking);

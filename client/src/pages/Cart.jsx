@@ -54,7 +54,7 @@ export default function Cart() {
                     <div className="min-w-0">
                       <Link to={`/product/${product._id}`} className="font-semibold hover:underline">{product.name}</Link>
                       <p className="tabular-nums text-soft">{choice && `${choice}, `}{inr(linePrice({ product, choice }))} each</p>
-                      <p className="flex flex-wrap gap-x-4"><button type="button" className="link" onClick={() => useCartStore.getState().remove(product._id, choice)}>Remove<span className="sr-only"> {product.name}</span></button><button type="button" className="link" onClick={() => keepForLater(product, choice)}>Save for later<span className="sr-only">, {product.name}</span></button></p>
+                      <div className="mt-1 flex flex-wrap gap-2 pb-1"><Button small hold onClick={() => useCartStore.getState().remove(product._id, choice)}>Remove<span className="sr-only"> {product.name}</span></Button><Button small onClick={() => keepForLater(product, choice)}>Save for later<span className="sr-only">, {product.name}</span></Button></div>
                     </div>
                     <div className="col-start-2 sm:col-start-auto"><AddToCart product={product} choice={choice} small /></div>
                     <p className="col-start-2 font-semibold text-lg tabular-nums sm:col-start-auto sm:text-right">{inr(linePrice({ product, choice }) * qty)}</p>

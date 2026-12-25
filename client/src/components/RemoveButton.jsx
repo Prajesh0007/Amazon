@@ -1,6 +1,7 @@
 import api from '../api/apiClient';
 import { useAction } from '../lib/hooks';
 import useAuthStore from '../store/useAuthStore';
+import { Button } from './ui';
 
 /** Lets an admin take a review or a question off the site. */
 export default function RemoveButton({ path, what, onDone }) {
@@ -10,5 +11,5 @@ export default function RemoveButton({ path, what, onDone }) {
     onDone();
   });
   if (!admin) return null;
-  return <button type="button" className="link" disabled={remove.busy} onClick={remove.run}>{remove.error || `Remove this ${what}`}</button>;
+  return <Button small hold busy={remove.busy} onClick={remove.run}>{remove.error || `Remove this ${what}`}</Button>;
 }

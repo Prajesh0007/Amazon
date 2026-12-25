@@ -16,7 +16,7 @@ function Settle({ row, week, onClose, onDone }) {
     <Dialog title="Mark this week as settled?" onClose={onClose}>
       <p className="mb-4">{row.amount < 0 ? `Do this once ${row.person.name} has handed over ${inr(-row.amount)}.` : `Do this once you have paid ${row.person.name} ${inr(row.amount)}.`} This only writes it down. No money moves, and it cannot be undone.</p>
       {settle.error && <Notice tone="error" className="mb-4">{settle.error}</Notice>}
-      <div className="flex flex-wrap gap-3"><Button variant="primary" busy={settle.busy} onClick={settle.run}>It is settled</Button><Button onClick={onClose}>Not yet</Button></div>
+      <div className="flex flex-wrap gap-3"><Button hold variant="primary" busy={settle.busy} onClick={settle.run}>It is settled</Button><Button onClick={onClose}>Not yet</Button></div>
     </Dialog>
   );
 }

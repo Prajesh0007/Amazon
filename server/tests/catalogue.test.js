@@ -94,7 +94,8 @@ test('sentences become filters', () => {
 test('ShopBot answers with real products and useful links', async () => {
   const ask = async (message) => (await request(app).post('/api/ai/chat').send({ message })).body;
   const dinner = await ask('veg dinner under 300');
-  assert.ok(dinner.products.length && dinner.products.every((p) => p.isVeg && p.price <= 300));
+  assert.match(dinner.reply, /Matunga Mess/, 'food is answered with restaurants');
+  assert.match(dinner.link.to, /^\/food-hub\?veg=1&max=300/);
   assert.equal((await ask('where is my order?')).link.to, '/orders');
   assert.equal((await ask('book a cab')).link.to, '/ride-hub');
   assert.equal((await ask('zxqv blorp')).products.length, 0);

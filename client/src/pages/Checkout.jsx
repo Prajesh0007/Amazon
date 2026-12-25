@@ -146,7 +146,7 @@ export default function Checkout() {
           {quote.data?.closed && <Notice tone="error">{quote.data.closed}</Notice>}
           {quote.data?.prescriptionMissing && <Notice tone="error"><p>{quote.data.prescriptionMissing} needs a prescription that covers this many packs. <Link to="/health-hub" className="link">Add yours on the health page</Link>.</p></Notice>}
           {place.error && <Notice tone="error">{place.error}</Notice>}
-          <Button type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing || quote.data.closed)}>Place order</Button>
+          <Button hold type="submit" variant="primary" busy={place.busy} disabled={!quote.data || !quote.fresh || Boolean(quote.data.prescriptionMissing || quote.data.closed)}>{quote.data ? `Hold to pay ${inr(quote.data.totalPrice)} on delivery` : 'Place order'}</Button>
         </aside>
       </form>
     </div>

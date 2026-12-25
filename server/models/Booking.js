@@ -25,6 +25,9 @@ const bookingSchema = new mongoose.Schema({
   dates: { checkIn: Date, checkOut: Date },
   nights: { type: Number },
   guests: { type: Number },
+  helper: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // The partner who meets the guests with the keys.
+  helperDone: { type: Date },
+  helperPay: { type: Number },
   cancelBy: { type: Date }, // The last moment a stay can be cancelled, as it was when booked.
   later: { type: Boolean, default: false },
   near: { type: [mongoose.Schema.Types.ObjectId], default: undefined }, // Captains close by, who see a ride first.

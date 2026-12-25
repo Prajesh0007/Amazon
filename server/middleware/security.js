@@ -46,6 +46,7 @@ const accountLimiter = limiter({ minutes: 60, limit: 20, prefix: 'account', mess
 const mailLimiter = limiter({ minutes: 60, limit: 5, prefix: 'mail', message: 'That is enough emails for now. Try again in an hour.' });
 const writeLimiter = limiter({ minutes: 1, limit: 30, prefix: 'write', message: 'That was a lot at once. Wait a minute and try again.' });
 const aiLimiter = limiter({ minutes: 1, limit: 15, prefix: 'ai', message: 'ShopBot needs a short break. Try again in a minute.' });
+const placeLimiter = limiter({ minutes: 1, limit: 60, prefix: 'place', message: 'Address search needs a short break. Try again in a minute.' });
 
 /** Everything except browsing needs the database. */
 const requireDb = (req, res, next) => {
@@ -53,4 +54,4 @@ const requireDb = (req, res, next) => {
   return next(new AppError(503, 'Accounts, orders and bookings are offline right now. You can still browse the catalogue.'));
 };
 
-module.exports = { headers, corsPolicy, generalLimiter, signInLimiter, accountLimiter, mailLimiter, writeLimiter, aiLimiter, requireDb };
+module.exports = { headers, corsPolicy, generalLimiter, signInLimiter, accountLimiter, mailLimiter, writeLimiter, aiLimiter, placeLimiter, requireDb };

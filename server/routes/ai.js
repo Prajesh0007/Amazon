@@ -3,6 +3,7 @@ const Product = require('../models/Product');
 const Review = require('../models/Review');
 const AppError = require('../utils/AppError');
 const catalogue = require('../services/catalogue');
+const { isConnected } = require('../config/db');
 const llm = require('../services/ollamaService');
 const { parseQuery, findPage } = require('../services/shopbot');
 const { validate, z, objectId, text } = require('../middleware/validate');
@@ -17,16 +18,24 @@ const HUBS = { Food: '/food-hub', Grocery: '/grocery-hub', Pharmacy: '/health-hu
 /** Searches with the filters it understood, then relaxes the keyword before giving up. */
 const search = async (query, limit) => {
   const filters = parseQuery(query);
+  // Food is answered with restaurants. Any other word may be a dish as well as a thing.
+  const { serviceType, keyword, veg, maxPrice } = filters;
+  let restaurants = serviceType === 'Food' || (!serviceType && keyword) ? await catalogue.findRestaurants({ keyword, veg, maxPrice }) : [];
+  if (serviceType === 'Food' && keyword && !restaurants.length) {
+    delete filters.keyword; // "Veg dinner" names a time to eat, not a dish.
+    restaurants = await catalogue.findRestaurants({ veg, maxPrice });
+  }
+  if (serviceType === 'Food') return { filters, restaurants, products: [], total: 0, demo: !isConnected() };
   let result = await catalogue.listProducts({ ...filters, limit });
-  if (!result.total && filters.keyword && (filters.serviceType || filters.maxPrice)) {
+  if (!result.total && !restaurants.length && filters.keyword && (filters.serviceType || filters.maxPrice)) {
     result = await catalogue.listProducts({ ...filters, keyword: undefined, limit });
   }
-  return { filters, ...result };
+  return { filters, restaurants, ...result };
 };
 
 router.post('/search', validate({ body: z.object({ query: text(1, 200, 'The search') }) }), async (req, res) => {
-  const { filters, products, total, demo } = await search(req.valid.body.query, 24);
-  res.json({ params: filters, products, total, demo });
+  const { filters, ...found } = await search(req.valid.body.query, 24);
+  res.json({ params: filters, ...found });
 });
 
 router.post('/chat', validate({ body: z.object({ message: text(1, 500, 'Your message') }) }), async (req, res) => {
@@ -38,7 +47,12 @@ router.post('/chat', validate({ body: z.object({ message: text(1, 500, 'Your mes
   const page = findPage(message);
   if (page) return res.json({ products: [], ...page });
 
-  const { filters, products, total } = await search(message, 3);
+  const { filters, products, total, restaurants } = await search(message, 3);
+  if (restaurants.length && !total) {
+    const names = restaurants.slice(0, 3).map((place) => place.name);
+    const what = filters.keyword ? `cook ${filters.keyword}` : 'fit that';
+    return res.json({ reply: `These restaurants ${what}: ${names.join(', ')}.`, products: [], link: { to: `/food-hub?${new URLSearchParams({ ...(filters.keyword && { find: filters.keyword }), ...(filters.veg && { veg: '1' }), ...(filters.maxPrice && { max: filters.maxPrice }) })}`, label: 'See the restaurants' } });
+  }
   if (!Object.values(filters).some(Boolean) || !total) {
     return res.json({ reply: 'I could not find a match. Try naming the item and a budget, like "headphones under 8000".', products: [] });
   }

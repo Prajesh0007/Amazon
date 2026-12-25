@@ -27,7 +27,7 @@ export function SavedLists() {
           <li key={list._id} className="block-card flex flex-col p-4">
             <h3 className="text-xl">{list.name}</h3>
             <p className="mb-3 text-soft">{list.items.map(({ product }) => product.name.split(',')[0]).join(', ')}</p>
-            <div className="mt-auto flex flex-wrap gap-2"><Button small variant="primary" onClick={() => addAll(list)}>Add {plural(list.items.length, 'item')} for {inr(list.items.reduce((sum, item) => sum + item.qty * linePrice(item), 0))}</Button><Button small busy={remove.busy} onClick={() => remove.run(list._id)}>Remove<span className="sr-only"> the list {list.name}</span></Button></div>
+            <div className="mt-auto flex flex-wrap gap-2"><Button small variant="primary" onClick={() => addAll(list)}>Add {plural(list.items.length, 'item')} for {inr(list.items.reduce((sum, item) => sum + item.qty * linePrice(item), 0))}</Button><Button hold small busy={remove.busy} onClick={() => remove.run(list._id)}>Remove<span className="sr-only"> the list {list.name}</span></Button></div>
           </li>
         ))}
       </ul>

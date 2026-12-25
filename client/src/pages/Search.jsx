@@ -4,6 +4,7 @@ import { Link } from '../components/Link';
 import api, { messageFrom } from '../api/apiClient';
 import Catalogue from '../components/Catalogue';
 import ProductGrid from '../components/ProductGrid';
+import RestaurantCard from '../components/RestaurantCard';
 import { PageHead } from '../components/ui';
 import { inr, plural } from '../lib/format';
 import { useTitle } from '../lib/hooks';
@@ -39,9 +40,15 @@ function Results({ query }) {
   return (
     <div data-hue={data?.params.serviceType} className="wrap py-8">
       <PageHead title={`Results for “${query}”`} scene={{ scene: 'hub', id: data?.params.serviceType || 'Shopping' }}>
-        {data && <span role="status">{plural(data.total, 'item')}{understood && `: ${understood}`}. {service && <Link className="link" to={service.path}>Open {service.name.toLowerCase()}</Link>}</span>}
+        {data && <span role="status">{data.restaurants.length > 0 ? plural(data.restaurants.length, 'restaurant') : plural(data.total, 'item')}{understood && `: ${understood}`}. {service && <Link className="link" to={service.path}>Open {service.name.toLowerCase()}</Link>}</span>}
       </PageHead>
-      <ProductGrid data={data} loading={state.query !== query} error={error} onRetry={() => setRound(round + 1)} />
+      {state.query === query && data?.restaurants.length > 0 && (
+        <section className="mb-10" aria-labelledby="eat">
+          <h2 id="eat" className="mb-3 text-3xl">Restaurants</h2>
+          <ul className="roll grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{data.restaurants.map((place) => <RestaurantCard key={place._id} place={place} searched={data.params.keyword} />)}</ul>
+        </section>
+      )}
+      {(!data?.restaurants.length || data.total > 0 || state.query !== query) && <ProductGrid data={data} loading={state.query !== query} error={error} onRetry={() => setRound(round + 1)} />}
     </div>
   );
 }
@@ -53,7 +60,7 @@ export default function Search() {
   if (query) return <Results query={query} />;
   return (
     <div className="py-8">
-      <div className="wrap"><PageHead title="Everything in town" scene={{ scene: 'hub', id: 'Shopping' }}>Look through all seven shops at once.</PageHead></div>
+      <div className="wrap"><PageHead title="Everything in town" scene={{ scene: 'hub', id: 'Shopping' }}>Look through every shop at once. For food, open a restaurant.</PageHead></div>
       <Catalogue brands />
     </div>
   );

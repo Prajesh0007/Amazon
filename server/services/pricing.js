@@ -81,4 +81,8 @@ const stayTax = (product, nights) => Math.round(product.price * nights * taxRate
 /** How many are left of this product, or of this exact choice when a seller counts them apart. */
 const stockOf = ({ stock, variants }, choice) => (variants ? variants.find((v) => v.choice === choice)?.stock || 0 : stock);
 
-module.exports = { CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };
+/** What the town pays a partner for one delivery, before the customer's tip, and for meeting guests with the keys. */
+const DELIVERY_PAY = 40;
+const WELCOME_PAY = 100;
+
+module.exports = { DELIVERY_PAY, WELCOME_PAY, CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };

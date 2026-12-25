@@ -18,6 +18,10 @@
   .keep-sites { view-transition-name: sites; }
   .keep-chat { view-transition-name: chat; }
   .site-mark { view-transition-name: site-mark; }
+  /* Day and night: the whole page is one picture, and lib/wave.js moves its edge. */
+  [data-turn="wave"] :is(.keep-header, .keep-sites, .keep-chat, .site-mark, .hero-pin) { view-transition-name: none !important; }
+  [data-turn="wave"]::view-transition-old(root), [data-turn="wave"]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  [data-turn="wave"]::view-transition-new(root) { z-index: 1; clip-path: polygon(0 0, 0 0, 0 0); }
 
   ::view-transition { background: var(--haze); }
   ::view-transition-group(*) { animation-duration: 0.62s; animation-timing-function: cubic-bezier(0.3, 0.75, 0.2, 1); }

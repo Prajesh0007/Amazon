@@ -2,7 +2,7 @@ import { Outlet, ScrollRestoration, useLocation } from 'react-router-dom';
 import { Link } from './Link';
 import { SERVICES } from '../lib/services';
 import useAppStore, { isDemo } from '../store/useAppStore';
-import Navbar from './Navbar';
+import Navbar, { SkyBar } from './Navbar';
 import OldVersion from './OldVersion';
 import ServiceHubHeader from './ServiceHubHeader';
 import ShopBotChat from './ShopBotChat';
@@ -34,12 +34,11 @@ export default function Layout() {
           You are looking at sample items. Accounts, orders and bookings are switched off because the database is not connected.
         </p>
       )}
-      <Navbar />
-      <ServiceHubHeader />
+      {pathname === '/' ? <SkyBar /> : <><Navbar /><ServiceHubHeader /></>}
       <main id="main" tabIndex={-1} className="flex-1 outline-none">
         <Outlet />
       </main>
-      <footer className="relative z-[1] mt-20 border-t bg-paper">
+      {pathname !== '/' && <footer className="relative z-[1] mt-20 border-t bg-paper">
         <div className="arrives wrap grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
             <p className="font-display text-2xl">Amazon Clone</p>
@@ -47,10 +46,10 @@ export default function Layout() {
           </div>
           <FooterList title="Visit" links={SERVICES.map(({ name, path }) => [name, path])} />
           <FooterList title="You" links={[['Orders and bookings', '/orders'], ['Saved items', '/wishlist'], ['Your activity', '/consumer-hub'], ['Profile', '/profile'], ['Help', '/help']]} />
-          <FooterList title="Work with us" links={[['Sell or take jobs', '/partner'], ['Seller desk', '/seller'], ['Captain desk', '/captain-dashboard']]} />
+          <FooterList title="Work with us" links={[['Sell or take jobs', '/partner'], ['Seller desk', '/seller'], ['Partner desk', '/captain-dashboard']]} />
         </div>
-      </footer>
-      {pathname !== '/checkout' && <ShopBotChat /> /* It would cover the Place order button. */}
+      </footer>}
+      {!['/', '/checkout'].includes(pathname) && <ShopBotChat /> /* It would cover the Place order button. */}
     </div>
   );
 }

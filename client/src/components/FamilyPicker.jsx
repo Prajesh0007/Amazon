@@ -28,7 +28,7 @@ export default function FamilyPicker({ value, onChange }) {
         <button type="button" className="chip" aria-pressed={!value} onClick={() => onChange('')}>Me</button>
         {user.family?.map((one) => <button key={one._id} type="button" className="chip" translate="no" aria-pressed={value === one._id} onClick={() => onChange(one._id)}>{one.name}</button>)}
         {name === null && (user.family?.length || 0) < 6 && <button type="button" className="link px-2" onClick={() => setName('')}>Add someone</button>}
-        {chosen && <button type="button" className="link px-2" disabled={remove.busy} onClick={remove.run}>Remove {chosen.name}</button>}
+        {chosen && <Button small hold busy={remove.busy} onClick={remove.run}>Remove {chosen.name}</Button>}
       </div>
       {name !== null && <form className="mt-3 flex max-w-md items-end gap-2" onSubmit={(event) => { event.preventDefault(); add.run(); }}><Field className="min-w-0 flex-1" label="Their name" required minLength={2} maxLength={40} value={name} onChange={(event) => setName(event.target.value)} /><Button type="submit" busy={add.busy} disabled={name.trim().length < 2}>Save</Button></form>}
       {(add.error || remove.error) && <Notice tone="error" className="mt-3">{add.error || remove.error}</Notice>}

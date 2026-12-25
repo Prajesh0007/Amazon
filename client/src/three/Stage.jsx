@@ -1,8 +1,9 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGo } from '../components/Link';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { MathUtils, Vector3 } from 'three';
+import Effects from './Effects';
 import { Night } from './Model';
 import { makeSky, setNight } from './materials';
 import { Outlet } from './outlets';
@@ -10,7 +11,7 @@ import { Walker } from './people';
 import { FrontDoor, Parcel } from './props';
 import { Route } from './route';
 import { Forecourt, LightPool, MovingRoad } from './street';
-import { Town } from './Town';
+import { Town, angleOf, spotAt } from './Town';
 import { Vehicle, sizeOf } from './vehicles';
 
 /**
@@ -40,6 +41,64 @@ function Rig({ from, look, span, sway, drift = 0, orbit = 0 }) {
   return null;
 }
 
+const EYE = [0, 2.35, 15.6];
+/** Across the garden at eye level. Dragging looks along the street, and picking a building goes up to its door. */
+function StreetRig({ still, going }) {
+  const gl = useThree((state) => state.gl);
+  const view = useRef({ turn: 0, to: 0, near: 0, intro: still ? 1 : 0 });
+  useEffect(() => {
+    let last = null;
+    const down = (event) => { last = event.clientX; };
+    const move = (event) => {
+      if (last === null) return;
+      const { camera } = view.current;
+      const wide = Math.atan(Math.tan(MathUtils.degToRad(camera.fov / 2)) * camera.aspect) * 2;
+      const limit = Math.max(0.05, 0.62 - wide / 2);
+      view.current.to = MathUtils.clamp(view.current.to - ((event.clientX - last) / window.innerWidth) * wide, -limit, limit);
+      last = event.clientX;
+    };
+    const up = () => { last = null; };
+    const box = gl.domElement;
+    box.addEventListener('pointerdown', down);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      box.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [gl]);
+  useFrame(({ camera, pointer, clock }, step) => {
+    const dt = Math.min(step, 0.05);
+    const now = view.current;
+    now.camera = camera;
+    // Wide screens hold the whole street. Narrow ones show part of it, and the rest is a drag away.
+    const fov = MathUtils.clamp(MathUtils.radToDeg(Math.atan(0.64 / camera.aspect)) * 2, 30, 40);
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    const lean = still ? 0 : pointer.x * 0.03 + Math.sin(clock.elapsedTime * 0.2) * 0.012;
+    now.turn += (now.to + lean - now.turn) * (1 - Math.exp(-5 * dt));
+    now.intro += (1 - now.intro) * (1 - Math.exp(-1.9 * dt));
+    if (going) now.near = Math.min(1, now.near + dt / 0.75);
+    const eased = now.near * now.near * (3 - 2 * now.near);
+    const [away, high] = [(1 - now.intro) * 5, (1 - now.intro) * 6];
+    camera.position.set(EYE[0] + Math.sin(-now.turn) * 1.2, EYE[1] + high, EYE[2] + away);
+    const look = new Vector3(Math.sin(now.turn) * 17, 2.75 - high * 0.25, EYE[2] - Math.cos(now.turn) * 17);
+    if (going) {
+      const [x, , z] = spotAt(angleOf(going), 7.6);
+      const [fx, , fz] = spotAt(angleOf(going), 12);
+      camera.position.lerp(new Vector3(x, 0.85, z), eased);
+      look.lerp(new Vector3(fx, 0.75, fz), eased);
+    }
+    camera.lookAt(look);
+  });
+  return null;
+}
+
 /** Sky reflections, sun or moon, and the day or night state of every lamp and window. */
 function Weather({ night, size, detail, close }) {
   const get = useThree((state) => state.get);
@@ -59,7 +118,7 @@ function Weather({ night, size, detail, close }) {
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
       <directionalLight
-        position={[-7, 12, 9.5]}
+        position={close ? [-7, 12, 9.5] : [-13, 12, 11]}
         intensity={night ? 1.1 : 3.1}
         color={night ? '#9db8e6' : '#ffeed6'}
         castShadow
@@ -101,7 +160,7 @@ function SetDown({ children, still }) {
 }
 
 const SCENES = {
-  town: { from: [0, 6.9, 16.4], look: [0, 0.72, -0.3], span: [13.7, 7.3], sway: 0.1, drift: 0.012, orbit: 0.14, light: 9.5, fov: 30 },
+  town: { from: EYE, light: 11, fov: 34 },
   hub: { from: [2.7, 1.75, 6.6], look: [0, 0.8, 0.1], span: [3.25, 2.5], sway: 0.26, drift: 0.08, orbit: 0.85, light: 3.4, fov: 26 },
   vehicle: { from: [2.6, 1.25, 4.4], look: [0, 0.17, 0], span: [1.35, 0.72], sway: 0.4, drift: 0.12, orbit: 1.1, light: 1.5, fov: 18 },
   parcel: { from: [2.2, 1.7, 4.4], look: [0, 0.32, 0], span: [2.1, 1.5], sway: 0.35, drift: 0.12, orbit: 0.9, light: 2.8, fov: 26 },
@@ -130,8 +189,8 @@ const framing = (scene, id) => {
   return height ? { ...setup, look: [0, height / 2 - 0.06, 0.1], span: [setup.span[0], height + 0.62] } : setup;
 };
 
-function Subject({ scene, id, onOpen, still, large }) {
-  if (scene === 'town') return <Town onOpen={onOpen} large={large} />;
+function Subject({ scene, id, onOpen, still, large, night }) {
+  if (scene === 'town') return <Town onOpen={onOpen} large={large} night={night} />;
   if (scene === 'vehicle') {
     return <><MovingRoad speed={still ? 0 : 1.7} /><group key={id} dispose={null}><DriveIn still={still}><Vehicle kind={id} speed={still ? 0 : 16} scale={scaleOf(id)} /></DriveIn></group></>;
   }
@@ -148,7 +207,7 @@ const onScroll = (changed) => {
 };
 const useCovered = (pinned) => useSyncExternalStore(onScroll, () => pinned && window.scrollY > window.innerHeight * 0.95);
 
-const HAZE = { day: '#cfe0ea', night: '#0d1826' };
+const HAZE = { day: '#c6d9e6', night: '#1c2740' };
 
 export default function Stage({ scene, id, night }) {
   const box = useRef(null);
@@ -158,23 +217,33 @@ export default function Stage({ scene, id, night }) {
   const go = useGo();
   const setup = framing(scene, id);
   const small = window.innerWidth < 768;
+  const town = scene === 'town';
+  const [plain, setPlain] = useState(small); // Without the extra shading, for phones and slower computers.
+  const [going, setGoing] = useState(null);
+  const open = (service) => {
+    if (going) return;
+    if (still) { go(service.path); return; }
+    setGoing(service.id);
+    setTimeout(() => go(service.path), 720);
+  };
 
   return (
     <div ref={box} className="h-full w-full">
       <Canvas
         shadows="percentage"
-        dpr={[1, small ? 1.5 : 1.75]}
+        dpr={[1, town ? (plain && !small ? 1 : 1.4) : small ? 1.5 : 1.75]}
         // Nothing is drawn while the scene is off screen, and only single frames for people who prefer less motion.
         frameloop={!visible || covered ? 'never' : still ? 'demand' : 'always'}
-        camera={{ fov: setup.fov, near: 0.3, far: 130, position: setup.from }}
+        camera={{ fov: setup.fov, near: 0.3, far: 160, position: setup.from }}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', toneMappingExposure: 0.95 }}
         style={{ touchAction: 'pan-y' }}
       >
-        {scene === 'town' && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 21, 50]} />}
+        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 20, 58]} />}
         <Night.Provider value={night}>
-          <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : 2048} />
-          <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />
-          <Subject scene={scene} id={id} still={still} large={small} onOpen={scene === 'town' && id !== 'quiet' ? (service) => go(service.path) : undefined} />
+          <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
+          {town && !plain && !still && <Effects night={night} onSlow={() => setPlain(true)} />}
+          {town ? <StreetRig still={still} going={going} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
+          <Subject scene={scene} id={id} still={still} large={small} night={night} onOpen={town ? open : undefined} />
         </Night.Provider>
       </Canvas>
     </div>

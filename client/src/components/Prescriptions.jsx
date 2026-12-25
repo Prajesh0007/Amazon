@@ -53,7 +53,7 @@ function List({ who }) {
             <FileText size={22} strokeWidth={1.75} className="text-hue" aria-hidden="true" />
             <span className="min-w-0 flex-1 basis-44"><strong>{item.status === 'approved' && Date.parse(item.until) < now ? 'Out of date' : WORDS[item.status]}</strong><span className="block text-soft">Sent {day(item.createdAt)}{item.until && `, good until ${day(item.until)}`}{item.note && `. ${item.note}`}</span>{item.medicines?.length > 0 && <span className="block">{item.medicines.map(({ product, left, packs }) => `${product?.name || 'A medicine no longer sold'}: ${left} of ${packs} ${packs === 1 ? 'pack' : 'packs'} left`).join('. ')}</span>}</span>
             <Button small onClick={() => setShown(item._id)}>View</Button>
-            <Button small busy={remove.busy} onClick={() => remove.run(item._id)}>Delete</Button>
+            <Button hold small busy={remove.busy} onClick={() => remove.run(item._id)}>Delete</Button>
           </li>
         ))}
       </ul>

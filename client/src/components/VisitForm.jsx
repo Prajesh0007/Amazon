@@ -58,7 +58,7 @@ export default function VisitForm({ service, again, onDone }) {
         </Field>
         {user && <PhotoPicker label="Photos of the problem (optional)" note="Whoever takes the job sees them." max={3} value={photos} onChange={setPhotos} />}
         {book.error && !book.fields.address && <Notice tone="error">{book.error}</Notice>}
-        <Button type="submit" variant="primary" busy={book.busy} disabled={!time || address.trim().length < 8}>{!time ? 'Choose a time' : `Book for ${inr(service.price)}`}</Button>
+        <Button hold type="submit" variant="primary" busy={book.busy} disabled={!time || address.trim().length < 8}>{!time ? 'Choose a time' : `Book for ${inr(service.price)}`}</Button>
         <p className="text-soft">Pay in cash after the work is done. Cancel free until someone sets off.</p>
       </form>
     </SignInGate>
