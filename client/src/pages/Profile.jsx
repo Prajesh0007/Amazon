@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import TwoStep from '../components/TwoStep';
 import { Link, useGo } from '../components/Link';
 import toast from 'react-hot-toast';
 import api from '../api/apiClient';
@@ -157,6 +158,15 @@ function YourData() {
   );
 }
 
+function PhoneCode() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="block-card p-5 sm:p-6">
+      {open ? <TwoStep again onDone={() => setOpen(false)} /> : <><h2 className="mb-1 text-2xl">Sign-in code</h2><p className="mb-4 text-soft">Your phone is connected. New phone, or no backup codes left?</p><Button onClick={() => setOpen(true)}>Move to a new phone</Button></>}
+    </section>
+  );
+}
+
 export default function Profile() {
   useTitle('Profile and password');
   const user = useAuthStore((state) => state.user);
@@ -175,6 +185,7 @@ export default function Profile() {
         <Password />
         <div className="grid content-start gap-6">
           <ConfirmEmail user={user} />
+          {user.twoStep && user.role === 'admin' && <PhoneCode />}
           <Devices>
             <p className="mb-4 text-soft">Lost a phone or used a shared computer? Sign out of every browser, including this one.</p>
             {leave.error && <Notice tone="error" className="mb-3">{leave.error}</Notice>}

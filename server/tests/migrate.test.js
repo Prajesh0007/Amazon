@@ -56,7 +56,7 @@ test('records in the old shape move to the new one, twice without harm', async (
   const shown = (await request(app).get(`/api/products/${mug._id}`)).body;
   assert.equal(shown.seller.id, seller.id);
   assert.equal(shown.seller.name, 'seller 3', 'the name comes from the account, not an old copy');
-  assert.equal((await request(app).get(`/api/products/${milk._id}`)).body.seller.name, 'Taaza Mandi');
+  assert.equal((await request(app).get(`/api/products/${milk._id}`)).body.seller.name, 'Freshcrate');
   const record = await raw('users').findOne({ _id: id(user.id) });
   assert.deepEqual(['address', 'wishlist', 'lists', 'onDuty'].filter((field) => field in record), []);
 });

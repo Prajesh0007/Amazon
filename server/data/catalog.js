@@ -53,14 +53,14 @@ const PHOTOS = {
 const AREAS = { 'Lower Parel': [18.9966, 72.8302], 'Ballard Estate': [18.9375, 72.8412], Matunga: [19.0274, 72.8571], Fort: [18.9345, 72.8371], Dadar: [19.0186, 72.8436], Mumbai: [19.0544, 72.8406], Andheri: [19.1197, 72.8464] };
 const BUSINESSES = [
   // `was` is an earlier name. The record keeps the id it got from it, so old orders and items still find their shop.
-  { name: 'Rang Bazaar', was: 'Harbour Goods', businessType: 'Warehouse', tags: ['Electronics', 'Fashion', 'Sports'], area: 'Lower Parel', avgDeliveryTime: '1 to 2 days' },
+  { name: 'Cartwave', was: 'Harbour Goods', businessType: 'Warehouse', tags: ['Electronics', 'Fashion', 'Sports'], area: 'Lower Parel', avgDeliveryTime: '1 to 2 days' },
   { name: 'Dockyard Kitchen', businessType: 'Restaurant', tags: ['Burgers', 'Pizza', 'Italian'], area: 'Ballard Estate', seats: 24, hours: { opens: 10, closes: 23 }, avgCostForTwo: 700, avgDeliveryTime: '25 mins' },
   { name: 'Matunga Mess', businessType: 'Restaurant', tags: ['Indian', 'Thali', 'Dosa'], area: 'Matunga', seats: 30, hours: { opens: 7, closes: 22 }, avgCostForTwo: 450, avgDeliveryTime: '30 mins' },
-  { name: 'Taaza Mandi', was: 'Crawford Greens', businessType: 'GroceryStore', tags: ['Fruit', 'Vegetables', 'Dairy'], area: 'Fort', avgDeliveryTime: '12 mins' },
-  { name: 'Sehat Kunj', was: 'Lotus Pharmacy', businessType: 'Pharmacy', tags: ['Medicine', 'Personal care'], area: 'Dadar', avgDeliveryTime: '30 mins' },
-  { name: 'Atithi Mahal', was: 'Konkan Stays', businessType: 'Stay', tags: ['Villas', 'Resorts', 'Cabins'], area: 'Alibaug' },
-  { name: 'Sawari Adda', was: 'Kaali Peeli Cabs', businessType: 'Ride', tags: ['Bike', 'Auto', 'Car'], area: 'Mumbai' },
-  { name: 'Karigar Ghar', was: 'Haath Home Services', businessType: 'HomeService', tags: ['Cleaning', 'Repairs', 'Salon'], area: 'Andheri' },
+  { name: 'Freshcrate', was: 'Crawford Greens', businessType: 'GroceryStore', tags: ['Fruit', 'Vegetables', 'Dairy'], area: 'Fort', avgDeliveryTime: '12 mins' },
+  { name: 'Wellnest', was: 'Lotus Pharmacy', businessType: 'Pharmacy', tags: ['Medicine', 'Personal care'], area: 'Dadar', avgDeliveryTime: '30 mins' },
+  { name: 'Stayhaven', was: 'Konkan Stays', businessType: 'Stay', tags: ['Villas', 'Resorts', 'Cabins'], area: 'Alibaug' },
+  { name: 'Rideloop', was: 'Kaali Peeli Cabs', businessType: 'Ride', tags: ['Bike', 'Auto', 'Car'], area: 'Mumbai' },
+  { name: 'Fixmate', was: 'Haath Home Services', businessType: 'HomeService', tags: ['Cleaning', 'Repairs', 'Salon'], area: 'Andheri' },
 ].map((b) => ({
   _id: makeId(`business:${b.was || b.name}`),
   name: b.name,

@@ -22,6 +22,8 @@ const protect = async (req, res, next) => {
   if (!user || user.status !== 'active' || (user.tokenVersion || 0) !== claims.tv) {
     throw new AppError(401, 'Your session has ended. Sign in again.');
   }
+  // Admins use their powers in many places, so this is asked here, once for all of them. Under /api/auth they can set it up.
+  if (user.role === 'admin' && !user.twoStepAt && req.baseUrl !== '/api/auth') throw new AppError(403, 'Set up your sign-in code first. Open the admin desk to do it.');
   req.user = user;
   next();
 };

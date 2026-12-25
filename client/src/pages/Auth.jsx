@@ -23,12 +23,13 @@ export default function Auth({ register = false }) {
   const canMail = useAppStore((state) => state.health?.email);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [shown, setShown] = useState(false);
+  const [code, setCode] = useState(null); // Text once the server has asked for it.
   const bind = (name) => ({ value: form[name], onChange: (event) => setForm({ ...form, [name]: event.target.value }) });
 
   const submit = useAction(async () => {
     const store = useAuthStore.getState();
     if (register) await store.signUp(form.name, form.email, form.password);
-    else await store.signIn(form.email, form.password);
+    else if ((await store.signIn(form.email, form.password, code || undefined)).needsCode) setCode('');
   });
 
   // Runs after a successful sign-in too, and picks the right desk for each role.
@@ -50,6 +51,7 @@ export default function Auth({ register = false }) {
               submit.run();
             }}
           >
+            {code !== null ? <Field label="Code from your authenticator app" hint="The 6 digits it shows now, or one of your backup codes" autoComplete="one-time-code" autoFocus required minLength={6} maxLength={24} error={submit.fields.code} value={code} onChange={(event) => setCode(event.target.value)} /> : <>
             {register && <Field label="Your name" autoComplete="name" required minLength={2} maxLength={60} error={submit.fields.name} {...bind('name')} />}
             <Field label="Email" type="email" autoComplete="email" required maxLength={254} error={submit.fields.email} {...bind('email')} />
             <Field label="Password" hint={register ? 'At least 8 characters. A short sentence works well.' : undefined} error={submit.fields.password}>
@@ -62,13 +64,14 @@ export default function Auth({ register = false }) {
                 </div>
               )}
             </Field>
+            </>}
             {submit.error && Object.keys(submit.fields).length === 0 && <Notice tone="error">{submit.error}</Notice>}
             <Button type="submit" variant="primary" busy={submit.busy}>{register ? 'Create account' : 'Sign in'}</Button>
-            <p>
+            {code !== null ? <Button onClick={() => setCode(null)}>Back</Button> : <p>
               {register ? 'Already have an account?' : 'New here?'}{' '}
               <Link className="link" to={`${home}/${register ? 'login' : 'register'}`} state={state}>{register ? 'Sign in' : 'Create an account'}</Link>
-            </p>
-            {!register && canMail && <p><Link className="link" to="/forgot">Forgot your password?</Link></p>}
+            </p>}
+            {!register && code === null && canMail && <p><Link className="link" to="/forgot">Forgot your password?</Link></p>}
           </form>
         )}
       </div>

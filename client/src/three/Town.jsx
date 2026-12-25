@@ -17,6 +17,7 @@ import { oval, rounded, slab, wall } from './shapes';
 import { RoadPaint, mast, motorists, motorway, onRoad, roadLamps, roadSigns } from './highway';
 import { FILLERS, PLACES, TOWERS, filled } from './skyline';
 import { Sky } from './sky';
+import { BLOCK, inLake, isPark, kerbAt, middleOf } from './streets';
 import { crown, lampPost } from './street';
 
 /*
@@ -128,8 +129,13 @@ const planted = () => once('planted', () => {
   const tree = (x, z, k) => trees.push([x, z, random() * 6, k * (0.85 + random() * 0.35)]);
   LAWNS.forEach(([x, z, w, d]) => { for (let i = 0; i < w * d * 0.22; i += 1) tree(x + (random() - 0.5) * (w - 1.1), z + (random() - 0.5) * (d - 1.1), 1.75); });
   for (let i = 0; i < 150; i += 1) {
-    const [x, z] = [(random() - 0.5) * 120, -23.5 - random() * 34];
-    if (!onRoad(x, z, 0.8) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))) tree(x, z, 1.6);
+    const [x, z] = kerbAt((random() - 0.5) * 120, -24 - random() * 34);
+    if (!onRoad(x, z, 0.8) && !inLake(x, z, 0.6) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))) tree(x, z, 1.6);
+  }
+  // Groves in the parks close enough to be seen.
+  for (let i = -5; i < 5; i += 1) for (let j = -7; j < -2; j += 1) for (let n = 0; isPark(i, j) && n < 9; n += 1) {
+    const [x, z] = [middleOf(i, j)[0] + (random() - 0.5) * 10, middleOf(i, j)[1] + (random() - 0.5) * 7];
+    if (!onRoad(x, z, 0.8) && !inLake(x, z, 0.6)) tree(x, z, 1.7);
   }
   PLOTS.forEach(([x0, x1, z0, z1]) => {
     for (let x = x0 + 1.8; x < x1 - 1; x += 4.2) {
@@ -145,19 +151,19 @@ const LAWNS = [[-9.9, -13, 2.4, 9.6], [9.9, -13, 2.4, 9.6], [15.2, -12.6, 2.2, 1
 
 function ground(b) {
   b.box('road', [56.4, 0.06, 31.6], [0, -0.09, -5.7], '#ffffff');
-  b.box('paving', [900, 0.06, 500], [0, -0.1, -271.4], '#b3a78f');
+  b.box('streets', [900, 0.06, 500], [0, -0.1, -271.4], '#ffffff');
   [-1, 1].forEach((side) => {
-    b.box('paving', [420, 0.06, 32], [side * 238.1, -0.1, -5.7], '#b3a78f');
+    b.box('streets', [420, 0.06, 32], [side * 238.1, -0.1, -5.7], '#ffffff');
     slab(b, 'lawn', rounded(13, 17, 3), -0.07, 0.05, '#ffffff', { at: [side * 35.5, 0, -1.5] });
   });
-  for (let i = 0; i < 26; i += 1) slab(b, 'lawn', rounded(7 + b.random() * 9, 5 + b.random() * 6, 1.6), -0.07, 0.045 + i * 0.0002, '#ffffff', { at: [(b.random() - 0.5) * 130, 0, -36 - b.random() * 40] });
+  for (let i = -11; i < 11; i += 1) for (let j = -12; j < -2; j += 1) if (isPark(i, j)) slab(b, 'lawn', rounded(BLOCK[0] - 2.4, BLOCK[1] - 2.4, 0.9), -0.07, 0.03, '#ffffff', { at: [middleOf(i, j)[0], 0, middleOf(i, j)[1]] });
   // The lake round the foot of the needle.
   slab(b, 'travertine', LAKE.map(([x, z]) => [x * 1.05, z * 1.07]), -0.07, 0.11, '#ffffff', { at: [4, 0, -56] });
   slab(b, 'pool', LAKE, 0.035, 0.012, '#1f8aa0', { at: [4, 0, -56] });
   PLOTS.forEach(([x0, x1, z0, z1]) => {
     const plan = rounded(x1 - x0, z1 - z0, 0.9, 7);
-    slab(b, 'travertine', plan, -0.07, 0.066, '#efeae0', { at: [(x0 + x1) / 2, 0, (z0 + z1) / 2] });
-    slab(b, 'paving', rounded(x1 - x0 - 0.2, z1 - z0 - 0.2, 0.82, 7), -0.07, 0.07, '#ddd3c1', { at: [(x0 + x1) / 2, 0, (z0 + z1) / 2] });
+    slab(b, 'travertine', plan, -0.07, 0.066, '#e6e5e1', { at: [(x0 + x1) / 2, 0, (z0 + z1) / 2] });
+    slab(b, 'paving', rounded(x1 - x0 - 0.2, z1 - z0 - 0.2, 0.82, 7), -0.07, 0.07, '#d0cfca', { at: [(x0 + x1) / 2, 0, (z0 + z1) / 2] });
   });
   LAWNS.forEach(([x, z, w, d]) => {
     const r = Math.min(w, d) * 0.32;

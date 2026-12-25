@@ -34,7 +34,12 @@ const useAuthStore = create((set) => {
         set({ ready: true });
       }
     },
-    signIn: async (email, password) => accept((await api.post('/auth/login', { email, password }, { skipRefresh: true })).data),
+    accept,
+    /** An admin's password alone answers { needsCode: true } and signs nobody in. */
+    signIn: async (email, password, code) => {
+      const { data } = await api.post('/auth/login', { email, password, code }, { skipRefresh: true });
+      return data.needsCode ? data : accept(data);
+    },
     signUp: async (name, email, password) => accept((await api.post('/auth/register', { name, email, password }, { skipRefresh: true })).data),
     changePassword: async (currentPassword, newPassword) => accept((await api.post('/auth/password', { currentPassword, newPassword })).data),
     updateProfile: async (changes) => {

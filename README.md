@@ -33,6 +33,8 @@ cd server
 npm run create-admin -- you@example.com
 ```
 
+Admins sign in with their password and a code from an authenticator app. They connect it the first time they open the admin desk, and nothing on the server answers them as an admin before that. If the phone and the backup codes are both lost, `npm run create-admin -- name@example.com --new-phone` lets them connect a new one. Changing `JWT_SECRET` also makes the old app useless; backup codes still work.
+
 Sellers and captains apply under **Sell or take jobs**, and an admin accepts them in the admin desk. No account and
 no password is stored in this repository.
 
@@ -64,7 +66,7 @@ The bell shows what changed with your orders, bookings and questions.
 
 - **Website:** React 19, Vite, Tailwind CSS 4, Zustand, Framer Motion, Leaflet, and components adapted from React Bits.
 - **3D:** three.js with React Three Fiber, in `client/src/three`. Buildings, yachts and signs are made in
-  code. The city on the home page also uses photographed surfaces, a daytime sky and a car, under 6 MB in `client/public/city`:
+  code. The city on the home page also uses photographed surfaces, a daytime sky and a car, under 7 MB in `client/public/city`:
   tower fronts from [ambientCG](https://ambientcg.com) (CC0), ground and sky from [Poly Haven](https://polyhaven.com) (CC0), and
   [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) by Eric Chadwick, © 2024 Darmstadt
   Graphics Group GmbH (CC BY 4.0), simplified, repainted and without its logos. The footer credits it. The 3D code loads separately, pauses off screen, and holds still for

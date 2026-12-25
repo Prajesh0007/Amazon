@@ -59,6 +59,7 @@ const person = async (role = 'user', extra = {}) => {
   if (role === 'captain') await Captain.create({ user: user._id, skills: SKILLS });
   const login = await request(app).post('/api/auth/login').set('X-Forwarded-For', ip).send({ email, password: PASSWORD });
   if (login.status !== 200) throw new Error(`sign-in failed: ${login.status} ${login.text}`);
+  if (role === 'admin') await User.updateOne({ _id: user._id }, { twoStepAt: new Date() }); // twoStep.test.js goes through the real set-up.
   const send = (method) => (url, body) => {
     const call = request(app)[method](url).set('X-Forwarded-For', ip).set('Authorization', `Bearer ${login.body.accessToken}`);
     return body === undefined ? call : call.send(body);

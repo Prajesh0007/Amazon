@@ -16,9 +16,11 @@ const { priced } = require('../services/pricing');
 const { balance } = require('../services/payouts');
 const AppError = require('../utils/AppError');
 const { validate, z, spot, objectId, text, idParam } = require('../middleware/validate');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, admin } = require('../middleware/authMiddleware');
 const { signInLimiter, accountLimiter, mailLimiter, writeLimiter } = require('../middleware/security');
 const tokens = require('../utils/tokens');
+const twoStep = require('../services/twoStep');
+const AuditLog = require('../models/AuditLog');
 
 const router = express.Router();
 
@@ -30,6 +32,8 @@ const newPassword = z
   .min(8, 'Use at least 8 characters for your password.')
   .refine((value) => Buffer.byteLength(value) <= 72, 'That password is too long. Use up to 72 characters.')
   .refine((value) => !COMMON.has(value.toLowerCase()) && !/^(admin)?password\d*$/i.test(value), 'That password is easy to guess. Choose another one.');
+
+const secondCode = z.string().trim().min(6, 'Enter the 6 digits in your app.').max(24);
 
 const addressSchema = z.object({
   address: text(4, 200, 'The street address'),
@@ -121,7 +125,7 @@ router.post('/register', accountLimiter, validate({ body: z.object({ name: text(
   await respondSignedIn(res, req, user, 201);
 });
 
-router.post('/login', signInLimiter, validate({ body: z.object({ email, password: z.string({ error: 'Enter your password.' }).min(1, 'Enter your password.').max(200) }) }), async (req, res) => {
+router.post('/login', signInLimiter, validate({ body: z.object({ email, password: z.string({ error: 'Enter your password.' }).min(1, 'Enter your password.').max(200), code: secondCode.optional() }) }), async (req, res) => {
   const user = await User.findOne({ email: req.valid.body.email }).select('+password');
   const matches = await bcrypt.compare(req.valid.body.password, user ? user.password : DUMMY_HASH);
   if (!user || !matches) throw new AppError(401, 'That email and password do not match.');
@@ -131,7 +135,32 @@ router.post('/login', signInLimiter, validate({ body: z.object({ email, password
     user.role = 'admin';
     await user.save();
   }
-  await respondSignedIn(res, req, user);
+  if (user.twoStepAt) {
+    if (!req.valid.body.code) return res.json({ needsCode: true });
+    await twoStep.useCode(user._id, req.valid.body.code);
+  }
+  return respondSignedIn(res, req, user);
+});
+
+/** Connects an authenticator app, or a new phone. Moving to a new phone needs a code from the old one, or a backup code. */
+router.post('/two-step/start', protect, admin, signInLimiter, validate({ body: z.object({ password: z.string().min(1, 'Enter your password.').max(200), code: secondCode.optional() }) }), async (req, res) => {
+  const user = await User.findById(req.user._id).select('+password');
+  if (!(await user.comparePassword(req.valid.body.password))) throw new AppError(400, 'That password is not right.');
+  if (user.twoStepAt) {
+    if (!req.valid.body.code) throw new AppError(400, 'Enter a code from your app, or a backup code.');
+    await twoStep.useCode(user._id, req.valid.body.code).catch((error) => { throw error.status === 401 ? new AppError(400, error.message) : error; });
+  }
+  res.json(await twoStep.begin(user));
+});
+
+router.post('/two-step/confirm', protect, admin, signInLimiter, validate({ body: z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6 digits in your app.') }) }), async (req, res) => {
+  const backup = await twoStep.confirm(req.user, req.valid.body.code);
+  await tokens.endAllSessions(req.user._id); // Whoever signed in without a code is signed out.
+  await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action: 'account.two-step', target: String(req.user._id) });
+  const user = await User.findById(req.user._id);
+  const accessToken = tokens.signAccessToken(user);
+  tokens.setRefreshCookie(res, await tokens.startSession(user, req));
+  res.json({ user: user.toPublic(), accessToken, backup });
 });
 
 router.post('/refresh', sameSiteOnly, async (req, res) => {

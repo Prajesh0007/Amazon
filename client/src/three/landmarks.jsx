@@ -221,32 +221,32 @@ const RANK = [
 /** `tall` is where the name floats, `reach` how much ground a press counts for, and `signs` the letters on the front. */
 export const LANDMARKS = {
   Shopping: { make: mall, tall: 6.3, reach: [16.4, 7.6], signs: [
-    { id: 'l-mall', w: 4.6, h: 0.42, at: [0, 1.92, 5.6], parts: [{ text: 'RANG BAZAAR', size: 0.92, ink: '#fff6e0', ...SERIF }] },
+    { id: 'l-mall', w: 4.6, h: 0.42, at: [0, 1.92, 5.6], parts: [{ text: 'CARTWAVE', size: 0.92, ink: '#fff6e0', ...SERIF }] },
     poster('l-mall-left', -5, '#0f2b3a', 'New season', 'up to 40% off'),
     poster('l-mall-right', 5, '#6d2435', 'Cinema', 'twelve screens'),
     ...SHOPS.map((text, i) => ({ id: `l-shop-${i}`, w: 0.9, h: 0.15, at: [[-6.2, -5.1, -4, -3][i % 4] * (i > 3 ? -1 : 1), 1.05, 3.55], parts: [{ text, size: 0.86, font: i % 2 ? 'plain' : 'serif', spacing: 0.08 }] })),
   ] },
   Stay: { make: hotel, tall: 17.8, reach: [7, 4], signs: [
-    { id: 'l-hotel', w: 3.4, h: 0.26, at: [0, 1.46, 1.965], parts: [{ text: 'ATITHI MAHAL', size: 0.86, ink: '#6d5222', ...SERIF }] },
+    { id: 'l-hotel', w: 3.4, h: 0.26, at: [0, 1.46, 1.965], parts: [{ text: 'STAYHAVEN', size: 0.86, ink: '#6d5222', ...SERIF }] },
   ] },
   Pharmacy: { make: pharmacy, tall: 4.7, reach: [7.8, 4.6], signs: [
-    { id: 'l-pharmacy', w: 3.7, h: 0.28, at: [-0.7, 1.36, 2.262], parts: [{ text: 'Sehat Kunj', size: 0.9, ink: '#0f7a43' }] },
+    { id: 'l-pharmacy', w: 3.7, h: 0.28, at: [-0.7, 1.36, 2.262], parts: [{ text: 'Wellnest', size: 0.9, ink: '#0f7a43' }] },
     { id: 'l-hours', w: 0.8, h: 0.34, at: [3.1, 2.5, 2.245], parts: [{ text: '24 hours', size: 0.6 }] },
   ] },
   Food: { make: restaurant, tall: 2.9, reach: [7.4, 5], signs: [
-    { id: 'l-food', w: 3.4, h: 0.4, at: [0, 1.76, 2.95], parts: [{ text: 'Swaad Gali', size: 0.9, ink: '#ffdf9a', font: 'serif' }] },
+    { id: 'l-food', w: 3.4, h: 0.4, at: [0, 1.76, 2.95], parts: [{ text: 'Plateful', size: 0.9, ink: '#ffdf9a', font: 'serif' }] },
   ] },
   Grocery: { make: supermarket, tall: 3.4, reach: [10.8, 5], signs: [
-    { id: 'l-grocery', w: 2.7, h: 0.6, at: [0, 2.27, 2.775], parts: [{ text: 'Taaza Mandi', size: 0.86, font: 'round' }] },
+    { id: 'l-grocery', w: 2.7, h: 0.6, at: [0, 2.27, 2.775], parts: [{ text: 'Freshcrate', size: 0.86, font: 'round' }] },
     { id: 'l-grocery-l', w: 2.6, h: 0.32, at: [-3.5, 1.45, 2.74], parts: [{ text: 'Fruit and vegetables', size: 0.66 }] },
     { id: 'l-grocery-r', w: 2.6, h: 0.32, at: [3.5, 1.45, 2.74], parts: [{ text: 'Open until midnight', size: 0.66 }] },
   ] },
   Ride: { make: cabStation, tall: 3.9, reach: [8, 4], extras: () => RANK.map(([kind, x, z, turn = 0]) => <Vehicle key={`${x},${z}`} kind={kind} position={[x, 0.004, z]} rotation={[0, turn, 0]} />), signs: [
     { id: 'l-cabs', w: 4.4, h: 0.24, at: [0, 0.93, -0.96], board: '#15191c', parts: [{ text: 'Airport 4 min      Marina 2 min      Old town 6 min', size: 0.62, ink: '#ffc93c' }] },
-    { id: 'l-totem', w: 0.5, h: 2.6, at: [4.5, 1.9, 1.595], board: YELLOW, parts: [{ text: 'SAWARI', y: 0.13, size: 0.06, ink: '#1c1f22' }, { text: 'ADDA', y: 0.21, size: 0.06, ink: '#1c1f22' }, { text: 'TAXI', y: 0.62, size: 0.075, ink: '#1c1f22' }] },
+    { id: 'l-totem', w: 0.5, h: 2.6, at: [4.5, 1.9, 1.595], board: YELLOW, parts: [{ text: 'RIDE', y: 0.13, size: 0.06, ink: '#1c1f22' }, { text: 'LOOP', y: 0.21, size: 0.06, ink: '#1c1f22' }, { text: 'TAXI', y: 0.62, size: 0.075, ink: '#1c1f22' }] },
   ] },
   HomeService: { make: workshop, tall: 2.9, reach: [8.8, 4.4], signs: [
-    { id: 'l-fix', w: 4.4, h: 0.32, at: [-1.3, 1.28, 2.225], parts: [{ text: 'Karigar Ghar', size: 0.9, font: 'round' }] },
+    { id: 'l-fix', w: 4.4, h: 0.32, at: [-1.3, 1.28, 2.225], parts: [{ text: 'Fixmate', size: 0.9, font: 'round' }] },
   ], extras: () => <><Van position={[-3, 0, 3.4]} rotation={[0, -Math.PI / 2, 0]} /><Van position={[-1, 0, 3.5]} rotation={[0, -Math.PI / 2, 0]} /></> },
 };
 

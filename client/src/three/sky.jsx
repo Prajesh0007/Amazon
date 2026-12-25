@@ -5,13 +5,13 @@ import { once, page } from './materials';
 
 // Late afternoon, the blue hour just after sunset, and deep night. `ember` is where the sun went down.
 const PAINT = {
-  day: { high: '#1f7fc0', mid: '#6fbbe0', low: '#cfe0e4', ember: '#f1dcc4', cloud: '#ffffff', shade: '#bccad4', glow: '#fff1cf' },
+  day: { high: '#2c6cb0', mid: '#6aa9da', low: '#c3dcea', ember: '#dfe6e4', cloud: '#ffffff', shade: '#bccad4', glow: '#fff1cf' },
   evening: { high: '#071a45', mid: '#1c4386', low: '#8b7d99', ember: '#ee9a66', cloud: '#5d6f9a', shade: '#2a3c68', glow: '#ffb27a' },
   // Never quite black at the edge: a big city lights its own haze.
   night: { high: '#02040b', mid: '#060c1c', low: '#1c2338', ember: '#2e2a38', cloud: '#141b2e', shade: '#080d1a', glow: '#22305a' },
 };
 /** Far things fade into this, and so does the sky where it meets the ground. */
-export const HAZE = { day: '#d3dce0', evening: '#8d6f82', night: '#161c2e' };
+export const HAZE = { day: '#cbd9e2', evening: '#8d6f82', night: '#161c2e' };
 const MIRROR = {
   evening: { up: ['#0b2354', '#1f4a90', '#6d7fae', '#b08e94'], ember: ['255 176 110', 0.95], ground: ['#2a2530', '#17161c'] },
   night: { up: ['#04070f', '#081020', '#141c30', '#2c2b38'], ember: ['120 96 90', 0.35], ground: ['#1a1518', '#0b0b0f'] },
@@ -41,6 +41,10 @@ export const mirrored = (time) => {
   return texture;
 };
 
+// The picture of the day's clouds, once it has arrived.
+const clouds = { value: null };
+export const setClouds = (texture) => { clouds.value = texture; };
+
 /** A sky with drifting clouds, a sun or moon, and stars. All of it is worked out on the graphics card. */
 export function Sky({ time }) {
   const dome = useRef();
@@ -50,11 +54,12 @@ export function Sky({ time }) {
       side: BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { time: { value: 0 }, night: { value: time === 'day' ? 0 : 1 }, stars: { value: time === 'night' ? 1 : 0.3 }, moonlight: { value: { day: 0, evening: 0.75, night: 1 }[time] }, haze: { value: new Color(HAZE[time]) }, ...Object.fromEntries(Object.entries(paint).map(([name, color]) => [name, { value: new Color(color) }])) },
+      uniforms: { clouds, time: { value: 0 }, night: { value: time === 'day' ? 0 : 1 }, stars: { value: time === 'night' ? 1 : 0.3 }, moonlight: { value: { day: 0, evening: 0.75, night: 1 }[time] }, haze: { value: new Color(HAZE[time]) }, ...Object.fromEntries(Object.entries(paint).map(([name, color]) => [name, { value: new Color(color) }])) },
       vertexShader: 'varying vec3 way; void main() { way = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
         varying vec3 way;
         uniform float time, night, stars, moonlight;
+        uniform sampler2D clouds;
         // Where the dark seas lie on a full moon that has just risen, as wide as they are and as dark: x, y, size, darkness.
         const vec4 SEAS[14] = vec4[14](vec4(-0.3, 0.82, 0.115, 1.0), vec4(0.1, 0.74, 0.19, 0.9), vec4(-0.17, 0.5, 0.25, 1.0), vec4(-0.5, 0.33, 0.18, 0.95), vec4(0.2, 0.5, 0.11, 0.9), vec4(-0.36, 0.06, 0.17, 0.8), vec4(-0.68, 0.02, 0.12, 0.8), vec4(-0.6, -0.24, 0.26, 1.0), vec4(-0.38, -0.5, 0.25, 0.95), vec4(-0.04, -0.4, 0.24, 1.0), vec4(0.2, -0.28, 0.18, 0.95), vec4(0.3, -0.57, 0.12, 0.95), vec4(-0.1, -0.74, 0.17, 0.75), vec4(0.0, -0.94, 0.05, 0.8));
         const vec3 moon = vec3(0.1086, 0.1392, -0.9843);
@@ -86,6 +91,21 @@ export function Sky({ time }) {
           color = mix(color, high, smoothstep(mix(0.1, 0.06, night), mix(0.6, 0.55, night), up));
           float toSun = max(dot(w, normalize(vec3(-0.75, mix(0.3, 0.0, night), -0.66))), 0.0);
           color += glow * pow(toSun, 14.0) * 0.14;
+          if (night < 0.5) {
+            // The clouds sail round with the wind, and their edges slowly boil and change as they go.
+            vec2 bend = vec2(noise(w.xz * 9.0 / (up + 0.3) + time * 0.05), noise(w.zx * 9.0 / (up + 0.3) - time * 0.045)) - 0.5;
+            bend += 0.45 * (vec2(noise(w.xz * 26.0 / (up + 0.3) - time * 0.09), noise(w.zx * 26.0 / (up + 0.3) + time * 0.08)) - 0.5);
+            vec2 spot = vec2(atan(w.z, w.x) / 6.2831853 + 0.5 + time * 0.0008, asin(up) / 1.5707963) + bend * vec2(0.0016, 0.0064);
+            vec4 puff = texture2D(clouds, spot);
+            color = mix(color, puff.rgb * 1.55, puff.a);
+            // The sun itself, too bright to look at, veiled where a cloud is in front.
+            float disc = max(dot(w, normalize(vec3(-0.75, 0.62, -0.66))), 0.0);
+            color += vec3(1.0, 0.95, 0.85) * (smoothstep(0.99955, 0.9998, disc) * 6.0 + pow(disc, 900.0) * 0.9 + pow(disc, 60.0) * 0.16) * (1.0 - puff.a * 0.85);
+            gl_FragColor = vec4(mix(haze, color, smoothstep(-0.01, 0.075, w.y)), 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
           vec2 at = w.xz / (up + 0.16) * 1.15 + time * vec2(0.006, 0.002);
           float thick = smoothstep(0.52, 0.86, puffs(at)) * mix(1.0, 0.45, night);
           float under = smoothstep(0.4, 0.9, puffs(at + vec2(0.09, 0.12)));

@@ -3,6 +3,7 @@ import { ToastBar, Toaster } from 'react-hot-toast';
 import { tr } from './i18n';
 import Layout from './components/Layout';
 import PageProblem from './components/PageProblem';
+import TwoStep from './components/TwoStep';
 import { Button, Empty, Loading } from './components/ui';
 import { siteAt } from './lib/sites';
 import { turnBetween } from './lib/turn';
@@ -23,6 +24,7 @@ function Guard({ role, children }) {
   if (!ready) return <Loading label={role === 'admin' ? undefined : 'Checking your sign-in'} />;
   // Everyone else sees what any mistyped address shows. Admins sign in on the ordinary page, which brings them here.
   if (role === 'admin' && user?.role !== 'admin') return <NotFound />;
+  if (role === 'admin' && !user.twoStep) return <div className="wrap py-10"><div className="block-card p-6 sm:p-8"><TwoStep /></div></div>;
   const site = siteAt(location.pathname);
   if (!user) return <Navigate to={`${site?.home || ''}/login`} replace state={{ from: location.pathname + location.search }} />;
   if (role && ![role].flat().includes(user.role)) {

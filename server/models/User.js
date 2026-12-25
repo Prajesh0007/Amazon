@@ -12,6 +12,9 @@ const userSchema = new mongoose.Schema({
   status: { type: String, enum: ['active', 'suspended'], default: 'active' },
   // Raising this number signs the person out everywhere.
   tokenVersion: { type: Number, default: 0 },
+  // Set once an authenticator app is connected. Admins can do nothing before that.
+  twoStepAt: { type: Date },
+  twoStep: { type: new mongoose.Schema({ secret: String, step: Number, backup: [String], tries: Number, until: Date, pending: String, pendingUntil: Date }, { _id: false }), select: false },
   phone: { type: String, trim: true, maxlength: 20 },
   // Few, and always read with the person, so they stay here. One of them is the usual address.
   addresses: [{ label: String, address: String, city: String, postalCode: String, country: { type: String, default: 'India' }, at: { lat: Number, lng: Number }, isDefault: { type: Boolean, default: false } }],
@@ -43,6 +46,7 @@ userSchema.methods.toPublic = function toPublic() {
     email: this.email,
     emailVerified: this.emailVerified,
     role: this.role,
+    twoStep: Boolean(this.twoStepAt),
     phone: this.phone || '',
     address: this.usualAddress || null,
     addresses: this.addresses.filter((entry) => !entry.isDefault),

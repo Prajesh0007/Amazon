@@ -98,7 +98,7 @@ function Weather({ sky: time, size, detail, close }) {
       // Over the city a photographed sky does this, as soon as it has arrived.
       let gone = false;
       setNight(night);
-      skyFor(time).then((sky) => {
+      skyFor(time).then(([sky]) => {
         if (gone) return;
         sky.mapping = EquirectangularReflectionMapping;
         scene.environment = sky;
@@ -119,7 +119,7 @@ function Weather({ sky: time, size, detail, close }) {
   return (
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
-      {!close && <hemisphereLight args={{ day: ['#cfe3f5', '#c9b391', 0.75], evening: ['#4a6aa8', '#94603c', 1.35], night: ['#34496f', '#7a563a', 1.5] }[time]} />}
+      {!close && <hemisphereLight args={{ day: ['#cfe3f5', '#a9aaa4', 0.75], evening: ['#4a6aa8', '#94603c', 1.35], night: ['#34496f', '#7a563a', 1.5] }[time]} />}
       <Sun night={night} size={size} detail={detail} follow={!close} />
     </>
   );

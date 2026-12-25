@@ -2,10 +2,11 @@ import { oval, rounded, slab, wall, wings } from './shapes';
 import { strip } from './grand';
 import { onRoad } from './highway';
 import { once, seeded } from './materials';
+import { inLake, lotAt } from './streets';
 
 /*
  * The city behind the marina. One needle rises over everything, a few dozen towers of different shapes
- * stand round it, hundreds of plain ones fade into the haze, and low sand-coloured houses lie between.
+ * stand round it, hundreds of plain ones fade into the haze, and low houses line the streets between.
  */
 // Floors are drawn smaller than life, which is what makes the towers look as tall as they should.
 const TILES = { 'tower-blue': [3.3, 4.6], 'tower-band': [3.4, 3.9], 'tower-warm': [9.5, 10.5], 'tower-pale': [9.5, 10.5] };
@@ -87,22 +88,22 @@ const plain = (w, d, tall, skin, tint) => (b) => {
 };
 const FAR = { a: plain(2.6, 2.4, 9, 'tower-blue', '#ffffff'), c: plain(2.2, 2.2, 13, 'tower-pale', '#ffffff'), d: plain(3.4, 2, 7, 'tower-band', '#ffffff'), e: plain(2, 2, 17, 'tower-blue', '#dfe9ee'), f: plain(3, 2.6, 6, 'tower-warm', '#fff4e4') };
 
-/** Old-town blocks: sand-coloured flats stepping up and down round their courtyards, with wind towers over the roofs. */
+/** Old-town blocks: pale flats stepping up and down round their courtyards, with wind towers over the roofs. */
 const block = (parts) => (b) => parts.forEach(([x, z, w, d, h, tint], i) => {
   const at = [x, 0, z];
-  wall(b, 'tower-pale', rounded(w, d, 0.05, 2), { from: 0, to: h, tile: [6.4, 7], color: tint, at, lid: ['plaster', '#d9c3a0'] });
-  slab(b, 'plaster', rounded(w + 0.07, d + 0.07, 0.05, 2), h, 0.07, '#e2cda9', { at });
-  b.box('plaster', [w * 0.34, 0.3, d * 0.34], [x + w * 0.2, h + 0.15, z - d * 0.15], '#d3bb95');
+  wall(b, 'tower-pale', rounded(w, d, 0.05, 2), { from: 0, to: h, tile: [6.4, 7], color: tint, at, lid: ['plaster', '#a9a9a5'] });
+  slab(b, 'plaster', rounded(w + 0.07, d + 0.07, 0.05, 2), h, 0.07, '#d3d2cc', { at });
+  b.box('plaster', [w * 0.34, 0.3, d * 0.34], [x + w * 0.2, h + 0.15, z - d * 0.15], '#bcbbb6');
   if (i % 2 === 0) {
-    b.box('plaster', [0.26, 0.62, 0.26], [x - w * 0.3, h + 0.31, z + d * 0.25], '#dcc6a1');
+    b.box('plaster', [0.26, 0.62, 0.26], [x - w * 0.3, h + 0.31, z + d * 0.25], '#cbc9c3');
     b.box('window', [0.17, 0.24, 0.27], [x - w * 0.3, h + 0.42, z + d * 0.25], '#3a332b');
   } else [0, 0.24].forEach((dx) => b.box('satin', [0.17, 0.12, 0.13], [x - w * 0.2 + dx, h + 0.13, z + d * 0.2], '#d4d5d1'));
 });
-const [SAND, CREAM, CLAY] = ['#f0d3a6', '#f7e4c4', '#e4bd8c'];
+const [STONE, WHITE, CLAY] = ['#dcd9d2', '#f4f3ef', '#c2a995'];
 const HOUSES = {
-  h1: block([[0, 0, 1.9, 1.3, 1.9, SAND], [1.25, 0.9, 1.1, 1.5, 1.35, CREAM], [-1.2, 0.9, 1, 1.6, 2.4, CLAY], [0.1, 1.9, 1.7, 0.9, 1.1, CREAM]]),
-  h2: block([[0, 0, 2.6, 1.1, 1.5, CREAM], [-0.8, 1.2, 1, 1.4, 2.2, SAND], [0.9, 1.3, 1.1, 1.2, 1.8, CLAY]]),
-  h3: block([[0, 0, 1.4, 1.4, 2.9, SAND], [1.2, 0.2, 1.1, 1.7, 1.7, CLAY], [-1.1, -0.1, 1, 1.5, 2.1, CREAM], [0.2, 1.4, 2, 1, 1.3, SAND]]),
+  h1: block([[0, 0, 1.9, 1.3, 1.9, STONE], [1.25, 0.9, 1.1, 1.5, 1.35, WHITE], [-1.2, 0.9, 1, 1.6, 2.4, CLAY], [0.1, 1.9, 1.7, 0.9, 1.1, WHITE]]),
+  h2: block([[0, 0, 2.6, 1.1, 1.5, WHITE], [-0.8, 1.2, 1, 1.4, 2.2, STONE], [0.9, 1.3, 1.1, 1.2, 1.8, CLAY]]),
+  h3: block([[0, 0, 1.4, 1.4, 2.9, STONE], [1.2, 0.2, 1.1, 1.7, 1.7, CLAY], [-1.1, -0.1, 1, 1.5, 2.1, WHITE], [0.2, 1.4, 2, 1, 1.3, STONE]]),
 };
 
 export const TOWERS = { ...KINDS, needle };
@@ -123,18 +124,26 @@ export const filled = () => once('filled', () => {
   const out = Object.fromEntries(Object.keys(FILLERS).map((kind) => [kind, []]));
   const clear = (x, z, room) => !onRoad(x, z, room) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4 * k) + room);
   const [far, low] = [Object.keys(FAR), Object.keys(HOUSES)];
+  const taken = new Set();
+  /** One building to a lot, and none in a park. */
+  const build = (kinds, x, z, size) => {
+    const lot = lotAt(x, z);
+    if (lot.park || taken.has(lot.key) || inLake(lot.x, lot.z, 2.4) || !clear(lot.x, lot.z, 1.5)) return;
+    taken.add(lot.key);
+    out[kinds[Math.floor(random() * kinds.length)]].push([lot.x, lot.z, lot.back ? Math.PI : 0, size]);
+  };
   for (let i = 0; i < 520; i += 1) {
     const x = (random() - 0.5) * 330;
     const z = -72 - random() * 100;
     const quarter = Math.sin(x * 0.045 + 1) + Math.sin(z * 0.06);
-    if (random() * 2 - 0.9 < quarter && clear(x, z, 1)) out[far[Math.floor(random() * far.length)]].push([x, z, Math.floor(random() * 4) * 0.4, 0.62 + random() ** 2 * 0.95]);
+    if (random() * 2 - 0.9 < quarter) build(far, x, z, 0.62 + random() ** 2 * 0.95);
   }
-  for (let i = 0; i < 960; i += 1) {
+  for (let i = 0; i < 2300; i += 1) {
     // The old town behind the motorway, then the suburbs along the coast on both sides.
-    const coast = i >= 560;
+    const coast = i >= 1400;
     const x = coast ? (random() < 0.5 ? -1 : 1) * (60 + random() * 90) : (random() - 0.5) * 190;
     const z = coast ? 2 - random() * 66 : -34 - random() * 74;
-    if (clear(x, z, 1.5)) out[low[Math.floor(random() * low.length)]].push([x, z, Math.floor(random() * 4) * (Math.PI / 2) + 0.12, 0.8 + random() * 0.5]);
+    build(low, x, z, 0.78 + random() * 0.24);
   }
   return out;
 });

@@ -98,7 +98,7 @@ function gantry(b, post, half) {
     [-1, 1].forEach((side) => b.box('satin', [0.05, 0.86, half * 0.82], [side * -0.09, 1.72, side * half * 0.5], '#0d4f9c', { r: 0.015 }));
   });
 }
-const BOARDS = [['Marina', 'Old Town'], ['City Centre', 'Beach Road'], ['Rang Bazaar', 'Airport'], ['Marina', 'Lake Park']];
+const BOARDS = [['Marina', 'Old Town'], ['City Centre', 'Beach Road'], ['Cartwave', 'Airport'], ['Marina', 'Lake Park']];
 /** The letters on the gantries, as signs for <Sign>: each faces the cars that drive towards it. */
 export const roadSigns = () => once('road-signs', () => [0.36, 0.44, 0.55, 0.63].flatMap((t, n) => {
   const { posts, count } = postsOf('main');
