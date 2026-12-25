@@ -43,6 +43,6 @@ export function Sky({ night }) {
         }`,
     });
   }, [night]);
-  useFrame((_, dt) => { dome.current.material.uniforms.time.value += Math.min(dt, 0.1); });
+  useFrame(({ camera }, dt) => { dome.current.position.copy(camera.position); dome.current.material.uniforms.time.value += Math.min(dt, 0.1); });
   return <mesh ref={dome} geometry={once('sky-dome', () => new SphereGeometry(100, 40, 24))} material={material} renderOrder={-10} />;
 }

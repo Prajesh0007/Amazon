@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy } from 'react';
+import { Component, Suspense, lazy, useEffect } from 'react';
 import useAppStore from '../store/useAppStore';
 
 // three.js is only downloaded by pages that show a model, after the text is already readable.
@@ -27,6 +27,9 @@ const canDraw = () => {
 /** If the model cannot load or draw, the page simply goes on without it. */
 class Quietly extends Component {
   state = { failed: false };
+  componentDidCatch() {
+    this.props.fallen?.();
+  }
   static getDerivedStateFromError() {
     return { failed: true };
   }
@@ -39,11 +42,13 @@ class Quietly extends Component {
  * A 3D model. It is decoration for assistive technology: everything it does is also
  * available as ordinary links and text next to it.
  */
-export default function Scene({ scene = 'hub', id, className = '', fallback = null }) {
+export default function Scene({ scene = 'hub', id, className = '', fallback = null, fallen }) {
   const night = useAppStore((state) => state.theme === 'dark');
-  if (!canDraw()) return fallback;
+  const drawn = canDraw();
+  useEffect(() => { if (!drawn) fallen?.(); }); // Lets the page take away what it shows while waiting.
+  if (!drawn) return fallback;
   return (
-    <Quietly fallback={fallback}>
+    <Quietly fallback={fallback} fallen={fallen}>
       <div className={className} aria-hidden="true">
         <Suspense fallback={null}>
           <Stage scene={scene} id={id} night={night} />

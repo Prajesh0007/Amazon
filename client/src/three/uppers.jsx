@@ -1,6 +1,4 @@
-import { BufferAttribute, RingGeometry } from 'three';
 import { chiller, planter } from './outlets';
-import { once } from './materials';
 
 /*
  * The storeys above each shop, seen only in the town. They stand on the shop's own roof and hide it,
@@ -102,10 +100,3 @@ const UPPERS = {
   Ride: (b) => b.group([0, 0, -1.55], 0, () => storeys(b, { w: 2.5, d: 1.2, z: 0, y: 0.05, floors: 6, storey: 0.66, wall: 'stone', color: '#cfd6d8', trim: '#eef1f1', frame: '#dfe5e7', bays: 5, kind: 'glass' })),
 };
 export const upperOf = (id) => UPPERS[id];
-
-/** A bent strip of ground, `from` and `to` in radians either side of straight ahead. */
-export const bend = (inner, outer, from, to) => once(`bend:${inner},${outer},${from},${to}`, () => {
-  const shape = new RingGeometry(inner, outer, 96, 1, Math.PI / 2 - to, to - from).rotateX(-Math.PI / 2);
-  shape.setAttribute('uv', new BufferAttribute(new Float32Array(shape.attributes.position.count * 2), 2));
-  return shape;
-});

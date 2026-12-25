@@ -37,7 +37,7 @@ function crown(b, [cx, cy, cz], [rx, ry, rz], count, size) {
   });
 }
 
-function tree(b) {
+export function tree(b) {
   b.tube('bark', [[0, 0, 0], [0.012, 0.2, 0.005], [-0.006, 0.42, 0]], 0.024, '#6f5d49', { n: 10, sides: 9 });
   [[0.13, 0.62, 0.05], [-0.13, 0.6, 0.06], [0.02, 0.66, -0.13]].forEach((tip) => b.tube('bark', [[0, 0.36, 0], [tip[0] * 0.5, 0.48, tip[2] * 0.5], tip], 0.012, '#6f5d49', { n: 6, sides: 6 }));
   crown(b, [0, 0.7, 0], [0.3, 0.24, 0.29], 210, 0.17);
@@ -50,7 +50,7 @@ function tree(b) {
 }
 export const Tree = ({ at, k = 1, turn = 0 }) => <Model id="tree" make={tree} position={at} scale={k} rotation={[0, turn, 0]} />;
 
-function lampPost(b) {
+export function lampPost(b) {
   b.cyl('frame', 0.028, 0.05, [0, 0.025, 0], '#2d3236', { top: 0.02, n: 14 });
   b.cyl('frame', 0.013, 1.02, [0, 0.52, 0], '#2d3236', { top: 0.009, n: 12 });
   b.tube('frame', [[0, 1.0, 0], [0, 1.06, 0.03], [0, 1.075, 0.12], [0, 1.07, 0.2]], 0.008, '#2d3236', { n: 16 });

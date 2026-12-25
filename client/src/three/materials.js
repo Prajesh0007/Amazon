@@ -2,6 +2,7 @@ import {
   BackSide, BoxGeometry, CanvasTexture, Color, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PMREMGenerator, RepeatWrapping, RGBAFormat, Scene, SphereGeometry, SRGBColorSpace,
 } from 'three';
+import { FACADES, facadeMaterial } from './facades';
 
 /**
  * Every surface in the 3D scenes. The textures are drawn in code the first time they are
@@ -19,14 +20,14 @@ export const seeded = (seed) => () => {
   return (seed - 1) / 2147483646;
 };
 
-const page = (width, height, draw) => {
+export const page = (width, height, draw) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   draw(canvas.getContext('2d'), width, height);
   return canvas;
 };
-const asTexture = (canvas, { color = true, repeat = true } = {}) => {
+export const asTexture = (canvas, { color = true, repeat = true } = {}) => {
   const texture = new CanvasTexture(canvas);
   if (color) texture.colorSpace = SRGBColorSpace;
   if (repeat) texture.wrapS = texture.wrapT = RepeatWrapping;
@@ -425,7 +426,7 @@ export const TILE = {
 export const KEEPS_UV = new Set(['leaves', 'palm']);
 export const NO_SHADOW = new Set(['glass', 'water', 'inside', 'lamp']);
 
-export const materialFor = (name) => once(`material:${name}`, MAKERS[name]);
+export const materialFor = (name) => (name.startsWith('front-') ? facadeMaterial(name) : once(`material:${name}`, MAKERS[name]));
 
 const FONTS = { plain: '"Mukta", Arial, sans-serif', round: '"Baloo 2 Variable", "Mukta", sans-serif', serif: '"Marcellus", Georgia, serif' };
 
@@ -471,6 +472,7 @@ export function setNight(night) {
   level('lamp', 0.75, 3.4);
   level('window', 0, 1.5);
   level('flats', 0, 0.85);
+  FACADES.forEach((name) => level(name, 0, 1.15));
   SIGNS.forEach((material) => {
     material.emissiveIntensity = night ? (material.userData.glow ? 0.95 : 0.12) : 0.1;
   });

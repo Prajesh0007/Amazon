@@ -41,7 +41,7 @@ const SHADE = {
           blocked += max(0.0, dot(normal, to / max(far, 1e-4)) - 0.08) * smoothstep(REACH * 1.6, REACH * 0.2, far);
         }
         light = clamp(1.0 - blocked / 14.0 * 2.1, 0.25, 1.0);
-        light = mix(light, 1.0, smoothstep(24.0, 40.0, -here.z));
+        light = mix(light, 1.0, smoothstep(45.0, 80.0, -here.z));
       }
       gl_FragColor = vec4(color.rgb, light);
     }`,
@@ -60,6 +60,23 @@ const LAY = {
       gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb * (light / 16.0), 1.0);
     }`,
 };
+
+/** Gets every material ready on the graphics card side by side, so the page never freezes. Nothing is drawn until then. */
+export function Prepare({ onReady }) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    let gone = false;
+    const before = gl.getRenderTarget();
+    gl.setRenderTarget(scene.userData.picture || null);
+    const work = gl.compileAsync(scene, camera);
+    gl.setRenderTarget(before);
+    const done = () => { if (!gone) onReady(); };
+    work.then(done, done);
+    return () => { gone = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
 
 /** Soft shade where surfaces meet, and a glow round lamps at night. `onSlow` is called once if the graphics card cannot keep up. */
 export default function Effects({ night, onSlow }) {
@@ -86,8 +103,10 @@ export default function Effects({ night, onSlow }) {
     if (night) chain.addPass(new UnrealBloomPass(area.clone(), 0.3, 0.45, 1.15));
     chain.addPass(new OutputPass());
     composer.current = chain;
+    scene.userData.picture = chain.readBuffer; // Prepare below needs to know what is drawn into.
     return () => {
       composer.current = null;
+      delete scene.userData.picture;
       chain.passes.forEach((pass) => pass.dispose?.());
       chain.dispose();
     };

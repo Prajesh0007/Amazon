@@ -703,6 +703,9 @@ const PEOPLE = {
   Houseboat: [[1, 1.0, 0.134, 0.02, Math.PI / 2]],
 };
 
+/** The people of one outlet: staff, guests and customers. */
+export const Crowd = ({ id }) => PEOPLE[id].map(([look, x, y, z, turn, sit]) => <Person key={`${x},${z}`} look={look} sit={sit} position={[x, sit ? y - 0.11 : y, z]} rotation={[0, turn, 0]} />);
+
 export const Outlet = ({ id, people }) => {
   const { make, signs = [], extras } = OUTLETS[id];
   return (
@@ -710,7 +713,7 @@ export const Outlet = ({ id, people }) => {
       <Model id={id} make={make} />
       {signs.map((sign) => <Sign key={sign.id} {...sign} />)}
       {extras?.()}
-      {people && PEOPLE[id].map(([look, x, y, z, turn, sit]) => <Person key={`${x},${z}`} look={look} sit={sit} position={[x, sit ? y - 0.11 : y, z]} rotation={[0, turn, 0]} />)}
+      {people && <Crowd id={id} />}
     </>
   );
 };

@@ -3,7 +3,8 @@ import { useGo } from '../components/Link';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { MathUtils, Vector3 } from 'three';
-import Effects from './Effects';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import Effects, { Prepare } from './Effects';
 import { Night } from './Model';
 import { makeSky, setNight } from './materials';
 import { Outlet } from './outlets';
@@ -11,7 +12,7 @@ import { Walker } from './people';
 import { FrontDoor, Parcel } from './props';
 import { Route } from './route';
 import { Forecourt, LightPool, MovingRoad } from './street';
-import { Town, angleOf, spotAt } from './Town';
+import { LIMITS, Town, doorOf, heightAt } from './Town';
 import { Vehicle, sizeOf } from './vehicles';
 
 /**
@@ -41,62 +42,141 @@ function Rig({ from, look, span, sway, drift = 0, orbit = 0 }) {
   return null;
 }
 
-const EYE = [0, 2.35, 15.6];
-/** Across the garden at eye level. Dragging looks along the street, and picking a building goes up to its door. */
-function StreetRig({ still, going }) {
-  const gl = useThree((state) => state.gl);
-  const view = useRef({ turn: 0, to: 0, near: 0, intro: still ? 1 : 0 });
+const START = { target: [0, 0, 0.5], eye: [1.5, 15.5, 27] };
+const PHONE = { target: [0, 0, 1], eye: [1, 25, 38] };
+const KEYS = { ArrowUp: 'north', w: 'north', ArrowDown: 'south', s: 'south', ArrowLeft: 'west', a: 'west', ArrowRight: 'east', d: 'east', q: 'left', e: 'right', '+': 'in', '=': 'in', '-': 'out' };
+
+/**
+ * Takes the visitor anywhere in the city. Dragging moves over the ground, the right button or two fingers turn,
+ * the wheel or a pinch goes nearer. Keys and the buttons on the page do the same.
+ */
+function CityRig({ going, small }) {
+  const { gl, camera, set } = useThree();
+  const controls = useRef(null);
+  const moves = useRef(new Set());
+  const state = useRef({ intro: 0, near: 0, from: null });
   useEffect(() => {
-    let last = null;
-    const down = (event) => { last = event.clientX; };
-    const move = (event) => {
-      if (last === null) return;
-      const { camera } = view.current;
-      const wide = Math.atan(Math.tan(MathUtils.degToRad(camera.fov / 2)) * camera.aspect) * 2;
-      const limit = Math.max(0.05, 0.62 - wide / 2);
-      view.current.to = MathUtils.clamp(view.current.to - ((event.clientX - last) / window.innerWidth) * wide, -limit, limit);
-      last = event.clientX;
+    const { target, eye } = small ? PHONE : START;
+    camera.position.set(...eye);
+    const map = new MapControls(camera, gl.domElement);
+    map.target.set(...target);
+    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 62, minPolarAngle: 0.12, maxPolarAngle: 1.5, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
+    controls.current = map;
+    set({ controls: map });
+    const stopIntro = () => { state.current.intro = 1; };
+    map.addEventListener('start', stopIntro);
+    const press = (on) => (event) => {
+      if (event.target.closest?.('input, textarea, select, dialog') || event.metaKey || event.ctrlKey) return;
+      const move = KEYS[event.key];
+      if (move) { moves.current[on ? 'add' : 'delete'](move); stopIntro(); if (on && event.key.startsWith('Arrow')) event.preventDefault(); }
     };
-    const up = () => { last = null; };
-    const box = gl.domElement;
-    box.addEventListener('pointerdown', down);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    const [down, up] = [press(true), press(false)];
+    const told = ({ detail: { move, on } }) => {
+      stopIntro();
+      if (move !== 'home') moves.current[on ? 'add' : 'delete'](move);
+      else if (on) { map.target.set(...target); camera.position.set(...eye); }
+    };
+    const let_go = () => moves.current.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', let_go);
+    window.addEventListener('city-move', told);
     return () => {
-      box.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', let_go);
+      window.removeEventListener('city-move', told);
+      set({ controls: null });
+      map.dispose();
     };
-  }, [gl]);
-  useFrame(({ camera, pointer, clock }, step) => {
+  }, [camera, gl, set, small]);
+  useFrame((_, step) => {
     const dt = Math.min(step, 0.05);
-    const now = view.current;
-    now.camera = camera;
-    // Wide screens hold the whole street. Narrow ones show part of it, and the rest is a drag away.
-    const fov = MathUtils.clamp(MathUtils.radToDeg(Math.atan(0.64 / camera.aspect)) * 2, 30, 40);
-    if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
-    const lean = still ? 0 : pointer.x * 0.03 + Math.sin(clock.elapsedTime * 0.2) * 0.012;
-    now.turn += (now.to + lean - now.turn) * (1 - Math.exp(-5 * dt));
-    now.intro += (1 - now.intro) * (1 - Math.exp(-1.9 * dt));
-    if (going) now.near = Math.min(1, now.near + dt / 0.75);
-    const eased = now.near * now.near * (3 - 2 * now.near);
-    const [away, high] = [(1 - now.intro) * 5, (1 - now.intro) * 6];
-    camera.position.set(EYE[0] + Math.sin(-now.turn) * 1.2, EYE[1] + high, EYE[2] + away);
-    const look = new Vector3(Math.sin(now.turn) * 17, 2.75 - high * 0.25, EYE[2] - Math.cos(now.turn) * 17);
+    const map = controls.current;
+    const now = state.current;
+    if (!map) return;
     if (going) {
-      const [x, , z] = spotAt(angleOf(going), 7.6);
-      const [fx, , fz] = spotAt(angleOf(going), 12);
-      camera.position.lerp(new Vector3(x, 0.85, z), eased);
-      look.lerp(new Vector3(fx, 0.75, fz), eased);
+      // Down to the door of the building that was chosen.
+      now.from ??= { eye: camera.position.clone(), target: map.target.clone() };
+      map.enabled = false;
+      now.near = Math.min(1, now.near + dt / 0.95);
+      const eased = now.near * now.near * (3 - 2 * now.near);
+      const [x, z] = doorOf(going);
+      camera.position.lerpVectors(now.from.eye, new Vector3(x, 0.95, z + 4.4), eased);
+      map.target.lerpVectors(now.from.target, new Vector3(x, 0.8, z), eased);
+      camera.lookAt(map.target);
+      return;
     }
-    camera.lookAt(look);
+    const eye = camera.position;
+    const away = eye.distanceTo(map.target);
+    if (now.intro < 1) {
+      now.intro = Math.min(1, now.intro + dt / 6);
+      eye.sub(map.target).applyAxisAngle(camera.up, dt * 0.05 * (1 - now.intro)).add(map.target); // A slow first turn, until someone takes over.
+    }
+    const pressed = (name) => (moves.current.has(name) ? 1 : 0);
+    const [along, across, turn, zoom] = [pressed('north') - pressed('south'), pressed('east') - pressed('west'), pressed('right') - pressed('left'), pressed('out') - pressed('in')];
+    if (along || across) {
+      const ahead = new Vector3().subVectors(map.target, eye).setY(0).normalize();
+      const step3 = ahead.clone().multiplyScalar(along).add(ahead.cross(camera.up).multiplyScalar(across)).multiplyScalar(dt * Math.max(3, away * 0.75));
+      map.target.add(step3);
+      eye.add(step3);
+    }
+    if (turn) eye.sub(map.target).applyAxisAngle(camera.up, -turn * dt * 1.2).add(map.target);
+    if (zoom) eye.sub(map.target).multiplyScalar(MathUtils.clamp((away * (1 + zoom * dt * 1.3)), map.minDistance, map.maxDistance) / away).add(map.target);
+    // Inside the city, and never through a wall or a roof.
+    const kept = map.target.clone();
+    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 3), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
+    eye.add(kept.clone().sub(map.target));
+    map.target.copy(kept);
+    map.update();
+    const floor = heightAt(eye.x, eye.z);
+    if (eye.y < floor) { eye.y += (floor - eye.y) * (1 - Math.exp(-14 * dt)); camera.lookAt(map.target); }
   });
   return null;
+}
+
+/** The sun or the moon. Over the city its shadows follow the visitor, so they stay sharp everywhere. */
+function Sun({ night, size, detail, follow }) {
+  const light = useRef();
+  const frames = useRef(0);
+  const { controls, scene } = useThree();
+  const drawn = useRef('');
+  const [dx, dy, dz] = follow ? [-15, 17, 13] : [-7, 12, 9.5];
+  useEffect(() => {
+    const { target } = light.current;
+    scene.add(target);
+    return () => { scene.remove(target); };
+  }, [scene]);
+  useFrame(({ gl }) => {
+    if (!follow || !controls) return;
+    // Nothing that throws a shadow moves, so they are only drawn again after travelling a few steps.
+    const [x, z] = [Math.round(controls.target.x / 5) * 5, Math.round(controls.target.z / 5) * 5];
+    if (drawn.current === `${x},${z},${scene.children.length}` && frames.current > 90) return;
+    frames.current += 1;
+    drawn.current = `${x},${z},${scene.children.length}`;
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = frames.current % 30 === 1 || frames.current > 90;
+    light.current.position.set(x + dx, dy, z + dz);
+    light.current.target.position.set(x, 0, z);
+  });
+  return (
+    <directionalLight
+      ref={light}
+      position={[dx, dy, dz]}
+      intensity={night ? (follow ? 0.55 : 1.1) : follow ? 3.5 : 3.1}
+      color={night ? '#8fb0ea' : follow ? '#ffe6c4' : '#ffeed6'}
+      castShadow
+      shadow-mapSize={[detail, detail]}
+      shadow-bias={-0.0003}
+      shadow-normalBias={follow ? 0.03 : 0.012}
+      shadow-radius={2.5}
+      shadow-camera-left={-size}
+      shadow-camera-right={size}
+      shadow-camera-top={size}
+      shadow-camera-bottom={-size}
+      shadow-camera-far={follow ? 70 : 40}
+    />
+  );
 }
 
 /** Sky reflections, sun or moon, and the day or night state of every lamp and window. */
@@ -106,7 +186,7 @@ function Weather({ night, size, detail, close }) {
     const { gl, scene, invalidate } = get();
     const sky = makeSky(gl, night);
     scene.environment = sky.texture;
-    scene.environmentIntensity = night ? (close ? 3 : 1.5) : 0.72;
+    scene.environmentIntensity = night ? (close ? 3 : 0.95) : close ? 0.72 : 0.62;
     setNight(night);
     invalidate();
     return () => {
@@ -117,21 +197,7 @@ function Weather({ night, size, detail, close }) {
   return (
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
-      <directionalLight
-        position={close ? [-7, 12, 9.5] : [-13, 12, 11]}
-        intensity={night ? 1.1 : 3.1}
-        color={night ? '#9db8e6' : '#ffeed6'}
-        castShadow
-        shadow-mapSize={[detail, detail]}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.012}
-        shadow-radius={2.5}
-        shadow-camera-left={-size}
-        shadow-camera-right={size}
-        shadow-camera-top={size}
-        shadow-camera-bottom={-size}
-        shadow-camera-far={40}
-      />
+      <Sun night={night} size={size} detail={detail} follow={!close} />
     </>
   );
 }
@@ -160,7 +226,7 @@ function SetDown({ children, still }) {
 }
 
 const SCENES = {
-  town: { from: EYE, light: 11, fov: 34 },
+  town: { from: START.eye, light: 23, fov: 34 },
   hub: { from: [2.7, 1.75, 6.6], look: [0, 0.8, 0.1], span: [3.25, 2.5], sway: 0.26, drift: 0.08, orbit: 0.85, light: 3.4, fov: 26 },
   vehicle: { from: [2.6, 1.25, 4.4], look: [0, 0.17, 0], span: [1.35, 0.72], sway: 0.4, drift: 0.12, orbit: 1.1, light: 1.5, fov: 18 },
   parcel: { from: [2.2, 1.7, 4.4], look: [0, 0.32, 0], span: [2.1, 1.5], sway: 0.35, drift: 0.12, orbit: 0.9, light: 2.8, fov: 26 },
@@ -220,11 +286,12 @@ export default function Stage({ scene, id, night }) {
   const town = scene === 'town';
   const [plain, setPlain] = useState(small); // Without the extra shading, for phones and slower computers.
   const [going, setGoing] = useState(null);
+  const [ready, setReady] = useState(!town);
   const open = (service) => {
     if (going) return;
     if (still) { go(service.path); return; }
     setGoing(service.id);
-    setTimeout(() => go(service.path), 720);
+    setTimeout(() => go(service.path), 900);
   };
 
   return (
@@ -233,16 +300,17 @@ export default function Stage({ scene, id, night }) {
         shadows="percentage"
         dpr={[1, town ? (plain && !small ? 1 : 1.4) : small ? 1.5 : 1.75]}
         // Nothing is drawn while the scene is off screen, and only single frames for people who prefer less motion.
-        frameloop={!visible || covered ? 'never' : still ? 'demand' : 'always'}
-        camera={{ fov: setup.fov, near: 0.3, far: 160, position: setup.from }}
+        frameloop={!ready || !visible || covered ? 'never' : still && !town ? 'demand' : 'always'}
+        camera={{ fov: setup.fov, near: scene === 'town' ? 0.15 : 0.3, far: 240, position: setup.from }}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', toneMappingExposure: 0.95 }}
-        style={{ touchAction: 'pan-y' }}
+        style={{ touchAction: town ? 'none' : 'pan-y' }}
       >
-        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 20, 58]} />}
+        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 34, 118]} />}
         <Night.Provider value={night}>
           <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
           {town && !plain && !still && <Effects night={night} onSlow={() => setPlain(true)} />}
-          {town ? <StreetRig still={still} going={going} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
+          {town && <Prepare onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
+          {town ? <CityRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
           <Subject scene={scene} id={id} still={still} large={small} night={night} onOpen={town ? open : undefined} />
         </Night.Provider>
       </Canvas>
