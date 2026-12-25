@@ -2,7 +2,7 @@ import { oval, rounded, slab, wall, wings } from './shapes';
 import { strip } from './grand';
 import { onRoad } from './highway';
 import { once, seeded } from './materials';
-import { inLake, lotAt } from './streets';
+import { inLake, lots } from './streets';
 
 /*
  * The city behind the marina. One needle rises over everything, a few dozen towers of different shapes
@@ -86,6 +86,8 @@ const plain = (w, d, tall, skin, tint) => (b) => {
   b.box('concrete', [w * 0.5, 0.5, d * 0.5], [0, tall + 0.25, 0], '#85888c');
   b.box('lamp', [w * 1.01, 0.03, d * 1.01], [0, tall - 0.06, 0], '#ffe9c4');
 };
+/** Ordinary blocks of flats, offices and shops for the streets further out. */
+const MID = { m1: plain(3, 2.5, 2.7, 'tower-pale', '#f1efe9'), m2: plain(2.7, 2.6, 4.1, 'tower-warm', '#ffffff'), m3: plain(3.3, 2.3, 1.7, 'tower-band', '#ffffff'), m4: plain(2.9, 2.5, 3.4, 'tower-pale', '#d5c3b2') };
 const FAR = { a: plain(2.6, 2.4, 9, 'tower-blue', '#ffffff'), c: plain(2.2, 2.2, 13, 'tower-pale', '#ffffff'), d: plain(3.4, 2, 7, 'tower-band', '#ffffff'), e: plain(2, 2, 17, 'tower-blue', '#dfe9ee'), f: plain(3, 2.6, 6, 'tower-warm', '#fff4e4') };
 
 /** Old-town blocks: pale flats stepping up and down round their courtyards, with wind towers over the roofs. */
@@ -107,7 +109,7 @@ const HOUSES = {
 };
 
 export const TOWERS = { ...KINDS, needle };
-export const FILLERS = { ...FAR, ...HOUSES };
+export const FILLERS = { ...FAR, ...MID, ...HOUSES };
 
 /** [kind, x, z, turn, size]. Those near the water frame the landmarks, and the needle has the sky to itself. */
 export const PLACES = [
@@ -118,32 +120,27 @@ export const PLACES = [
   ['twist', -56, -62, 0.4, 1.1], ['sailor', -66, -46, 0.1, 1.05], ['ledge', -74, -58, 0.7], ['blade', 72, -64, 0.2, 1.05],
 ];
 
-/** Hundreds of far towers and low houses, thicker in some quarters than in others: { kind: [[x, z, turn, size]] }. */
+/**
+ * What stands on every lot: { kind: [[x, z, turn, size]] }, and the cars in the bays before it. Detailed houses near the
+ * marina, plainer blocks further out, and towers in quarters of their own. A few lots stay open as car parks.
+ */
 export const filled = () => once('filled', () => {
   const random = seeded(77);
   const out = Object.fromEntries(Object.keys(FILLERS).map((kind) => [kind, []]));
-  const clear = (x, z, room) => !onRoad(x, z, room) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4 * k) + room);
-  const [far, low] = [Object.keys(FAR), Object.keys(HOUSES)];
-  const taken = new Set();
-  /** One building to a lot, and none in a park. */
-  const build = (kinds, x, z, size) => {
-    const lot = lotAt(x, z);
-    if (lot.park || taken.has(lot.key) || inLake(lot.x, lot.z, 2.4) || !clear(lot.x, lot.z, 1.5)) return;
-    taken.add(lot.key);
-    out[kinds[Math.floor(random() * kinds.length)]].push([lot.x, lot.z, lot.back ? Math.PI : 0, size]);
-  };
-  for (let i = 0; i < 520; i += 1) {
-    const x = (random() - 0.5) * 330;
-    const z = -72 - random() * 100;
+  const cars = [];
+  const clear = (x, z, room) => !onRoad(x, z, room) && !inLake(x, z, 2.4) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4 * k) + room);
+  const any = (kinds) => { const names = Object.keys(kinds); return names[Math.floor(random() * names.length)]; };
+  lots(-210, 210, -198, 5).forEach(({ x, z, far, bays }) => {
+    if (z > -23 && Math.abs(x) < 60) return; // The marina itself.
+    const free = clear(x, z, 1.5); // Too close to a flyover or a landmark to build on, but not to park.
+    const away = far ? 1 : -1; // From the street.
     const quarter = Math.sin(x * 0.045 + 1) + Math.sin(z * 0.06);
-    if (random() * 2 - 0.9 < quarter) build(far, x, z, 0.62 + random() ** 2 * 0.95);
-  }
-  for (let i = 0; i < 2300; i += 1) {
-    // The old town behind the motorway, then the suburbs along the coast on both sides.
-    const coast = i >= 1400;
-    const x = coast ? (random() < 0.5 ? -1 : 1) * (60 + random() * 90) : (random() - 0.5) * 190;
-    const z = coast ? 2 - random() * 66 : -34 - random() * 74;
-    build(low, x, z, 0.78 + random() * 0.24);
-  }
-  return out;
+    if (free && random() > 0.05) {
+      if (z < -72 && random() * 3.4 - 0.6 < quarter) out[any(FAR)].push([x, z + away * 0.55, 0, 0.62 + random() ** 2 * 0.65]);
+      else if (Math.abs(x) < 84 && z > -90) out[any(HOUSES)].push([x, z, far ? 0 : Math.PI, 0.8 + random() * 0.2]);
+      else out[any(MID)].push([x, z + away * 0.65, 0, 0.86 + random() * 0.24]);
+    }
+    bays.forEach(([bx, bz]) => { if (random() < 0.5 && (free || clear(bx, bz, 0.3))) cars.push([['white', 'silver', 'grey', 'black', 'white', 'blue', 'red', 'gold'][Math.floor(random() * 8)], bx, bz, (random() < 0.5 ? 1 : -1) * Math.PI / 2, ['Mini', 'Sedan', 'SUV', 'Electric'][Math.floor(random() * 4)]]); });
+  });
+  return { ...out, cars };
 });

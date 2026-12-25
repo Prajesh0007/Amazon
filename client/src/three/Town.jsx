@@ -17,7 +17,7 @@ import { oval, rounded, slab, wall } from './shapes';
 import { RoadPaint, mast, motorists, motorway, onRoad, roadLamps, roadSigns } from './highway';
 import { FILLERS, PLACES, TOWERS, filled } from './skyline';
 import { Sky } from './sky';
-import { BLOCK, inLake, isPark, kerbAt, middleOf } from './streets';
+import { BLOCK, inLake, isPark, kerbAt, kerbs, middleOf } from './streets';
 import { crown, lampPost } from './street';
 
 /*
@@ -144,7 +144,9 @@ const planted = () => once('planted', () => {
     }
   });
   for (let x = -57; x <= 57; x += 6) lamps.push([x + 1.5, QUAY - 2.9, 0, 1.45]);
-  return { palms, trees, lamps };
+  // Simple ones for all the other streets.
+  const saplings = kerbs(-98, 98, -112, 4).filter(([x, z]) => (z < -22.5 || Math.abs(x) > 60) && random() < 0.72 && !onRoad(x, z, 0.8) && !inLake(x, z, 0.6) && !trees.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 1.3) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))).map(([x, z]) => [x, z, random() * 6, 1.15 + random() * 0.45]);
+  return { palms, trees, lamps, saplings };
 });
 /** [x, z, width, depth]. */
 const LAWNS = [[-9.9, -13, 2.4, 9.6], [9.9, -13, 2.4, 9.6], [15.2, -12.6, 2.2, 11.4], [24.8, -12.6, 1.8, 11.4], [19.8, -17.4, 7, 3], [-19.8, -17.6, 11, 2.6], [14.6, 4.8, 1.4, 5.4], [25.2, 4.8, 1.2, 5.4], [-19.8, -4.1 + 1.2, 11.6, 0.7]];
@@ -258,6 +260,12 @@ function datePalm(b) {
   palmCrown(b, [0.07, 2.26, 0], 1.25);
 }
 
+/** The same from further away: a stem and a few big sprays of leaves. */
+function sapling(b) {
+  b.tube('bark', [[0, -0.03, 0], [0.01, 0.3, 0], [0, 0.62, 0]], 0.026, '#6f5d49', { n: 2, sides: 5 });
+  crown(b, [0, 0.84, 0], [0.34, 0.3, 0.34], 34, 0.4);
+}
+
 /** A round, dense street tree. */
 function shadeTree(b) {
   b.tube('bark', [[0, -0.03, 0], [0.015, 0.25, 0.005], [-0.008, 0.5, 0]], 0.028, '#6f5d49', { n: 10, sides: 9 });
@@ -286,6 +294,7 @@ const PARKED = [
   ['white', -24.3, 4.85, up, 'Mini'], ['silver', -23.3, 4.85, -up, 'Sedan'], ['blue', -21.3, 4.85, up, 'SUV'], ['white', -20.3, 4.85, up, 'Electric'], ['red', -18.3, 4.85, -up, 'Mini'], ['black', -16.3, 4.85, up, 'SUV'], ['gold', -15.3, 4.85, up, 'Sedan'], ['taxi', -22.3, 4.85, up, 'Auto'], ['red', -17.5, 4.9, up, 'Bike'], ['red', -17.2, 4.9, up, 'Bike'],
   ['black', -18.4, -8, 0, 'Sedan'], ['white', -21.2, -8, 0, 'SUV'], ['black', 7.7, -7.4, 0, 'SUV'], ['gold', 6.2, -7.4, 0, 'Sedan'], ['taxi', 4.7, -7.4, 0, 'Taxi'], ['taxi', 9.1, -7.4, 0, 'Auto'], ['silver', 21.6, -7.6, 0, 'Electric'],
 ];
+const everyoneParked = () => once('parked', () => [...PARKED, ...filled().cars]);
 /** Who is out: [look, x, z, how far they walk, start]. */
 const PEOPLE = [[0, 0, 10.9, 6, 0], [2, 6, 11.3, 5, 3], [4, -8, 11.1, 5, 6], [1, -16, 11, 5, 1], [6, 15, 11.2, 5, 5], [3, 0, -7.2, 4, 2], [5, -3, 7.4, 3, 7], [7, 0, -0.9, 2, 4], [2, -19, -7.1, 4, 8], [4, 19, -7.1, 4, 1], [6, -19, 7.5, 4, 3], [1, 5, 7.3, 4, 9]];
 
@@ -302,7 +311,7 @@ const SEA = [900, 500];
 export function Town({ onOpen, large, sky }) {
   const night = sky !== 'day';
   const { car } = use(cityKit());
-  const { palms, trees, lamps } = planted();
+  const { palms, trees, lamps, saplings } = planted();
   useEffect(() => { setNight(night); }, [night]);
   return (
     <group dispose={null}>
@@ -323,11 +332,12 @@ export function Town({ onOpen, large, sky }) {
       <Many id="mast" make={mast} spots={roadLamps()} shadow={false} />
       <Many id="date-palm" make={datePalm} spots={palms} />
       <Many id="shade-tree" make={shadeTree} spots={trees} />
+      <Many id="sapling" make={sapling} spots={saplings} shadow={false} />
       <Many id="lamp-post" make={lampPost} spots={lamps} />
       {night && <Copies geometry={lying(3.6, 3.2)} material={glow('#ffb870', 0.42)} spots={pools()} receive={false} />}
       {night && <Copies geometry={lying(6.5, 6.5)} material={glow('#ff9440', 0.3)} spots={smudges()} receive={false} />}
       {SERVICES.map((service) => <Home key={service.id} service={service} onOpen={onOpen} large={large} night={night} />)}
-      <Cars car={car} moving={everyone()} parked={PARKED} night={night} />
+      <Cars car={car} moving={everyone()} parked={everyoneParked()} night={night} />
       {PEOPLE.slice(0, large ? 5 : undefined).map(([look, x, z, reach, start]) => <Near within={24} key={`${x},${z}`} position={[x, 0, z]}><Walker look={look} z={0} reach={reach} start={start} /></Near>)}
     </group>
   );

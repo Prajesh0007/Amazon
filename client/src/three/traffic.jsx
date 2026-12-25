@@ -72,7 +72,7 @@ const BIG = { truck, bus };
 const bigParts = (kind) => once(`model:${kind}`, () => { const b = new Builder(kind.length * 31); BIG[kind](b); return b.finish(); });
 
 /** Which model a car gets, up to what distance, and how many can have it at once. */
-const TIERS = [['far', 40, 60], ['tiny', 66, 130], ['speck', 150, Infinity]];
+const TIERS = [['far', 40, 60], ['tiny', 66, 130], ['speck', 150, 900]];
 const CLOSE = 30;
 const BODIES = ['Mini', 'Sedan', 'SUV', 'Electric'];
 const OWN = ['Taxi', 'Auto', 'Bike']; // These keep their own colours.
@@ -80,6 +80,7 @@ const OWN = ['Taxi', 'Auto', 'Bike']; // These keep their own colours.
 const streetPaint = () => Object.assign(body(), { vertexColors: true });
 const whole = (kind) => once(`standing:${kind}`, () => { const b = new Builder(kind.length * 57); standing(kind, OWN.includes(kind) ? undefined : '#ffffff')(b); return b.finish(); });
 const FAR = 150;
+const PARKED_FAR = 85; // From here on a parked car is a dot.
 const matrix = new Matrix4();
 const turned = new Quaternion();
 const angle = new Euler(0, 0, 0, 'YXZ');
@@ -117,6 +118,7 @@ export function Cars({ car, moving, parked, night }) {
     /** The glare of a pair of lamps, seen from in front or behind. */
     const glare = (size, x, side) => mergeGeometries([-0.16, 0.16].map((z) => new PlaneGeometry(size, size).rotateY((side * Math.PI) / 2).translate(x, 0.17, z)));
     const total = moving.length + parked.length;
+    const driven = moving.length;
     const dressed = (list) => list.map(([name, geometry]) => [name, geometry, once(`car:${name}`, LOOK[name])]);
     const big = (kind) => bigParts(kind).map(([name, geometry]) => [name, geometry, materialFor(name)]);
     const lying = (w, d, x, y) => new PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, 0);
@@ -124,12 +126,12 @@ export function Cars({ car, moving, parked, night }) {
     return {
       ...Object.fromEntries([...BODIES, ...OWN].map((kind) => [kind, together(whole(kind).map(([name, geometry]) => (name === 'paintwork' ? ['paint', geometry, once('car:street', streetPaint)] : [name, geometry, materialFor(name)])), 22, !OWN.includes(kind))])),
       ...Object.fromEntries(TIERS.slice(0, 2).map(([tier, , most]) => [tier, together(dressed(car[tier]), Math.min(most, total), true)])),
-      speck: together(dressed([['paint', new BoxGeometry(1.06, 0.13, 0.45).translate(0, 0.14, 0)], ['roof', new BoxGeometry(0.4, 0.02, 0.34).translate(-0.05, 0.29, 0)], ['glass', new BoxGeometry(0.56, 0.09, 0.37).translate(-0.05, 0.24, 0)], ['tyre', new BoxGeometry(0.84, 0.08, 0.44).translate(0, 0.04, 0)]]), total, true),
-      truck: together(big('truck'), total),
-      bus: together(big('bus'), total),
-      shade: together([['shade', lying(1.5, 0.95, 0, 0.02), shade]], total),
-      longShade: together([['shade', lying(3.7, 1.15, 0, 0.02), shade]], total),
-      beams: together([['ahead', lying(2.8, 1.05, 1.85, 0.03), beam('#ffe9c4', 0.34)], ['behind', lying(0.9, 0.7, -0.8, 0.03), beam('#ff2a18', 0.3)], ['lamps', glare(0.34, 0.57, 1), beam('#fff3dc', 0.95)], ['brakes', glare(0.24, -0.57, -1), beam('#ff3a20', 0.9)]], total),
+      speck: together(dressed([['paint', new BoxGeometry(1.06, 0.13, 0.45).translate(0, 0.14, 0)], ['roof', new BoxGeometry(0.4, 0.02, 0.34).translate(-0.05, 0.29, 0)], ['glass', new BoxGeometry(0.56, 0.09, 0.37).translate(-0.05, 0.24, 0)], ['tyre', new BoxGeometry(0.84, 0.08, 0.44).translate(0, 0.04, 0)]]), Math.min(total, 900), true),
+      truck: together(big('truck'), driven),
+      bus: together(big('bus'), driven),
+      shade: together([['shade', lying(1.5, 0.95, 0, 0.02), shade]], Math.min(total, 500)),
+      longShade: together([['shade', lying(3.7, 1.15, 0, 0.02), shade]], driven),
+      beams: together([['ahead', lying(2.8, 1.05, 1.85, 0.03), beam('#ffe9c4', 0.34)], ['behind', lying(0.9, 0.7, -0.8, 0.03), beam('#ff2a18', 0.3)], ['lamps', glare(0.34, 0.57, 1), beam('#fff3dc', 0.95)], ['brakes', glare(0.24, -0.57, -1), beam('#ff3a20', 0.9)]], driven),
     };
   }, [car, moving, parked]);
   useLayoutEffect(() => {
@@ -163,11 +165,12 @@ export function Cars({ car, moving, parked, night }) {
       if (night && driving) put(all.beams);
     };
     moving.forEach(({ kind, paint, at }, i) => draw(BIG[kind] ? kind : paint === 'taxi' ? 'Taxi' : BODIES[i % 4], paint, at(clock.elapsedTime), true));
-    parked.forEach(([paint, x, z, turn, kind]) => draw(kind, paint, [x, 0, z, turn], false));
+    const { x: cx, z: cz } = camera.position;
+    parked.forEach(([paint, x, z, turn, kind]) => { if (Math.abs(x - cx) < PARKED_FAR && Math.abs(z - cz) < PARKED_FAR) draw(kind, paint, [x, 0, z, turn], false); });
     Object.values(all).forEach((set) => {
       set.meshes.forEach((mesh) => { mesh.count = set.used; mesh.visible = set.used > 0; });
-      set.spots.needsUpdate = true;
-      set.tints?.forEach((tint) => { tint.needsUpdate = true; });
+      // Only what is in use goes to the graphics card.
+      [set.spots, ...(set.tints || [])].forEach((list) => { list.clearUpdateRanges(); list.addUpdateRange(0, set.used * list.itemSize); list.needsUpdate = set.used > 0; });
     });
   });
   return <group ref={root} />;

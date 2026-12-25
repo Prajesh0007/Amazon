@@ -49,7 +49,7 @@ export default function TwoStep({ again = false, onDone }) {
         <h2 className="text-2xl">Scan this with your app</h2>
         <p>Open Google Authenticator, Microsoft Authenticator or a similar app, add an account and point the camera here.</p>
         <QrCode text={made.link} />
-        <p className="text-soft">No camera? Type this key into the app: <strong className="break-all font-mono text-ink" translate="no">{made.secret.match(/.{4}/g).join(' ')}</strong></p>
+        <p className="text-soft">No camera? In the app choose “Enter a setup key” and type this. It is not a backup code, and nobody else may see it: <strong className="break-all font-mono text-ink" translate="no">{made.secret.match(/.{4}/g).join(' ')}</strong></p>
         <Field label="The 6 digits it shows now" required {...digits} error={confirm.fields.code} {...bind('code')} />
         {confirm.error && !confirm.fields.code && <Notice tone="error">{confirm.error}</Notice>}
         <Button type="submit" variant="primary" busy={confirm.busy} className="justify-self-start">Connect my phone</Button>

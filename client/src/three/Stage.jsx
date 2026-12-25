@@ -207,6 +207,17 @@ export default function Stage({ scene, id, sky }) {
   const [plain, setPlain] = useState(small); // Without the extra shading, for phones and slower computers.
   const [going, setGoing] = useState(null);
   const [ready, setReady] = useState(!town);
+  // Browsers take the graphics card away from a page that kept it busy too long. The first time it starts again, asking
+  // for much less. The second time it gives up, and Scene shows what is there for browsers without 3D.
+  const [lost, setLost] = useState(0);
+  const watch = ({ gl: { domElement } }) => domElement.addEventListener('webglcontextlost', () => {
+    if (!domElement.isConnected) return; // Taken away on purpose, because the page was left.
+    setPlain(true);
+    setReady(!town);
+    setLost((times) => times + 1);
+  });
+  if (lost > 1) throw new Error('The graphics card stopped twice.');
+  const light = small || lost > 0;
   const open = (service) => {
     if (going) return;
     if (still) { go(service.path); return; }
@@ -217,8 +228,10 @@ export default function Stage({ scene, id, sky }) {
   return (
     <div ref={box} className="h-full w-full">
       <Canvas
+        key={lost}
+        onCreated={watch}
         shadows="percentage"
-        dpr={[1, town ? (plain && !small ? 1 : 1.4) : small ? 1.5 : 1.75]}
+        dpr={[1, lost ? 1 : town ? (plain && !small ? 1 : 1.4) : small ? 1.5 : 1.75]}
         // Nothing is drawn while the scene is off screen, and only single frames for people who prefer less motion.
         frameloop={!ready || !visible || covered ? 'never' : still && !town ? 'demand' : 'always'}
         camera={{ fov: setup.fov, near: scene === 'town' ? 0.15 : 0.3, far: 420, position: setup.from }}
@@ -227,12 +240,12 @@ export default function Stage({ scene, id, sky }) {
       >
         {town && <fog key={sky} attach="fog" args={[HAZE[sky], 60, 250]} />}
         <Night.Provider value={night}>
-          <Weather sky={sky} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
+          <Weather sky={sky} close={scene !== 'town'} size={setup.light} detail={light ? 1024 : town ? 4096 : 2048} />
           <Suspense fallback={null}>
-            {town && !small && !still && <Effects night={night} light={plain} onSlow={() => setPlain(true)} />}
+            {town && !light && !still && <Effects night={night} light={plain} onSlow={() => setPlain(true)} />}
             {town && <Prepare wait={skyFor(sky)} onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
             {town ? <FlyRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
-            <Subject scene={scene} id={id} still={still} large={small} sky={sky} onOpen={town ? open : undefined} />
+            <Subject scene={scene} id={id} still={still} large={light} sky={sky} onOpen={town ? open : undefined} />
           </Suspense>
         </Night.Provider>
       </Canvas>

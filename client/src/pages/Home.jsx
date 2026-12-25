@@ -41,6 +41,7 @@ export default function Home() {
   useTitle();
   const sky = useSky();
   const [ready, setReady] = useState(false);
+  const [flat, setFlat] = useState(false); // No 3D here, so there is nothing to fly through.
   const [moved, setMoved] = useState(false);
   const [mode, setMode] = useState('travel'); // What dragging does.
   useEffect(() => {
@@ -59,9 +60,9 @@ export default function Home() {
           {SERVICES.map(({ id, name, shop, path }) => <li key={id} data-hue={id}><Link to={path} className="btn btn-primary sr-only focus:not-sr-only focus:!px-5 focus:!py-2">{shop}, {name}</Link></li>)}
         </ul>
       </nav>
-      <Scene scene="town" sky={sky} className={`absolute inset-0 transition-opacity duration-1000 ${ready ? '' : 'opacity-0'}`} fallback={<ShopDoors />} fallen={() => setReady(true)} />
+      <Scene scene="town" sky={sky} className={`absolute inset-0 transition-opacity duration-1000 ${ready ? '' : 'opacity-0'}`} fallback={<ShopDoors />} fallen={() => { setReady(true); setFlat(true); }} />
       {!ready && <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center font-display text-3xl text-white">Opening the city</p>}
-      {ready && (
+      {ready && !flat && (
         <>
           <p className={`pointer-events-none absolute left-3 right-3 top-20 z-10 mx-auto w-fit max-w-lg rounded-[14px] bg-paper/90 px-4 py-2 text-center transition-opacity duration-700 sm:top-6 sm:max-w-md ${moved ? 'opacity-0' : ''}`}>Drag or scroll to travel. Pinch or press + to fly closer. Choose “Look around” to look anywhere. Press a building to go in.</p>
           <div role="group" aria-label="What dragging does" className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 gap-2">
