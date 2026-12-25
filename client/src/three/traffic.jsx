@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three';
+import { AdditiveBlending, Color, DynamicDrawUsage, Euler, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import Builder from './Builder';
-import { standing } from './vehicles';
+import { lite, standing } from './vehicles';
 import { materialFor, once, softSpot } from './materials';
 
 /*
@@ -11,24 +11,12 @@ import { materialFor, once, softSpot } from './materials';
  * the glass, and so on. Those close by are hatchbacks, saloons, SUVs and taxis. Further
  * away they share two much lighter shapes.
  */
-const PAINT = { white: ['#f4f5f4', '#f4f5f4'], black: ['#0c0e10', '#0c0e10'], silver: ['#a9b0b4', '#a9b0b4'], gold: ['#a88b55', '#a88b55'], blue: ['#12305c', '#12305c'], red: ['#8f1218', '#8f1218'], grey: ['#3c4246', '#3c4246'] };
-// Kali-peeli: black below, yellow on top.
-PAINT.taxi = ['#15181a', '#f2b400'];
-const TINTS = Object.fromEntries(Object.entries(PAINT).map(([name, pair]) => [name, pair.map((color) => new Color(color))]));
+const PAINT = { white: '#f4f5f4', black: '#0c0e10', silver: '#a9b0b4', gold: '#a88b55', blue: '#12305c', red: '#8f1218', grey: '#3c4246' };
+const TINTS = Object.fromEntries(Object.entries(PAINT).map(([name, color]) => [name, new Color(color)]));
 /** Car paint. Its glow is in its own colour: at night that stands for the light of the street lamps, which are only painted on the road. */
 const body = () => Object.assign(new MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffe2bd', emissiveIntensity: 0 }), {
   onBeforeCompile: (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb;'); },
 });
-const LOOK = {
-  paint: body,
-  roof: body,
-  glass: () => new MeshPhysicalMaterial({ color: '#0d1316', roughness: 0.03, metalness: 0.5, clearcoat: 1 }),
-  trim: () => new MeshStandardMaterial({ color: '#14171a', roughness: 0.55, metalness: 0.3 }),
-  rim: () => new MeshStandardMaterial({ color: '#b9bfc3', roughness: 0.28, metalness: 0.95 }),
-  tyre: () => new MeshStandardMaterial({ color: '#17191b', roughness: 0.9 }),
-  head: () => new MeshStandardMaterial({ color: '#f4f8ff', emissive: '#f4f8ff', emissiveIntensity: 0.5, roughness: 0.2 }),
-  tail: () => new MeshStandardMaterial({ color: '#a3100c', emissive: '#ff2418', emissiveIntensity: 0.25, roughness: 0.3 }),
-};
 const beam = (color, strength) => once(`beam:${color}`, () => new MeshBasicMaterial({ color, map: softSpot(), transparent: true, opacity: strength, blending: AdditiveBlending, depthWrite: false }));
 
 /** Wheels, lights and mirrors shared by the two big ones. */
@@ -71,14 +59,17 @@ function bus(b) {
 const BIG = { truck, bus };
 const bigParts = (kind) => once(`model:${kind}`, () => { const b = new Builder(kind.length * 31); BIG[kind](b); return b.finish(); });
 
-/** Which model a car gets, up to what distance, and how many can have it at once. */
-const TIERS = [['far', 40, 60], ['tiny', 66, 130], ['speck', 150, 900]];
-const CLOSE = 30;
+const CLOSE = 24; // Nearer than this a car has all its details.
 const BODIES = ['Mini', 'Sedan', 'SUV', 'Electric'];
 const OWN = ['Taxi', 'Auto', 'Bike']; // These keep their own colours.
 /** The street lamps are only painted on the road, so at night this paint glows a little in its own colour. */
 const streetPaint = () => Object.assign(body(), { vertexColors: true });
 const whole = (kind) => once(`standing:${kind}`, () => { const b = new Builder(kind.length * 57); standing(kind, OWN.includes(kind) ? undefined : '#ffffff')(b); return b.finish(); });
+/** The same kind with fewer points. Autos and bikes are few, so those always have their details. */
+const simple = (kind) => once(`simple:${kind}`, () => { const b = new Builder(kind.length * 57); lite(kind, OWN.includes(kind) ? undefined : '#ffffff')(b); return b.finish(); });
+const SIMPLE = [...BODIES, 'Taxi'];
+/** Every vehicle's model, to be built ahead of time. */
+export const garage = () => [...[...BODIES, ...OWN].map((kind) => () => whole(kind)), ...SIMPLE.map((kind) => () => simple(kind)), ...Object.keys(BIG).map((kind) => () => bigParts(kind))];
 const FAR = 150;
 const PARKED_FAR = 85; // From here on a parked car is a dot.
 const matrix = new Matrix4();
@@ -90,12 +81,11 @@ const place = new Vector3();
 const shared = (count, size) => new InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage);
 /** Meshes that all stand in the same places. The places are filled in afresh for every picture. */
 function together(list, count, coloured) {
-  const [spots, tints] = [shared(count, 16), coloured ? [shared(count, 3), shared(count, 3)] : null];
+  const [spots, tints] = [shared(count, 16), coloured ? shared(count, 3) : null];
   const meshes = list.map(([name, geometry, material]) => {
     const mesh = new InstancedMesh(geometry, material, count);
     mesh.instanceMatrix = spots;
-    if (coloured && name === 'paint') [mesh.instanceColor] = tints;
-    if (coloured && name === 'roof') [, mesh.instanceColor] = tints;
+    if (coloured && name === 'paint') mesh.instanceColor = tints;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     mesh.layers.set(1); // Too small to be missed in the sea's reflection.
@@ -106,34 +96,33 @@ function together(list, count, coloured) {
 const put = (set, paint) => {
   if (set.used >= set.spots.count) return false;
   matrix.toArray(set.spots.array, set.used * 16);
-  if (set.tints) set.tints.forEach((tint, i) => TINTS[paint][i].toArray(tint.array, set.used * 3));
+  if (set.tints) TINTS[paint].toArray(set.tints.array, set.used * 3);
   set.used += 1;
   return true;
 };
 
 /** `moving` are { kind, paint, at(seconds) => [x, y, z, turn, climb] }, `parked` are [paint, x, z, turn, kind]. */
-export function Cars({ car, moving, parked, night }) {
+export function Cars({ moving, parked, night }) {
   const root = useRef();
   const sets = useMemo(() => {
     /** The glare of a pair of lamps, seen from in front or behind. */
     const glare = (size, x, side) => mergeGeometries([-0.16, 0.16].map((z) => new PlaneGeometry(size, size).rotateY((side * Math.PI) / 2).translate(x, 0.17, z)));
     const total = moving.length + parked.length;
     const driven = moving.length;
-    const dressed = (list) => list.map(([name, geometry]) => [name, geometry, once(`car:${name}`, LOOK[name])]);
+    const painted = (list) => list.map(([name, geometry]) => (name === 'paintwork' ? ['paint', geometry, once('car:street', streetPaint)] : [name, geometry, materialFor(name)]));
     const big = (kind) => bigParts(kind).map(([name, geometry]) => [name, geometry, materialFor(name)]);
     const lying = (w, d, x, y) => new PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, 0);
     const shade = once('car-shade', () => new MeshBasicMaterial({ color: '#000000', map: softSpot(), transparent: true, opacity: 0.72, depthWrite: false }));
     return {
-      ...Object.fromEntries([...BODIES, ...OWN].map((kind) => [kind, together(whole(kind).map(([name, geometry]) => (name === 'paintwork' ? ['paint', geometry, once('car:street', streetPaint)] : [name, geometry, materialFor(name)])), 22, !OWN.includes(kind))])),
-      ...Object.fromEntries(TIERS.slice(0, 2).map(([tier, , most]) => [tier, together(dressed(car[tier]), Math.min(most, total), true)])),
-      speck: together(dressed([['paint', new BoxGeometry(1.06, 0.13, 0.45).translate(0, 0.14, 0)], ['roof', new BoxGeometry(0.4, 0.02, 0.34).translate(-0.05, 0.29, 0)], ['glass', new BoxGeometry(0.56, 0.09, 0.37).translate(-0.05, 0.24, 0)], ['tyre', new BoxGeometry(0.84, 0.08, 0.44).translate(0, 0.04, 0)]]), Math.min(total, 900), true),
+      ...Object.fromEntries([...BODIES, ...OWN].map((kind) => [kind, together(painted(whole(kind)), 26, !OWN.includes(kind))])),
+      ...Object.fromEntries(SIMPLE.map((kind) => [`${kind}-simple`, together(painted(simple(kind)), Math.min(total, 420), !OWN.includes(kind))])),
       truck: together(big('truck'), driven),
       bus: together(big('bus'), driven),
       shade: together([['shade', lying(1.5, 0.95, 0, 0.02), shade]], Math.min(total, 500)),
       longShade: together([['shade', lying(3.7, 1.15, 0, 0.02), shade]], driven),
       beams: together([['ahead', lying(2.8, 1.05, 1.85, 0.03), beam('#ffe9c4', 0.34)], ['behind', lying(0.9, 0.7, -0.8, 0.03), beam('#ff2a18', 0.3)], ['lamps', glare(0.34, 0.57, 1), beam('#fff3dc', 0.95)], ['brakes', glare(0.24, -0.57, -1), beam('#ff3a20', 0.9)]], driven),
     };
-  }, [car, moving, parked]);
+  }, [moving, parked]);
   useLayoutEffect(() => {
     const { current } = root;
     const all = Object.values(sets).flatMap(({ meshes }) => meshes);
@@ -142,10 +131,7 @@ export function Cars({ car, moving, parked, night }) {
     return () => { current.remove(...all); };
   }, [sets]);
   useLayoutEffect(() => {
-    ['paint', 'roof'].forEach((name) => { once(`car:${name}`, LOOK[name]).emissiveIntensity = night ? 0.2 : 0; });
     once('car:street', streetPaint).emissiveIntensity = night ? 0.2 : 0;
-    once('car:head', LOOK.head).emissiveIntensity = night ? 5 : 0.5;
-    once('car:tail', LOOK.tail).emissiveIntensity = night ? 3.4 : 0.25;
   }, [night]);
   useFrame(({ clock, camera }) => {
     const { sets: all } = root.current.userData;
@@ -154,9 +140,10 @@ export function Cars({ car, moving, parked, night }) {
       const away = camera.position.distanceTo(place.set(x, y, z));
       if (away > FAR) return;
       matrix.compose(place, turned.setFromEuler(angle.set(0, turn, climb)), one);
-      if (all[kind] && away < CLOSE && put(all[kind], paint)) put(all.shade);
+      const light = all[`${kind}-simple`];
+      if ((!light || away < CLOSE) && !BIG[kind] && put(all[kind], paint)) put(all.shade);
       else if (!BIG[kind]) {
-        TIERS.some(([tier, reach]) => away < reach && put(all[tier], paint));
+        if (light) put(light, paint);
         if (away < 62) put(all.shade);
       } else {
         put(all[kind]);
@@ -170,7 +157,7 @@ export function Cars({ car, moving, parked, night }) {
     Object.values(all).forEach((set) => {
       set.meshes.forEach((mesh) => { mesh.count = set.used; mesh.visible = set.used > 0; });
       // Only what is in use goes to the graphics card.
-      [set.spots, ...(set.tints || [])].forEach((list) => { list.clearUpdateRanges(); list.addUpdateRange(0, set.used * list.itemSize); list.needsUpdate = set.used > 0; });
+      [set.spots, ...(set.tints ? [set.tints] : [])].forEach((list) => { list.clearUpdateRanges(); list.addUpdateRange(0, set.used * list.itemSize); list.needsUpdate = set.used > 0; });
     });
   });
   return <group ref={root} />;

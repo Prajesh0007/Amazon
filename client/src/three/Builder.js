@@ -79,6 +79,13 @@ export default class Builder {
   }
 }
 
+/** A model by name, built the first time it is asked for. `letter` of the name picks its random numbers. */
+export const built = (id, make, letter = 1) => once(`model:${id}`, () => {
+  const builder = new Builder(id.length * 131 + id.charCodeAt(letter));
+  make(builder);
+  return builder.finish();
+});
+
 /** Lays the pattern over the finished shape at real size, so bricks are the same size on every wall. */
 function wrap(geometry, [width, height]) {
   const { position, normal, uv } = geometry.attributes;

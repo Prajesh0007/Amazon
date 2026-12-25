@@ -120,6 +120,10 @@ export const PLACES = [
   ['twist', -56, -62, 0.4, 1.1], ['sailor', -66, -46, 0.1, 1.05], ['ledge', -74, -58, 0.7], ['blade', 72, -64, 0.2, 1.05],
 ];
 
+// The tip of the needle: 27 tiers and four lengths of spire, as `needle` stacks them.
+const [, needleX, needleZ, , needleSize] = PLACES[0];
+export const NEEDLE = { x: needleX, z: needleZ, top: (27 * 2.15 - 0.022 * 351 + 13.8) * needleSize };
+
 /**
  * What stands on every lot: { kind: [[x, z, turn, size]] }, and the cars in the bays before it. Detailed houses near the
  * marina, plainer blocks further out, and towers in quarters of their own. A few lots stay open as car parks.
@@ -131,7 +135,7 @@ export const filled = () => once('filled', () => {
   const clear = (x, z, room) => !onRoad(x, z, room) && !inLake(x, z, 2.4) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4 * k) + room);
   const any = (kinds) => { const names = Object.keys(kinds); return names[Math.floor(random() * names.length)]; };
   lots(-210, 210, -198, 5).forEach(({ x, z, far, bays }) => {
-    if (z > -23 && Math.abs(x) < 60) return; // The marina itself.
+    if ((z > -23 && Math.abs(x) < 29) || (z > -11.5 && Math.abs(x) < 43)) return; // The marina itself, and the lawns beside it.
     const free = clear(x, z, 1.5); // Too close to a flyover or a landmark to build on, but not to park.
     const away = far ? 1 : -1; // From the street.
     const quarter = Math.sin(x * 0.045 + 1) + Math.sin(z * 0.06);

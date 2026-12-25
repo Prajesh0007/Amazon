@@ -1,15 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import Builder from './Builder';
-import { NO_SHADOW, materialFor, once } from './materials';
+import { built } from './Builder';
+import { NO_SHADOW, materialFor } from './materials';
 
 /** One model drawn in many places at once: a whole city costs little more than one of each kind. */
 export function Many({ id, make, spots, shadow = true }) {
-  const meshes = once(`model:${id}`, () => {
-    const builder = new Builder(id.length * 131 + id.charCodeAt(id.length - 1));
-    make(builder);
-    return builder.finish();
-  });
+  const meshes = built(id, make, id.length - 1);
   return meshes.map(([name, geometry]) => <Copies key={name} geometry={geometry} material={materialFor(name)} spots={spots} shadow={shadow && !NO_SHADOW.has(name)} glass={name === 'glass'} />);
 }
 

@@ -35,7 +35,15 @@ export function Sea({ size, small }) {
     // The mirrored city is drawn on every second frame, which nobody can tell from the waves.
     const mirror = water.onBeforeRender;
     let frame = 0;
-    water.onBeforeRender = (...scene) => { frame += 1; if (frame % 2) mirror.apply(water, scene); };
+    water.onBeforeRender = (...scene) => {
+      frame += 1;
+      if (!(frame % 2)) return;
+      // On phones only the sky is mirrored. The city would need a second set of shaders, and be drawn twice.
+      const left = small ? water.parent.children.filter((thing) => thing !== water && thing.visible && thing.name !== 'sky') : [];
+      left.forEach((thing) => { thing.visible = false; });
+      mirror.apply(water, scene);
+      left.forEach((thing) => { thing.visible = true; });
+    };
     return water;
   }, [night, size, small]);
   useFrame((_, dt) => { surface.current.material.uniforms.time.value += Math.min(dt, 0.1) * 0.28; });

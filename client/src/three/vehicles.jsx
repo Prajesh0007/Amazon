@@ -38,20 +38,20 @@ const SIDE = curve([[0, 0.88], [0.06, 0.965], [0.4, 1], [0.72, 0.99], [0.9, 0.94
 const HEIGHTS = [0, 0.03, 0.08, 0.18, 0.32, 0.46, 0.6, 0.74, 0.84, 0.91, 0.96, 1];
 
 /** The painted shell: a skin over cross-sections taken along the length, closed at both ends. */
-function shellOf({ l, w, belt, sill, crown = 0.012 }) {
+function shellOf({ l, w, belt, sill, crown = 0.012 }, fine = true) {
   const plan = (x) => 1 - 0.16 * Math.max(0, (Math.abs(x) - l * 0.31) / (l * 0.19)) ** 2;
   const half = (x) => (w / 2) * plan(x);
   const section = (x, k = 1, across = 1) => {
     const [y0, y1, hw] = [sill(x), belt(x), half(x)];
     const middle = (y0 + y1) / 2;
-    const side = HEIGHTS.map((t) => [mix(y0, y1, t), hw * SIDE(t)]);
+    const side = (fine ? HEIGHTS : [0, 0.4, 0.84, 1]).map((t) => [mix(y0, y1, t), hw * SIDE(t)]);
     const edge = hw * SIDE(1);
-    const top = [0.8, 0.55, 0.28, 0].map((t) => [y1 + crown * (1 - t * t), edge * t]);
+    const top = (fine ? [0.8, 0.55, 0.28, 0] : [0]).map((t) => [y1 + crown * (1 - t * t), edge * t]);
     const right = [...side, ...top].map(([y, z]) => [x, middle + (y - middle) * k, z * across]);
     return acrossFrom(right);
   };
   const end = l / 2 - 0.028;
-  const rounding = [0, 22, 45, 66, 82].map((degrees) => (degrees * Math.PI) / 180);
+  const rounding = (fine ? [0, 22, 45, 66, 82] : [0, 62]).map((degrees) => (degrees * Math.PI) / 180);
   const cap = (side) => rounding.map((a) => {
     const at = section(side * end, 1 - (1 - Math.cos(a)) * 0.22, 1 - (1 - Math.cos(a)) * 0.12);
     return at.map(([, y, z]) => [side * (end + Math.sin(a) * 0.028), y, z]);
@@ -60,28 +60,29 @@ function shellOf({ l, w, belt, sill, crown = 0.012 }) {
     const y = (sill(side * end) + belt(side * end)) / 2;
     return section(side * end).map(() => [side * (l / 2 + 0.001), y, 0]);
   };
-  const rows = [close(-1), ...cap(-1).reverse(), ...range(-end, end, 56).slice(1, -1).map((x) => section(x)), ...cap(1), close(1)];
+  const rows = [close(-1), ...cap(-1).reverse(), ...range(-end, end, fine ? 56 : 9).slice(1, -1).map((x) => section(x)), ...cap(1), close(1)];
   return { geometry: skin(rows), half };
 }
 
 /** Glass cabin, painted roof and pillars. */
-function cabin(b, { belt, line, from, to, half, paint, roof, pillar }) {
+function cabin(b, { belt, line, from, to, half, paint, roof, pillar }, fine = true) {
   const peak = Math.max(...range(from, to, 40).map(line));
   const rise = (x) => Math.max(0, line(x) - belt(x));
   const highest = Math.max(...range(from, to, 40).map(rise));
-  const profile = [[0, 0.875], [0.3, 0.84], [0.62, 0.765], [0.86, 0.69], [0.96, 0.62], [1, 0.48], [1.02, 0.25], [1.025, 0]];
-  const rows = range(from, to, 48).map((x) => {
+  const profile = fine ? [[0, 0.875], [0.3, 0.84], [0.62, 0.765], [0.86, 0.69], [0.96, 0.62], [1, 0.48], [1.02, 0.25], [1.025, 0]] : [[0, 0.875], [0.86, 0.69], [1, 0.48], [1.025, 0]];
+  const rows = range(from, to, fine ? 48 : 8).map((x) => {
     const right = profile.map(([t, k]) => [x, belt(x) - 0.012 + (rise(x) + 0.012) * t, half(x) * mix(0.875, k, Math.min(1, rise(x) / highest))]);
     return acrossFrom(right);
   });
   b.add('carglass', skin(rows), undefined, '#11171b');
 
   const flatPart = range(from, to, 200).filter((x) => line(x) > belt(x) + (peak - belt(x)) * 0.93);
-  const cover = range(flatPart[0], flatPart.at(-1), 20).map((x) => {
-    const right = [[0.84, 0.7], [0.93, 0.668], [1, 0.57], [1.03, 0.32], [1.04, 0]].map(([t, k]) => [x, belt(x) + rise(x) * t + 0.004, half(x) * k + 0.002]);
+  const cover = range(flatPart[0], flatPart.at(-1), fine ? 20 : 2).map((x) => {
+    const right = (fine ? [[0.84, 0.7], [0.93, 0.668], [1, 0.57], [1.03, 0.32], [1.04, 0]] : [[0.8, 0.73], [1.03, 0.58], [1.08, 0]]).map(([t, k]) => [x, belt(x) + rise(x) * t + 0.004, half(x) * k + 0.002]);
     return acrossFrom(right);
   });
   b.add('paintwork', skin(cover), undefined, roof);
+  if (!fine) return;
 
   const rail = (x, side) => [x, belt(x) + rise(x) * 0.95 + 0.001, side * half(x) * mix(0.875, 0.655, Math.min(1, rise(x) / highest))];
   [-1, 1].forEach((side) => {
@@ -591,6 +592,24 @@ export const standing = (kind, paint) => (b) => {
   const spec = CARS[kind];
   car(b, paint ? { ...spec, paint, roof: paint } : spec);
   wheelsOn(b, spec.axles.flatMap((x) => [[x, spec.w / 2 - 0.017], [x, -spec.w / 2 + 0.017]]), spec.r, (one) => wheel(one, spec.r, 0.052));
+};
+
+/** The same car from the same outlines, with a tenth of the points, for when it is further away. */
+export const lite = (kind, paint) => (b) => {
+  const spec = CARS[kind];
+  const { l, w, r, axles, lift = 0 } = spec;
+  const [belt, line, sill] = [curve(spec.belt), curve(spec.line), sillOf(l, lift)];
+  const { geometry, half } = shellOf({ l, w, belt, sill }, false);
+  b.add('paintwork', geometry, undefined, paint || spec.paint);
+  cabin(b, { belt, line, from: spec.line[0][0], to: spec.line.at(-1)[0], half, roof: paint || spec.roof }, false);
+  axles.forEach((x) => [-1, 1].forEach((side) => {
+    b.cyl('rubber', r, 0.05, [x, r, side * (w / 2 - 0.02)], '#1a1c1e', { turn: [Math.PI / 2, 0, 0], n: 9 });
+    b.cyl('rubber', r * 0.62, 0.054, [x, r, side * (w / 2 - 0.02)], '#a9afb2', { turn: [Math.PI / 2, 0, 0], n: 6 });
+  }));
+  [-1, 1].forEach((side) => {
+    b.box('lamp', [0.03, 0.026, 0.09], [l / 2 - 0.02, belt(l / 2 - 0.05) - 0.026, side * w * 0.315], '#f6fbff');
+    b.box('lamp', [0.03, 0.032, 0.095], [-l / 2 + 0.014, belt(-l / 2 + 0.05) - 0.03, side * w * 0.33], '#b3130f');
+  });
 };
 
 export function Vehicle({ kind, ...rest }) {

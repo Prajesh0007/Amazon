@@ -61,22 +61,74 @@ const LAY = {
     }`,
 };
 
-/** What the scene is drawn into before the effects. Materials are made ready for exactly that. */
+/** The effects in use. Materials are made ready for the picture they start from. */
 const picture = { current: null };
 
-/** Gets every material ready on the graphics card side by side, so the page never freezes. Nothing is drawn until then. */
-export function Prepare({ wait, onReady }) {
+/** Waits for the graphics card without holding up the page. */
+const caughtUp = async (gl) => {
+  const card = gl.getContext();
+  const mark = card.fenceSync(card.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  card.flush();
+  do await new Promise((next) => { setTimeout(next, 4); }); while (!card.isContextLost() && card.clientWaitSync(mark, 0, 0) === card.TIMEOUT_EXPIRED);
+  card.deleteSync(mark);
+};
+
+/**
+ * The first time something is drawn, the graphics card has to finish its shader and fetch its pictures. For a whole city that
+ * would freeze the page for seconds, so a few things at a time are drawn out of sight, with a pause between.
+ */
+async function warmUp(gl, scene, camera, chain, gone) {
+  const shown = [];
+  const kinds = new Map();
+  scene.traverse((thing) => {
+    if (!thing.material || !thing.visible) return;
+    shown.push(thing);
+    const kind = `${[thing.material].flat().map(({ uuid }) => uuid)},${Boolean(thing.isInstancedMesh)}`;
+    if (!kinds.has(kind)) kinds.set(kind, thing);
+  });
+  shown.forEach((thing) => { thing.visible = false; });
+  try {
+    const all = [...kinds.values()];
+    for (let i = 0; i < all.length; i += 6) {
+      const few = all.slice(i, i + 6).map((thing) => [thing, thing.frustumCulled]);
+      few.forEach(([thing]) => Object.assign(thing, { visible: true, frustumCulled: false }));
+      gl.setRenderTarget(chain?.readBuffer || null);
+      gl.render(scene, camera);
+      few.forEach(([thing, frustumCulled]) => Object.assign(thing, { visible: false, frustumCulled }));
+      await caughtUp(gl);
+      if (gone()) return;
+    }
+    const passes = chain?.passes || [];
+    for (const pass of passes) {
+      passes.forEach((other) => { other.enabled = other === pass; });
+      chain.render(0);
+      await caughtUp(gl);
+      if (gone()) return;
+    }
+  } finally {
+    shown.forEach((thing) => { thing.visible = true; });
+    chain?.passes.forEach((pass) => { pass.enabled = true; });
+    gl.setRenderTarget(null);
+  }
+}
+
+/** Gets every material ready on the graphics card side by side, so the page never freezes. Nothing is drawn until then.
+ * `onShown` follows when the first pictures are on the screen. */
+export function Prepare({ wait, onReady, onShown }) {
   const { gl, scene, camera } = useThree();
+  const drawn = useRef(0);
+  useFrame(() => { drawn.current += 1; if (drawn.current === 3) onShown(); });
   useEffect(() => {
     let gone = false;
     const done = () => { if (!gone) onReady(); };
     // With the light it will be seen in, or every material would have to be made ready twice.
     wait.catch(() => {}).then(() => {
       const before = gl.getRenderTarget();
-      gl.setRenderTarget(picture.current);
+      const chain = picture.current;
+      gl.setRenderTarget(chain?.readBuffer || null);
       const work = gl.compileAsync(scene, camera);
       gl.setRenderTarget(before);
-      return work;
+      return work.then(() => warmUp(gl, scene, camera, chain, () => gone));
     }).then(done, done);
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +161,7 @@ export default function Effects({ night, light, onSlow }) {
     if (night) chain.addPass(new UnrealBloomPass(area.clone(), 0.3, 0.45, 1.15));
     chain.addPass(new OutputPass());
     composer.current = chain;
-    picture.current = chain.readBuffer;
+    picture.current = chain;
     return () => {
       composer.current = null;
       picture.current = null;

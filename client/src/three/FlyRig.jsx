@@ -3,8 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { LIMITS, doorOf, heightAt } from './Town';
 
-const START = { eye: [9, 16.5, 47], aim: [1, 10.5, -14] };
-const PHONE = { eye: [5, 19, 62], aim: [2, 11, -14] };
+const START = { eye: [9, 16.5, 47], aim: [1, 14.8, -14] };
+const PHONE = { eye: [5, 19, 62], aim: [2, 13, -14] };
 const KEYS = {
   ArrowUp: 'north', w: 'north', ArrowDown: 'south', s: 'south', ArrowLeft: 'west', a: 'west', ArrowRight: 'east', d: 'east',
   q: 'left', e: 'right', t: 'tiltup', g: 'tiltdown', r: 'higher', f: 'lower', PageUp: 'higher', PageDown: 'lower', '+': 'in', '=': 'in', '-': 'out',

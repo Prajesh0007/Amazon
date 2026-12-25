@@ -83,6 +83,19 @@ export function Sky({ time }) {
           float ray = pow(noise(vec2(turn * 7.0, 2.0)), 2.4) + 0.7 * pow(noise(vec2(turn * 17.0, 9.0)), 3.0);
           return exp(-pow(far / size, 2.0)) + streaks * ray * (0.55 + 0.9 * noise(away * 24.0)) * exp(-far / (size * 11.0)) * smoothstep(size * 0.4, size * 1.6, far);
         }
+        /** Haze near the ground. Drawn straight to the screen, as on phones, three.js lays its fog over the finished colours, so the sky does too. */
+        void finish(vec3 color, float clear) {
+          #ifdef TONE_MAPPING
+            gl_FragColor = vec4(color, 1.0);
+          #else
+            gl_FragColor = vec4(mix(haze, color, clear), 1.0);
+          #endif
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #ifdef TONE_MAPPING
+            gl_FragColor.rgb = mix(linearToOutputTexel(vec4(haze, 1.0)).rgb, gl_FragColor.rgb, clear);
+          #endif
+        }
         void main() {
           vec3 w = normalize(way);
           float up = max(w.y, 0.0);
@@ -101,9 +114,7 @@ export function Sky({ time }) {
             // The sun itself, too bright to look at, veiled where a cloud is in front.
             float disc = max(dot(w, normalize(vec3(-0.75, 0.62, -0.66))), 0.0);
             color += vec3(1.0, 0.95, 0.85) * (smoothstep(0.99955, 0.9998, disc) * 6.0 + pow(disc, 900.0) * 0.9 + pow(disc, 60.0) * 0.16) * (1.0 - puff.a * 0.85);
-            gl_FragColor = vec4(mix(haze, color, smoothstep(-0.01, 0.075, w.y)), 1.0);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
+            finish(color, smoothstep(-0.01, 0.075, w.y));
             return;
           }
           vec2 at = w.xz / (up + 0.16) * 1.15 + time * vec2(0.006, 0.002);
@@ -153,12 +164,10 @@ export function Sky({ time }) {
           }
           // A little light caught in damp air, never over the disc itself.
           color += vec3(0.32, 0.35, 0.42) * facing * smoothstep(0.985, 1.0, far) * (exp(-(far - 1.0) * 2.6) * 0.07 + exp(-far * 0.24) * 0.04);
-          gl_FragColor = vec4(mix(haze, color, smoothstep(-0.01, 0.1, w.y)), 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          finish(color, smoothstep(-0.01, 0.1, w.y));
         }`,
     });
   }, [time]);
   useFrame(({ camera }, dt) => { dome.current.position.copy(camera.position); dome.current.material.uniforms.time.value += Math.min(dt, 0.1); });
-  return <mesh ref={dome} geometry={once('sky-dome', () => new SphereGeometry(300, 40, 24))} material={material} renderOrder={-10} />;
+  return <mesh ref={dome} name="sky" geometry={once('sky-dome', () => new SphereGeometry(300, 40, 24))} material={material} renderOrder={-10} />;
 }

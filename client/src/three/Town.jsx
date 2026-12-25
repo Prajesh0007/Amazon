@@ -3,7 +3,9 @@ import { tr } from '../i18n';
 import { useFrame } from '@react-three/fiber';
 import { AdditiveBlending, BoxGeometry, CanvasTexture, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { SERVICES } from '../lib/services';
-import { Cars, lap } from './traffic';
+import { Cars, garage, lap } from './traffic';
+import { built } from './Builder';
+import { Flag } from './flag';
 import { Copies, Many } from './instances';
 import { cityKit } from './kit';
 import { Crowd, LANDMARKS, Landmark } from './landmarks';
@@ -15,7 +17,7 @@ import { palmCrown } from './palms';
 import { Walker } from './people';
 import { oval, rounded, slab, wall } from './shapes';
 import { RoadPaint, mast, motorists, motorway, onRoad, roadLamps, roadSigns } from './highway';
-import { FILLERS, PLACES, TOWERS, filled } from './skyline';
+import { FILLERS, NEEDLE, PLACES, TOWERS, filled } from './skyline';
 import { Sky } from './sky';
 import { BLOCK, inLake, isPark, kerbAt, kerbs, middleOf } from './streets';
 import { crown, lampPost } from './street';
@@ -145,7 +147,7 @@ const planted = () => once('planted', () => {
   });
   for (let x = -57; x <= 57; x += 6) lamps.push([x + 1.5, QUAY - 2.9, 0, 1.45]);
   // Simple ones for all the other streets.
-  const saplings = kerbs(-98, 98, -112, 4).filter(([x, z]) => (z < -22.5 || Math.abs(x) > 60) && random() < 0.72 && !onRoad(x, z, 0.8) && !inLake(x, z, 0.6) && !trees.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 1.3) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))).map(([x, z]) => [x, z, random() * 6, 1.15 + random() * 0.45]);
+  const saplings = kerbs(-98, 98, -112, 4).filter(([x, z]) => (z < -22.5 || Math.abs(x) > (z > -11.5 ? 43 : 29)) && random() < 0.72 && !onRoad(x, z, 0.8) && !inLake(x, z, 0.6) && !trees.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 1.3) && !PLACES.some(([, px, pz, , k = 1]) => Math.hypot(px - x, pz - z) < (px === 5 ? 9 : 4.2 * k))).map(([x, z]) => [x, z, random() * 6, 1.15 + random() * 0.45]);
   return { palms, trees, lamps, saplings };
 });
 /** [x, z, width, depth]. */
@@ -307,10 +309,20 @@ function Near({ within, children, ...rest }) {
   return <group ref={group} {...rest}>{children}</group>;
 }
 
+const ALONE = { ground, square, quay, beach, motorway };
+const REPEATED = { pier, mast, 'date-palm': datePalm, 'shade-tree': shadeTree, sapling, 'lamp-post': lampPost, ...Object.fromEntries([...Object.entries(TOWERS).map(([kind, make]) => [`tower-${kind}`, make]), ...Object.entries(FILLERS).map(([kind, make]) => [`filler-${kind}`, make])]) };
+/** Builds everything while the pictures are still being fetched, one model at a time so the page stays alive. */
+export const cityParts = () => once('parts', async () => {
+  const kit = cityKit();
+  const jobs = [planted, everyoneParked, everyone, ...Object.entries(ALONE).map(([id, make]) => () => built(id, make)), ...Object.entries(REPEATED).map(([id, make]) => () => built(id, make, id.length - 1)), ...Object.keys(LANDMARKS).map((id) => () => built(`landmark-${id}`, LANDMARKS[id].make)), ...garage()];
+  for (const job of jobs) { job(); await new Promise((next) => { setTimeout(next); }); }
+  return kit;
+});
+
 const SEA = [900, 500];
 export function Town({ onOpen, large, sky }) {
   const night = sky !== 'day';
-  const { car } = use(cityKit());
+  use(cityParts());
   const { palms, trees, lamps, saplings } = planted();
   useEffect(() => { setNight(night); }, [night]);
   return (
@@ -326,6 +338,7 @@ export function Town({ onOpen, large, sky }) {
       <Yachts />
       {Object.keys(TOWERS).map((kind) => <Many key={kind} id={`tower-${kind}`} make={TOWERS[kind]} spots={PLACES.filter(([name]) => name === kind).map(([, ...place]) => place)} shadow={false} />)}
       {Object.keys(FILLERS).map((kind) => <Many key={kind} id={`filler-${kind}`} make={FILLERS[kind]} spots={filled()[kind]} shadow={false} />)}
+      <Flag position={[NEEDLE.x, NEEDLE.top - 0.4, NEEDLE.z]} night={night} />
       <Model id="motorway" make={motorway} />
       <RoadPaint night={night} />
       {roadSigns().map((sign) => <Sign key={sign.id} {...sign} />)}
@@ -337,7 +350,7 @@ export function Town({ onOpen, large, sky }) {
       {night && <Copies geometry={lying(3.6, 3.2)} material={glow('#ffb870', 0.42)} spots={pools()} receive={false} />}
       {night && <Copies geometry={lying(6.5, 6.5)} material={glow('#ff9440', 0.3)} spots={smudges()} receive={false} />}
       {SERVICES.map((service) => <Home key={service.id} service={service} onOpen={onOpen} large={large} night={night} />)}
-      <Cars car={car} moving={everyone()} parked={everyoneParked()} night={night} />
+      <Cars moving={everyone()} parked={everyoneParked()} night={night} />
       {PEOPLE.slice(0, large ? 5 : undefined).map(([look, x, z, reach, start]) => <Near within={24} key={`${x},${z}`} position={[x, 0, z]}><Walker look={look} z={0} reach={reach} start={start} /></Near>)}
     </group>
   );

@@ -1,17 +1,13 @@
 import { createContext } from 'react';
 import { MeshBasicMaterial, PlaneGeometry } from 'three';
-import Builder from './Builder';
+import { built } from './Builder';
 import { NO_SHADOW, materialFor, once, signMaterial, softSpot } from './materials';
 
 export const Night = createContext(false);
 
 /** Builds a model the first time it is shown and keeps it, so going back to a page is instant. */
 export function Model({ id, make, ...rest }) {
-  const meshes = once(`model:${id}`, () => {
-    const builder = new Builder(id.length * 131 + id.charCodeAt(1));
-    make(builder);
-    return builder.finish();
-  });
+  const meshes = built(id, make);
   return (
     <group {...rest}>
       {meshes.map(([name, geometry]) => (

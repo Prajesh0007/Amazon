@@ -243,7 +243,7 @@ export default function Stage({ scene, id, sky }) {
           <Weather sky={sky} close={scene !== 'town'} size={setup.light} detail={light ? 1024 : town ? 4096 : 2048} />
           <Suspense fallback={null}>
             {town && !light && !still && <Effects night={night} light={plain} onSlow={() => setPlain(true)} />}
-            {town && <Prepare wait={skyFor(sky)} onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
+            {town && <Prepare wait={skyFor(sky)} onReady={() => setReady(true)} onShown={() => window.dispatchEvent(new Event('city-ready'))} />}
             {town ? <FlyRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
             <Subject scene={scene} id={id} still={still} large={light} sky={sky} onOpen={town ? open : undefined} />
           </Suspense>
