@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, MeshPhysicalMaterial, MeshStand
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { addMaterials, once, ripples } from './materials';
 import { frondMaterial } from './palms';
-import { dusk } from './sky';
+import { mirrored } from './sky';
 
 /*
  * What the city is made of: photographed surfaces, skies and one car. Everything is on this site's own
@@ -35,26 +35,26 @@ const uneven = (material, strength) => {
   return material;
 };
 
-async function carParts() {
-  const [parts, bytes] = await Promise.all([fetch('/city/car.json').then((r) => r.json()), fetch('/city/car.bin').then((r) => r.arrayBuffer())]);
-  return parts.map(({ name, count, tri, pos, nor, idx }) => {
+async function carParts(name) {
+  const [parts, bytes] = await Promise.all([fetch(`/city/${name}.json`).then((r) => r.json()), fetch(`/city/${name}.bin`).then((r) => r.arrayBuffer())]);
+  return parts.map(({ name: part, count, tri, pos, nor, idx }) => {
     const geometry = new BufferGeometry();
     const near = new Int16Array(bytes, pos, count * 3);
     geometry.setAttribute('position', new BufferAttribute(Float32Array.from(near, (v) => v / 32000), 3));
     const way = new Int8Array(bytes, nor, count * 4);
     geometry.setAttribute('normal', new BufferAttribute(Float32Array.from({ length: count * 3 }, (_, i) => way[Math.floor(i / 3) * 4 + (i % 3)] / 127), 3));
     geometry.setIndex(new BufferAttribute(new Uint16Array(bytes, idx, tri * 3), 1));
-    return [name, geometry];
+    return [part, geometry];
   });
 }
 
 /** The sky that lights everything and shows in every window. Only the one in use is fetched. */
-export const skyFor = (night) => once(`hdr:${night}`, async () => (night ? dusk() : new HDRLoader().loadAsync('/city/day.hdr')));
+export const skyFor = (time) => once(`hdr:${time}`, async () => (time === 'day' ? new HDRLoader().loadAsync('/city/day.hdr') : mirrored(time)));
 
 export const cityKit = () => once('kit', async () => {
   const sets = [...TOWERS, ...Object.keys(GROUNDS)];
   const names = sets.flatMap((name) => [name, `${name}-n`, `${name}-r`, ...(TOWERS.includes(name) ? [`${name}-e`] : [])]);
-  const [pictures, car] = await Promise.all([Promise.all(names.map((name) => picture(name, !/-[nr]$/.test(name)))), carParts()]);
+  const [pictures, near, far, tiny] = await Promise.all([Promise.all(names.map((name) => picture(name, !/-[nr]$/.test(name)))), carParts('car'), carParts('car-far'), carParts('car-tiny')]);
   const get = Object.fromEntries(names.map((name, i) => [name, pictures[i]]));
   const tower = (name, options) => () => new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], metalnessMap: get[`${name}-r`], metalness: 1, emissive: new Color('#ffffff'), emissiveMap: get[`${name}-e`], emissiveIntensity: 0, ...options });
   const ground = (name, options) => () => uneven(new MeshStandardMaterial({ vertexColors: true, map: get[name], normalMap: get[`${name}-n`], roughnessMap: get[`${name}-r`], ...options }), name === 'lawn' ? 0.35 : 1);
@@ -74,5 +74,5 @@ export const cityKit = () => once('kit', async () => {
     clear: () => new MeshStandardMaterial({ vertexColors: true, color: '#e4f3f6', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.24, depthWrite: false, envMapIntensity: 3 }),
     pool: () => new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0, normalMap: ripples(), normalScale: { x: 0.16, y: 0.16 }, clearcoat: 1, envMapIntensity: 2, emissive: new Color('#1fb6c4'), emissiveIntensity: 0 }),
   }, { ...GROUNDS, pool: [1.6, 1.6] }, { 'tower-blue': [0, 4.2], 'tower-band': [0, 3.4], 'tower-warm': [0, 2.1], 'tower-pale': [0, 1.9], pool: [0.04, 0.55] });
-  return { car };
+  return { car: { near, far, tiny } };
 });

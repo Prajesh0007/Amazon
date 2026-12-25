@@ -44,10 +44,10 @@ export function Sea({ size, small }) {
 
 /** The promenade, with its glass railing, planters, steps and the quay wall. */
 export function quay(b) {
-  b.box('paving', [150, 0.1, 3.2], [0, -0.05, QUAY - 1.6], '#c9bda8');
-  b.box('travertine', [150, 0.14, 0.5], [0, 0.02, QUAY - 0.25], '#ffffff', { r: 0.03 });
-  b.box('travertine', [150, 1.6, 0.3], [0, -0.78, QUAY - 0.12], '#d9d2c4');
-  b.box('concrete', [150, 0.5, 0.06], [0, -0.75, QUAY + 0.06], '#4d5a50'); // The line the tide leaves.
+  b.box('paving', [420, 0.1, 3.2], [0, -0.05, QUAY - 1.6], '#c9bda8');
+  b.box('travertine', [420, 0.14, 0.5], [0, 0.02, QUAY - 0.25], '#ffffff', { r: 0.03 });
+  b.box('travertine', [420, 1.6, 0.3], [0, -0.78, QUAY - 0.12], '#d9d2c4');
+  b.box('concrete', [420, 0.5, 0.06], [0, -0.75, QUAY + 0.06], '#4d5a50'); // The line the tide leaves.
   for (let x = -60; x < 60; x += 1.2) {
     if ([-9, 6, 19].some((pier) => Math.abs(x + 0.6 - pier) < 0.7)) continue;
     b.box('clear', [1.12, 0.24, 0.012], [x + 0.6, 0.25, QUAY - 0.2], '#ffffff');

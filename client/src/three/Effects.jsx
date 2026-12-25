@@ -84,8 +84,9 @@ export function Prepare({ wait, onReady }) {
   return null;
 }
 
-/** Soft shade where surfaces meet, and a glow round lamps at night. `onSlow` is called once if the graphics card cannot keep up. */
-export default function Effects({ night, onSlow }) {
+/** Soft shade where surfaces meet, and a glow round lamps at night. `onSlow` is called once if the graphics card cannot keep up, and
+ * `light` then leaves out the shade. The rest stays: drawing straight to the page would mean making every material again. */
+export default function Effects({ night, light, onSlow }) {
   const composer = useRef(null);
   const timing = useRef({ frames: 0, spent: 0 });
   const { gl, scene, camera, size, viewport } = useThree();
@@ -102,10 +103,9 @@ export default function Effects({ night, onSlow }) {
       shade.uniforms.depth.value = from.depthTexture;
       draw(renderer, to, from);
     };
-    chain.addPass(shade);
     const lay = new ShaderPass(LAY);
     lay.uniforms.size.value = area;
-    chain.addPass(lay);
+    if (!light) [shade, lay].forEach((pass) => chain.addPass(pass));
     if (night) chain.addPass(new UnrealBloomPass(area.clone(), 0.3, 0.45, 1.15));
     chain.addPass(new OutputPass());
     composer.current = chain;
@@ -116,7 +116,7 @@ export default function Effects({ night, onSlow }) {
       chain.passes.forEach((pass) => pass.dispose?.());
       chain.dispose();
     };
-  }, [gl, scene, camera, size, viewport.dpr, night]);
+  }, [gl, scene, camera, size, viewport.dpr, night, light]);
   useFrame((_, dt) => {
     composer.current?.render(dt);
     const watch = timing.current;

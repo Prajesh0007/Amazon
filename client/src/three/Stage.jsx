@@ -3,8 +3,9 @@ import { useGo } from '../components/Link';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { EquirectangularReflectionMapping, MathUtils, Vector3 } from 'three';
-import { MapControls } from 'three/addons/controls/MapControls.js';
 import Effects, { Prepare } from './Effects';
+import FlyRig from './FlyRig';
+import { HAZE } from './sky';
 import { Night } from './Model';
 import { skyFor } from './kit';
 import { makeSky, setNight } from './materials';
@@ -13,7 +14,7 @@ import { Walker } from './people';
 import { FrontDoor, Parcel } from './props';
 import { Route } from './route';
 import { Forecourt, LightPool, MovingRoad } from './street';
-import { LIMITS, Town, doorOf, heightAt } from './Town';
+import { Town } from './Town';
 import { Vehicle, sizeOf } from './vehicles';
 
 /**
@@ -39,100 +40,6 @@ function Rig({ from, look, span, sway, drift = 0, orbit = 0 }) {
     camera.position.y += lean.current[1] * distance * 0.3 + Math.abs(along) * distance * 0.24;
     camera.position.add(target.current);
     camera.lookAt(target.current);
-  });
-  return null;
-}
-
-const START = { target: [1, 10.5, -14], eye: [9, 16.5, 47] };
-const PHONE = { target: [2, 11, -14], eye: [5, 19, 62] };
-const KEYS = { ArrowUp: 'north', w: 'north', ArrowDown: 'south', s: 'south', ArrowLeft: 'west', a: 'west', ArrowRight: 'east', d: 'east', q: 'left', e: 'right', '+': 'in', '=': 'in', '-': 'out' };
-
-/**
- * Takes the visitor anywhere in the city. Dragging moves over the ground, the right button or two fingers turn,
- * the wheel or a pinch goes nearer. Keys and the buttons on the page do the same.
- */
-function CityRig({ going, small }) {
-  const { gl, camera, set } = useThree();
-  const controls = useRef(null);
-  const moves = useRef(new Set());
-  const state = useRef({ intro: 0, near: 0, from: null });
-  useEffect(() => {
-    const { target, eye } = small ? PHONE : START;
-    camera.position.set(...eye);
-    camera.layers.enable(1);
-    const map = new MapControls(camera, gl.domElement);
-    map.target.set(...target);
-    Object.assign(map, { enableDamping: true, dampingFactor: 0.07, minDistance: 2.6, maxDistance: 85, minPolarAngle: 0.12, maxPolarAngle: 1.52, zoomToCursor: true, rotateSpeed: 0.55, zoomSpeed: 0.9 });
-    controls.current = map;
-    set({ controls: map });
-    const stopIntro = () => { state.current.intro = 1; };
-    map.addEventListener('start', stopIntro);
-    const press = (on) => (event) => {
-      if (event.target.closest?.('input, textarea, select, dialog') || event.metaKey || event.ctrlKey) return;
-      const move = KEYS[event.key];
-      if (move) { moves.current[on ? 'add' : 'delete'](move); stopIntro(); if (on && event.key.startsWith('Arrow')) event.preventDefault(); }
-    };
-    const [down, up] = [press(true), press(false)];
-    const told = ({ detail: { move, on } }) => {
-      stopIntro();
-      if (move !== 'home') moves.current[on ? 'add' : 'delete'](move);
-      else if (on) { map.target.set(...target); camera.position.set(...eye); }
-    };
-    const let_go = () => moves.current.clear();
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', let_go);
-    window.addEventListener('city-move', told);
-    return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', let_go);
-      window.removeEventListener('city-move', told);
-      set({ controls: null });
-      map.dispose();
-    };
-  }, [camera, gl, set, small]);
-  useFrame((_, step) => {
-    const dt = Math.min(step, 0.05);
-    const map = controls.current;
-    const now = state.current;
-    if (!map) return;
-    if (going) {
-      // Down to the door of the building that was chosen.
-      now.from ??= { eye: camera.position.clone(), target: map.target.clone() };
-      map.enabled = false;
-      now.near = Math.min(1, now.near + dt / 0.95);
-      const eased = now.near * now.near * (3 - 2 * now.near);
-      const [eye, aim] = doorOf(going);
-      camera.position.lerpVectors(now.from.eye, new Vector3(...eye), eased);
-      map.target.lerpVectors(now.from.target, new Vector3(...aim), eased);
-      camera.lookAt(map.target);
-      return;
-    }
-    const eye = camera.position;
-    const away = eye.distanceTo(map.target);
-    if (now.intro < 1) {
-      now.intro = Math.min(1, now.intro + dt / 6);
-      eye.sub(map.target).applyAxisAngle(camera.up, dt * 0.05 * (1 - now.intro)).add(map.target); // A slow first turn, until someone takes over.
-    }
-    const pressed = (name) => (moves.current.has(name) ? 1 : 0);
-    const [along, across, turn, zoom] = [pressed('north') - pressed('south'), pressed('east') - pressed('west'), pressed('right') - pressed('left'), pressed('out') - pressed('in')];
-    if (along || across) {
-      const ahead = new Vector3().subVectors(map.target, eye).setY(0).normalize();
-      const step3 = ahead.clone().multiplyScalar(along).add(ahead.cross(camera.up).multiplyScalar(across)).multiplyScalar(dt * Math.max(3, away * 0.75));
-      map.target.add(step3);
-      eye.add(step3);
-    }
-    if (turn) eye.sub(map.target).applyAxisAngle(camera.up, -turn * dt * 1.2).add(map.target);
-    if (zoom) eye.sub(map.target).multiplyScalar(MathUtils.clamp((away * (1 + zoom * dt * 1.3)), map.minDistance, map.maxDistance) / away).add(map.target);
-    // Inside the city, and never through a wall or a roof.
-    const kept = map.target.clone();
-    kept.set(MathUtils.clamp(kept.x, -LIMITS.x, LIMITS.x), MathUtils.clamp(kept.y, 0, 14), MathUtils.clamp(kept.z, LIMITS.north, LIMITS.south));
-    eye.add(kept.clone().sub(map.target));
-    map.target.copy(kept);
-    map.update();
-    const floor = heightAt(eye.x, eye.z);
-    if (eye.y < floor) { eye.y += (floor - eye.y) * (1 - Math.exp(-14 * dt)); camera.lookAt(map.target); }
   });
   return null;
 }
@@ -182,7 +89,8 @@ function Sun({ night, size, detail, follow }) {
 }
 
 /** Sky reflections, sun or moon, and the day or night state of every lamp and window. */
-function Weather({ night, size, detail, close }) {
+function Weather({ sky: time, size, detail, close }) {
+  const night = time !== 'day';
   const get = useThree((state) => state.get);
   useEffect(() => {
     const { gl, scene, invalidate } = get();
@@ -190,11 +98,11 @@ function Weather({ night, size, detail, close }) {
       // Over the city a photographed sky does this, as soon as it has arrived.
       let gone = false;
       setNight(night);
-      skyFor(night).then((sky) => {
+      skyFor(time).then((sky) => {
         if (gone) return;
         sky.mapping = EquirectangularReflectionMapping;
         scene.environment = sky;
-        scene.environmentIntensity = night ? 0.48 : 0.17;
+        scene.environmentIntensity = { day: 0.17, evening: 0.48, night: 0.4 }[time];
       }, () => {});
       return () => { gone = true; };
     }
@@ -207,11 +115,11 @@ function Weather({ night, size, detail, close }) {
       scene.environment = null;
       sky.dispose();
     };
-  }, [get, night, close]);
+  }, [get, time, night, close]);
   return (
     <>
       {night && close && <pointLight position={[-size * 0.45, size * 0.55, size * 0.8]} color="#ffd2a0" intensity={size * size * 1.1} />}
-      {!close && <hemisphereLight args={night ? ['#4a6aa8', '#94603c', 1.35] : ['#cfe3f5', '#c9b391', 0.75]} />}
+      {!close && <hemisphereLight args={{ day: ['#cfe3f5', '#c9b391', 0.75], evening: ['#4a6aa8', '#94603c', 1.35], night: ['#34496f', '#7a563a', 1.5] }[time]} />}
       <Sun night={night} size={size} detail={detail} follow={!close} />
     </>
   );
@@ -241,7 +149,7 @@ function SetDown({ children, still }) {
 }
 
 const SCENES = {
-  town: { from: START.eye, light: 31, fov: 36 },
+  town: { from: [9, 16.5, 47], light: 31, fov: 36 },
   hub: { from: [2.7, 1.75, 6.6], look: [0, 0.8, 0.1], span: [3.25, 2.5], sway: 0.26, drift: 0.08, orbit: 0.85, light: 3.4, fov: 26 },
   vehicle: { from: [2.6, 1.25, 4.4], look: [0, 0.17, 0], span: [1.35, 0.72], sway: 0.4, drift: 0.12, orbit: 1.1, light: 1.5, fov: 18 },
   parcel: { from: [2.2, 1.7, 4.4], look: [0, 0.32, 0], span: [2.1, 1.5], sway: 0.35, drift: 0.12, orbit: 0.9, light: 2.8, fov: 26 },
@@ -270,8 +178,8 @@ const framing = (scene, id) => {
   return height ? { ...setup, look: [0, height / 2 - 0.06, 0.1], span: [setup.span[0], height + 0.62] } : setup;
 };
 
-function Subject({ scene, id, onOpen, still, large, night }) {
-  if (scene === 'town') return <Town onOpen={onOpen} large={large} night={night} />;
+function Subject({ scene, id, onOpen, still, large, sky }) {
+  if (scene === 'town') return <Town onOpen={onOpen} large={large} sky={sky} />;
   if (scene === 'vehicle') {
     return <><MovingRoad speed={still ? 0 : 1.7} /><group key={id} dispose={null}><DriveIn still={still}><Vehicle kind={id} speed={still ? 0 : 16} scale={scaleOf(id)} /></DriveIn></group></>;
   }
@@ -288,9 +196,8 @@ const onScroll = (changed) => {
 };
 const useCovered = (pinned) => useSyncExternalStore(onScroll, () => pinned && window.scrollY > window.innerHeight * 0.95);
 
-const HAZE = { day: '#d3dce0', night: '#6a6488' };
-
-export default function Stage({ scene, id, night }) {
+export default function Stage({ scene, id, sky }) {
+  const night = sky !== 'day';
   const box = useRef(null);
   const visible = useInView(box, { margin: '80px' });
   const covered = useCovered(scene === 'hub');
@@ -320,14 +227,14 @@ export default function Stage({ scene, id, night }) {
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', toneMappingExposure: 0.95 }}
         style={{ touchAction: town ? 'none' : 'pan-y' }}
       >
-        {town && <fog key={String(night)} attach="fog" args={[night ? HAZE.night : HAZE.day, 60, 250]} />}
+        {town && <fog key={sky} attach="fog" args={[HAZE[sky], 60, 250]} />}
         <Night.Provider value={night}>
-          <Weather night={night} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
+          <Weather sky={sky} close={scene !== 'town'} size={setup.light} detail={small ? 1024 : town ? 4096 : 2048} />
           <Suspense fallback={null}>
-            {town && !plain && !still && <Effects night={night} onSlow={() => setPlain(true)} />}
-            {town && <Prepare wait={skyFor(night)} onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
-            {town ? <CityRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
-            <Subject scene={scene} id={id} still={still} large={small} night={night} onOpen={town ? open : undefined} />
+            {town && !small && !still && <Effects night={night} light={plain} onSlow={() => setPlain(true)} />}
+            {town && <Prepare wait={skyFor(sky)} onReady={() => { setReady(true); window.dispatchEvent(new Event('city-ready')); }} />}
+            {town ? <FlyRig going={going} small={small} /> : <Rig {...setup} sway={still ? 0 : setup.sway} drift={still ? 0 : setup.drift} orbit={still ? 0 : setup.orbit} />}
+            <Subject scene={scene} id={id} still={still} large={small} sky={sky} onOpen={town ? open : undefined} />
           </Suspense>
         </Night.Provider>
       </Canvas>

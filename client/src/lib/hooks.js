@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { tr } from '../i18n';
 import { useLocation } from 'react-router-dom';
 import api, { fieldsFrom, messageFrom } from '../api/apiClient';
+import useAppStore from '../store/useAppStore';
+import { skyAt } from './daytime';
 
 /**
  * Loads one address and reloads when the address or params change. A slow answer to an old
@@ -58,6 +60,13 @@ export function useNow(every = 30_000) {
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => setNow(Date.now()), every);
   return now;
+}
+
+/** The sky over the city: what the clock says, or what was chosen. */
+export function useSky() {
+  const chosen = useAppStore((state) => state.sky);
+  const now = useNow(60_000);
+  return chosen || skyAt(new Date(now));
 }
 
 /** A menu that closes on Escape, on a press outside it, and when the page changes. */

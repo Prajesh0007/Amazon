@@ -129,9 +129,11 @@ export const filled = () => once('filled', () => {
     const quarter = Math.sin(x * 0.045 + 1) + Math.sin(z * 0.06);
     if (random() * 2 - 0.9 < quarter && clear(x, z, 1)) out[far[Math.floor(random() * far.length)]].push([x, z, Math.floor(random() * 4) * 0.4, 0.62 + random() ** 2 * 0.95]);
   }
-  for (let i = 0; i < 560; i += 1) {
-    const x = (random() - 0.5) * 190;
-    const z = -34 - random() * 74;
+  for (let i = 0; i < 960; i += 1) {
+    // The old town behind the motorway, then the suburbs along the coast on both sides.
+    const coast = i >= 560;
+    const x = coast ? (random() < 0.5 ? -1 : 1) * (60 + random() * 90) : (random() - 0.5) * 190;
+    const z = coast ? 2 - random() * 66 : -34 - random() * 74;
     if (clear(x, z, 1.5)) out[low[Math.floor(random() * low.length)]].push([x, z, Math.floor(random() * 4) * (Math.PI / 2) + 0.12, 0.8 + random() * 0.5]);
   }
   return out;

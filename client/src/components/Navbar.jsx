@@ -4,7 +4,7 @@ import { ChevronDown, Heart, Moon, ShoppingCart, Sun, UserRound } from 'lucide-r
 import useAppStore, { isDemo } from '../store/useAppStore';
 import useAuthStore from '../store/useAuthStore';
 import useCartStore, { countItems } from '../store/useCartStore';
-import { useMenu } from '../lib/hooks';
+import { useMenu, useSky } from '../lib/hooks';
 import LanguagePicker from './LanguagePicker';
 import SearchSuggestions from './SearchSuggestions';
 import Updates from './Updates';
@@ -51,11 +51,10 @@ function AccountMenu({ user }) {
   );
 }
 
-const ThemeButton = ({ className }) => {
-  const { theme, toggleTheme } = useAppStore();
-  const dark = theme === 'dark';
+const ThemeButton = ({ dark, className }) => {
+  const setTheme = useAppStore((state) => state.setTheme);
   return (
-    <button type="button" onClick={toggleTheme} className={className} aria-label={dark ? 'Switch to day' : 'Switch to night'}>
+    <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} className={className} aria-label={dark ? 'Switch to day' : 'Switch to night'}>
       {dark ? <Sun size={21} aria-hidden="true" /> : <Moon size={21} aria-hidden="true" />}
     </button>
   );
@@ -63,12 +62,13 @@ const ThemeButton = ({ className }) => {
 
 /** On the street there is no shop bar, only the few things every visitor may need. */
 export function SkyBar() {
+  const sky = useSky();
   const { user, ready } = useAuthStore();
   const demo = useAppStore(isDemo);
   return (
     <nav aria-label="Your things" className="keep-header absolute right-3 top-3 z-30 flex items-center gap-1.5 rounded-[18px] border bg-paper/90 p-1.5 pb-2 sm:right-5 sm:top-5">
       <LanguagePicker />
-      <ThemeButton className="grid size-10 place-items-center icon-key" />
+      <ThemeButton dark={sky !== 'day'} className="grid size-10 place-items-center icon-key" />
       {user ? <AccountMenu user={user} /> : ready && !demo && <Link to="/login" state={{ from: '/' }} className="btn btn-primary btn-small ml-1">Sign in</Link>}
     </nav>
   );
@@ -77,6 +77,7 @@ export function SkyBar() {
 export default function Navbar() {
   const { user, ready } = useAuthStore();
   const demo = useAppStore(isDemo);
+  const dark = useAppStore((state) => state.theme === 'dark');
   const count = useCartStore(countItems);
   const location = useLocation();
   const shopping = location.pathname === '/shopping-hub';
@@ -99,7 +100,7 @@ export default function Navbar() {
 
         <nav className="ml-auto flex items-center gap-1.5" aria-label="Your things">
           <LanguagePicker />
-          <ThemeButton className="grid size-10 place-items-center icon-key sm:size-11" />
+          <ThemeButton dark={dark} className="grid size-10 place-items-center icon-key sm:size-11" />
           <Link to="/wishlist" className="hidden size-11 place-items-center icon-key sm:grid" aria-label="Saved items"><Heart size={21} aria-hidden="true" /></Link>
           <Link to="/cart" className="relative grid size-10 place-items-center icon-key sm:size-11" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
             <ShoppingCart size={21} aria-hidden="true" />

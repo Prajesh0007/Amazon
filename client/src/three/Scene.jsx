@@ -42,8 +42,8 @@ class Quietly extends Component {
  * A 3D model. It is decoration for assistive technology: everything it does is also
  * available as ordinary links and text next to it.
  */
-export default function Scene({ scene = 'hub', id, className = '', fallback = null, fallen }) {
-  const night = useAppStore((state) => state.theme === 'dark');
+export default function Scene({ scene = 'hub', id, className = '', fallback = null, fallen, sky }) {
+  const dark = useAppStore((state) => state.theme === 'dark');
   const drawn = canDraw();
   useEffect(() => { if (!drawn) fallen?.(); }); // Lets the page take away what it shows while waiting.
   if (!drawn) return fallback;
@@ -51,7 +51,7 @@ export default function Scene({ scene = 'hub', id, className = '', fallback = nu
     <Quietly fallback={fallback} fallen={fallen}>
       <div className={className} aria-hidden="true">
         <Suspense fallback={null}>
-          <Stage scene={scene} id={id} night={night} />
+          <Stage scene={scene} id={id} sky={sky || (dark ? 'night' : 'day')} />
         </Suspense>
       </div>
     </Quietly>
