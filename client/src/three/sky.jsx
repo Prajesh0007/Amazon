@@ -55,14 +55,29 @@ export function Sky({ time }) {
       fragmentShader: `
         varying vec3 way;
         uniform float time, night, stars, moonlight;
-        // Where each sea lies, how wide it is and how dark: Imbrium, Serenitatis, Tranquillitatis, Crisium, Fecunditatis, Nectaris, Nubium, Humorum, Procellarum.
-        const vec4 SEAS[9] = vec4[9](vec4(-0.26, 0.44, 0.33, 1.0), vec4(0.22, 0.42, 0.21, 0.95), vec4(0.38, 0.12, 0.25, 1.0), vec4(0.72, 0.28, 0.115, 1.0), vec4(0.62, -0.12, 0.17, 0.85), vec4(0.45, -0.24, 0.1, 0.8), vec4(-0.2, -0.32, 0.24, 0.85), vec4(-0.5, -0.38, 0.13, 0.95), vec4(-0.6, 0.12, 0.33, 0.9));
+        // Where the dark seas lie on a full moon that has just risen, as wide as they are and as dark: x, y, size, darkness.
+        const vec4 SEAS[14] = vec4[14](vec4(-0.3, 0.82, 0.115, 1.0), vec4(0.1, 0.74, 0.19, 0.9), vec4(-0.17, 0.5, 0.25, 1.0), vec4(-0.5, 0.33, 0.18, 0.95), vec4(0.2, 0.5, 0.11, 0.9), vec4(-0.36, 0.06, 0.17, 0.8), vec4(-0.68, 0.02, 0.12, 0.8), vec4(-0.6, -0.24, 0.26, 1.0), vec4(-0.38, -0.5, 0.25, 0.95), vec4(-0.04, -0.4, 0.24, 1.0), vec4(0.2, -0.28, 0.18, 0.95), vec4(0.3, -0.57, 0.12, 0.95), vec4(-0.1, -0.74, 0.17, 0.75), vec4(0.0, -0.94, 0.05, 0.8));
         const vec3 moon = vec3(0.1086, 0.1392, -0.9843);
         uniform vec3 high, mid, low, ember, cloud, shade, glow, haze;
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         vec3 hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         float puffs(vec2 p) { float sum = 0.0, part = 0.5; for (int i = 0; i < 5; i++) { sum += part * noise(p); p = p * 2.03 + 17.0; part *= 0.5; } return sum; }
+        /** How much of a sea there is at a spot: its edges are bays and capes, and lava fills it unevenly. */
+        float seasAt(vec2 p) {
+          vec2 bent = p + (vec2(puffs(p * 4.0 + 3.1), puffs(p * 4.0 + 11.7)) - 0.48) * 0.36 + (vec2(puffs(p * 14.0 + 5.0), puffs(p * 14.0 + 17.0)) - 0.48) * 0.15;
+          float dry = 1.0;
+          for (int i = 0; i < 14; i++) dry *= 1.0 - SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.62, SEAS[i].z * 1.14, distance(bent, SEAS[i].xy)));
+          return clamp((1.0 - dry) * (0.78 + 0.45 * puffs(p * 7.0 + 31.0)), 0.0, 1.0);
+        }
+        /** A young crater: a bright spot with streaks of dust thrown out round it. */
+        float splash(vec2 p, vec2 at, float size, float streaks) {
+          vec2 away = p - at;
+          float far = length(away);
+          float turn = atan(away.y, away.x);
+          float ray = pow(noise(vec2(turn * 7.0, 2.0)), 2.4) + 0.7 * pow(noise(vec2(turn * 17.0, 9.0)), 3.0);
+          return exp(-pow(far / size, 2.0)) + streaks * ray * (0.55 + 0.9 * noise(away * 24.0)) * exp(-far / (size * 11.0)) * smoothstep(size * 0.4, size * 1.6, far);
+        }
         void main() {
           vec3 w = normalize(way);
           float up = max(w.y, 0.0);
@@ -92,40 +107,32 @@ export function Sky({ time }) {
           // The band of the Milky Way.
           float band = exp(-pow(dot(w, normalize(vec3(0.52, 0.42, -0.74))) * 5.2, 2.0));
           color += vec3(0.055, 0.062, 0.1) * band * (0.35 + 0.9 * puffs(w.xy * 5.0 + w.z * 3.0)) * clear;
-          // The moon as it looks from India: its dark seas where they really are, craters, rays from Tycho, and an edge in shadow.
+          // A full moon, as it looks through a long lens. With the sun behind us there are no shadows on it, only bright and dark ground.
           vec3 side = normalize(cross(moon, vec3(0.0, 1.0, 0.0)));
-          vec2 disc = vec2(dot(w, side), dot(w, cross(side, moon))) / 0.034;
+          vec2 disc = vec2(dot(w, side), dot(w, cross(side, moon))) / 0.043;
           float far = length(disc);
           float facing = step(0.0, dot(w, moon)) * moonlight;
           if (far < 1.0 && facing > 0.0) {
-            vec3 ball = vec3(disc, sqrt(1.0 - far * far));
-            vec2 flat_ = disc * (1.0 + 0.28 * far * far); // The ground turns away near the edge.
-            vec2 rough = flat_ + (vec2(puffs(flat_ * 4.0 + 3.1), puffs(flat_ * 4.0 + 11.7)) - 0.48) * 0.34;
-            float seas = 0.0;
-            for (int i = 0; i < 9; i++) seas = max(seas, SEAS[i].w * (1.0 - smoothstep(SEAS[i].z * 0.62, SEAS[i].z * 1.12, distance(rough, SEAS[i].xy))));
-            seas *= 0.78 + 0.44 * puffs(flat_ * 9.0);
-            float ground = 0.80 + 0.3 * (puffs(flat_ * 6.5 + 20.0) - 0.5) + 0.2 * (puffs(flat_ * 19.0) - 0.5);
-            // Craters of three sizes: a dark floor, a bright wall on the side away from the sun.
+            float deep = sqrt(1.0 - far * far);
+            vec2 spot = disc * (1.0 + 0.16 * far * far); // The ground turns away near the edge.
+            float dark = seasAt(spot);
+            float soil = 0.62 + 0.42 * (puffs(spot * 6.0 + 20.0) - 0.48) + 0.5 * (puffs(spot * 17.0 + 4.0) - 0.48) + 0.13 * smoothstep(-0.2, 0.9, spot.x);
+            // Pale rings and specks where smaller things have struck.
             for (int k = 0; k < 3; k++) {
-              float grid = k == 0 ? 5.0 : k == 1 ? 10.0 : 19.0;
-              vec2 cell = floor(flat_ * grid);
+              float grid = k == 0 ? 6.0 : k == 1 ? 11.0 : 18.0;
+              vec2 cell = floor(spot * grid);
               vec3 pick = hash3(vec3(cell, float(k) * 7.0 + 2.0));
-              if (pick.z > 0.55) continue;
-              vec2 off = (flat_ * grid - cell - 0.3 - 0.4 * pick.xy) / (0.13 + 0.15 * pick.x);
-              float d = length(off);
-              ground += (exp(-pow((d - 1.0) * 4.0, 2.0)) * dot(off / max(d, 0.01), vec2(0.8, -0.3)) * 0.17 - 0.09 * (1.0 - smoothstep(0.5, 0.95, d))) * (1.0 - seas * 0.6);
+              float d = length(spot * grid - cell - 0.3 - 0.4 * pick.xy) / (0.1 + 0.15 * pick.x);
+              if (pick.z < 0.5) soil += (exp(-pow((d - 1.0) * 3.0, 2.0)) * 0.1 - 0.05 * (1.0 - smoothstep(0.3, 0.9, d))) * (1.0 - dark * 0.7);
             }
-            vec2 tycho = flat_ - vec2(-0.14, -0.72);
-            float reach = length(tycho);
-            float ray = pow(max(0.0, noise(vec2(atan(tycho.y, tycho.x) * 5.0, 3.0))), 3.0);
-            ground += 0.26 * exp(-reach * 9.0) + 0.2 * ray * exp(-reach * 1.5) * (1.0 - seas * 0.5);
-            float lit = smoothstep(-0.04, 0.5, dot(ball, normalize(vec3(-0.66, 0.16, 0.74))));
-            vec3 surface = vec3(0.93, 0.89, 0.81) * ground * mix(1.0, 0.44, seas) * mix(vec3(1.0), vec3(0.93, 0.97, 1.05), seas);
-            surface *= (0.018 + 0.8 * lit) * (0.82 + 0.18 * ball.z);
-            color = mix(color, surface, smoothstep(1.0, 0.97, far) * facing * (1.0 - thick * 0.6));
+            soil = mix(soil, 0.25 + 0.26 * (puffs(spot * 9.0 + 40.0) - 0.4), dark * 0.93);
+            soil += 0.42 * splash(spot, vec2(0.61, -0.2), 0.045, 1.15) * (1.0 - dark * 0.45);
+            soil += 0.4 * splash(spot, vec2(-0.32, -0.32), 0.03, 0.5) + 0.3 * splash(spot, vec2(-0.6, -0.02), 0.024, 0.5) + 0.62 * splash(spot, vec2(-0.55, -0.68), 0.022, 0.35) + 0.22 * splash(spot, vec2(0.03, 0.3), 0.022, 0.4) + 0.2 * splash(spot, vec2(0.36, 0.66), 0.022, 0.5);
+            vec3 surface = vec3(0.985, 0.97, 0.935) * pow(clamp(soil * 1.02, 0.12, 1.08), 2.3) * (0.7 + 0.3 * pow(deep, 0.5)) * 0.95; // Raised to the depth of a photograph.
+            color = mix(color, surface, smoothstep(1.0, 0.972, far) * facing * (1.0 - thick * 0.55));
           }
-          // A soft ring in the damp air, outside the disc only, so that it does not wash the moon out.
-          color += vec3(0.3, 0.34, 0.42) * facing * smoothstep(0.97, 1.01, far) * (exp(-(far - 1.0) * 1.5) * 0.13 + exp(-far * 0.2) * 0.05);
+          // A little light caught in damp air, never over the disc itself.
+          color += vec3(0.32, 0.35, 0.42) * facing * smoothstep(0.985, 1.0, far) * (exp(-(far - 1.0) * 2.6) * 0.07 + exp(-far * 0.24) * 0.04);
           gl_FragColor = vec4(mix(haze, color, smoothstep(-0.01, 0.1, w.y)), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
