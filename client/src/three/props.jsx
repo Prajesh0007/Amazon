@@ -48,9 +48,9 @@ export const Parcel = ({ open = false, ...rest }) => (
 /* ---------- A house front, for the sign-in page ---------- */
 
 function frontage(b) {
-  // Brick wall with an opening, stone surround.
-  [-1, 1].forEach((side) => b.box('brick', [0.84, 2.62, 0.2], [side * 0.93, 1.31, -0.16], '#ffffff'));
-  b.box('brick', [1.02, 0.62, 0.2], [0, 2.31, -0.16], '#ffffff');
+  // Brick wall with an opening, stone surround. The brick ends inside the stone: level with its face, the two would flicker.
+  [-1, 1].forEach((side) => b.box('brick', [0.8, 2.62, 0.2], [side * 0.95, 1.31, -0.16], '#ffffff'));
+  b.box('brick', [1.1, 0.62, 0.2], [0, 2.31, -0.16], '#ffffff');
   b.box('concrete', [2.78, 0.09, 0.3], [0, 2.66, -0.12], '#eeeae1', { r: 0.008 });
   [-1, 1].forEach((side) => b.box('concrete', [0.11, 2.02, 0.26], [side * 0.565, 1.01, -0.13], '#f1ede4', { r: 0.008 }));
   b.box('concrete', [1.26, 0.13, 0.28], [0, 2.06, -0.12], '#f1ede4', { r: 0.008 });
