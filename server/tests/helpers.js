@@ -24,10 +24,11 @@ const Business = require('../models/Business');
 const Product = require('../models/Product');
 const Captain = require('../models/Captain');
 const { SKILLS } = require('../routes/applications');
-const { isDeal } = require('../services/pricing');
+const { deals } = require('../services/pricing');
 const demand = require('../services/demand');
 
 demand.state.on = false; // So prices are the same at any hour. demand.test.js turns it on.
+deals.on = false; // And on any day. more.test.js turns them on.
 
 const start = async () => {
   if (!(await connectDB())) throw new Error(`No test database at ${base.host}. See the README.`);
@@ -67,8 +68,8 @@ const person = async (role = 'user', extra = {}) => {
   return { id: String(user._id), email, ip, token: login.body.accessToken, cookie: login.headers['set-cookie'][0].split(';')[0], get: send('get'), post: send('post'), put: send('put'), patch: send('patch'), del: send('delete') };
 };
 
-/** An ordinary item from the sample catalogue: no sizes, no prescription, not today's deal, not a test seller's. */
-const product = async (serviceType, where = {}) => (await Product.find({ serviceType, isActive: true, seller: null, choices: null, needsPrescription: null, stock: { $gt: 0 }, ...where }).lean()).find((item) => !isDeal(item));
+/** An ordinary item from the sample catalogue: no sizes, no prescription, not a test seller's. */
+const product = (serviceType, where = {}) => Product.findOne({ serviceType, isActive: true, seller: null, choices: null, needsPrescription: null, stock: { $gt: 0 }, ...where }).lean();
 
 /** Puts every listing that is waiting on sale, as an admin would. */
 const approveListings = () => Product.updateMany({ review: 'waiting' }, { $set: { isActive: true }, $unset: { review: 1 } });

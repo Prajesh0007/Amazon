@@ -6,7 +6,7 @@ const Order = require('../models/Order');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const Prescription = require('../models/Prescription');
-const { isDeal, priced, minutesIn } = require('../services/pricing');
+const { deals, isDeal, priced, minutesIn } = require('../services/pricing');
 
 before(start);
 after(stop);
@@ -30,7 +30,9 @@ test('a choice can cost more, and the server adds it', async () => {
   assert.equal((await user.post('/api/orders/quote', { items: [line(pizza, 1, 'Huge, Hot')] })).status, 409);
 });
 
-test('today\'s deals cost the same everywhere, and sellers are left alone', async () => {
+test('today\'s deals cost the same everywhere, and sellers are left alone', async (t) => {
+  deals.on = true;
+  t.after(() => { deals.on = false; });
   const user = await person();
   const { products } = (await request(app).get('/api/products?deal=1&limit=48')).body;
   assert.ok(products.length > 0);

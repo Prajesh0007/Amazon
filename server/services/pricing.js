@@ -19,8 +19,9 @@ const PER_KM = 12;
 const IST = 5.5 * 3_600_000;
 const dayNumber = () => Math.floor((Date.now() + IST) / 86_400_000);
 const DEAL_SHOPS = ['Shopping', 'Grocery'];
+const deals = { on: true }; // Tests turn them off, or which item is cheaper would depend on the day they run.
 /** Every day at midnight a different handful of the town's own items is 15% off. Sellers' items are left alone. */
-const isDeal = ({ _id, serviceType, seller }) => DEAL_SHOPS.includes(serviceType) && !seller && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
+const isDeal = ({ _id, serviceType, seller }) => deals.on && DEAL_SHOPS.includes(serviceType) && !seller && (parseInt(String(_id).slice(-5), 16) + dayNumber() * 7) % 9 === 0;
 /** The product as it is sold right now. */
 const priced = (product) => {
   if (product?.serviceType === 'Stay') return { ...product, taxRate: taxRate(product) };
@@ -94,4 +95,4 @@ const stockOf = ({ stock, variants }, choice) => (variants ? variants.find((v) =
 const DELIVERY_PAY = 40;
 const WELCOME_PAY = 100;
 
-module.exports = { DELIVERY_PAY, WELCOME_PAY, CAPTAIN_SHARE, stockOf, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };
+module.exports = { DELIVERY_PAY, WELCOME_PAY, CAPTAIN_SHARE, stockOf, deals, isDeal, priced, choiceExtra, minutesIn, pointsEarned, orderTotals, roadDistanceKm, rideFare, rentFare, RENT_KM, nightsBetween, nightList, stayTax, taxRate, withTax, MAX_TIP };
